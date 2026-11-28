@@ -39,10 +39,27 @@ two screenshots of the Mini after CHECK.
   left marks over 15 px; the tap detector accepts up to 50 px of movement.
 - **Rejected:** Removing any stroke on a button whatever its size.
 
+- **Decision (review):** Entry readings are logged only as masked shapes
+  ("+ AAAA"), also for wrong entries; the letters read at wrong squares are
+  still logged square by square. A square is read alone whenever no word gave
+  it a letter (look-alikes included), so the two judging functions agree (an
+  exhaustive test checks it). Marks are never redrawn from a saved state that
+  failed to load.
+- **Why:** A wrong entry's raw reading also holds the letters of its right
+  squares, which are answers. Redrawing from an empty state wipes every tick
+  and cross.
+- **Accepted risk:** With wider placeholders, a word where one letter is
+  dropped and a stray symbol added elsewhere can shift a letter into the
+  wrong square; with a doubled letter (BOOK) that can count a wrong square as
+  right. It needs all three at once. Guarding against it brings back false ✗
+  for Down misreads (the owner's V).
+
 - **Pending P7:** Reading a Down entry as a row by moving the plugin's private
   copies of its strokes (`setRange` on the element cache; never the page).
-  If the device reads rows much better, CHECK will read Down entries that
-  way.
+  How `setRange` counts its end index is learnt first on scratch strokes the
+  plugin creates; every write is read back and the run stops if a copy can't
+  be put back. If the device reads rows much better, CHECK will read Down
+  entries that way.
 
 ## 2026-11-28 — M1 device results (M1.1)
 

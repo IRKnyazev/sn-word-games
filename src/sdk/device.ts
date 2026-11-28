@@ -172,6 +172,14 @@ export const deviceSdk: Sdk = {
     };
     return {ok: true, value: el, ms: res.ms};
   },
+  createStrokeElement: async page => {
+    const res = await makeElement(ELEMENT_TYPE.stroke);
+    if (!res.ok) {
+      return res;
+    }
+    res.value.pageNum = page;
+    return res;
+  },
   createPictureElement: async (path, rect: Rect, page) => {
     const res = await makeElement(ELEMENT_TYPE.picture);
     if (!res.ok) {

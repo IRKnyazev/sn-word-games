@@ -16,6 +16,8 @@ export interface PointsAccessor<T = Point> {
    * cache), never the page. Whether `end` is inclusive is unmeasured (P7).
    */
   setRange?(start: number, end: number, values: T[]): Promise<boolean>;
+  /** Inserts one point at `index` (plugin-private copy only). */
+  add?(index: number, value: T): Promise<boolean>;
 }
 
 /** A stroke's recognition point (sn-plugin-lib RecognData). */
@@ -135,6 +137,11 @@ export interface Sdk {
     spec: GeometrySpec,
     page: number,
   ): Promise<Res<ElementLike>>;
+  /**
+   * A new, empty stroke element in the plugin's private cache. Used only as
+   * scratch (P7 learns how setRange behaves on it); never inserted.
+   */
+  createStrokeElement(page: number): Promise<Res<ElementLike>>;
   createPictureElement(
     path: string,
     rect: Rect,

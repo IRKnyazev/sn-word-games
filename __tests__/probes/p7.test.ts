@@ -1,4 +1,6 @@
 import {
+  calibrateSetRange,
+  compareStrokes,
   movePoints,
   recognDelta,
   rowOffsets,
@@ -13,37 +15,71 @@ import type {
   PointsAccessor,
   RecognPoint,
 } from '../../src/sdk/types';
-import {fakeSdk, ok, testContext} from '../helpers/fakes';
+import {fail, fakeSdk, ok, testContext} from '../helpers/fakes';
 
 type Tagged = ElementLike & {tag?: string};
 
 const NOTE = '/storage/emulated/0/Note/SupernotePuzzles/Mini - sample-1.note';
 const layout = miniLayout(SAMPLE_MINI);
 
-/** A point list the fake "native cache" lets us replace, like the SDK's. */
+type Mode =
+  | 'inclusive'
+  | 'exclusive'
+  | 'splice'
+  | 'ignores'
+  | 'refuses-restore'
+  | 'throws-after-write';
+
+/**
+ * A point list the fake "native cache" lets us replace, in the ways the real
+ * one might behave: end inclusive, end exclusive, or splicing [start, end)
+ * out and the values in (which can grow the list).
+ */
 function mutable<T>(
   items: T[],
-  mode: 'inclusive' | 'exclusive' | 'refuses-restore' = 'inclusive',
+  mode: Mode = 'inclusive',
 ): PointsAccessor<T> & {items: T[]} {
   let writes = 0;
+  let throwNextSize = false;
   const acc = {
     items,
-    size: async () => (acc.items.length === 0 ? -1 : acc.items.length),
-    getRange: async (s: number, c: number) =>
-      s + c > acc.items.length ? [] : acc.items.slice(s, s + c),
-    setRange: async (s: number, e: number, vals: T[]) => {
-      if (mode === 'refuses-restore' && writes++ > 0) {
+    size: async () => {
+      if (throwNextSize) {
+        throwNextSize = false;
+        throw new Error('native gone');
+      }
+      return acc.items.length === 0 ? -1 : acc.items.length;
+    },
+    getRange: async (st: number, c: number) =>
+      st + c > acc.items.length ? [] : acc.items.slice(st, st + c),
+    setRange: async (st: number, e: number, vals: T[]) => {
+      writes++;
+      if (mode === 'refuses-restore' && writes > 1) {
         return false;
       }
+      if (mode === 'throws-after-write' && writes === 1) {
+        throwNextSize = true;
+      }
+      if (mode === 'ignores') {
+        return true; // claims success, writes nothing
+      }
+      if (mode === 'splice') {
+        acc.items = [...acc.items.slice(0, st), ...vals, ...acc.items.slice(e)];
+        return true;
+      }
       const last = mode === 'exclusive' ? e - 1 : e;
-      if (last - s + 1 !== vals.length) {
+      if (last - st + 1 !== vals.length || last >= acc.items.length) {
         return false;
       }
       acc.items = [
-        ...acc.items.slice(0, s),
+        ...acc.items.slice(0, st),
         ...vals,
         ...acc.items.slice(last + 1),
       ];
+      return true;
+    },
+    add: async (i: number, v: T) => {
+      acc.items = [...acc.items.slice(0, i), v, ...acc.items.slice(i)];
       return true;
     },
   };
@@ -81,7 +117,8 @@ function strokeAt(
       penType: 10,
       penColor: 0,
       points: mutable(pts, opts.mode),
-      recognPoints: opts.recogn === false ? undefined : mutable(recogn),
+      recognPoints:
+        opts.recogn === false ? undefined : mutable(recogn, opts.mode),
     },
   };
 }
@@ -112,13 +149,26 @@ function rowAware(use: 'points' | 'recogn' = 'points') {
   };
 }
 
-function setup(strokes: Tagged[], recognize = rowAware()) {
+function setup(
+  strokes: Tagged[],
+  recognize: (els: Tagged[]) => Promise<unknown> = rowAware(),
+  scratchMode: Mode = 'inclusive',
+) {
   const sdk = fakeSdk({
     getCurrentFilePath: async () => ok(NOTE),
     getNotePageTemplate: async () =>
       ok({name: 'user_mini-sample-1-0123456789', md5: 'x'}),
     getElements: async () => ok(strokes),
     recognize,
+    createStrokeElement: async () =>
+      ok({
+        uuid: `scratch-${++num}`,
+        type: 0,
+        stroke: {
+          points: mutable<Point>([], scratchMode),
+          recognPoints: mutable<RecognPoint>([], scratchMode),
+        },
+      }),
   });
   return {sdk, ctx: testContext(sdk)};
 }
@@ -202,6 +252,54 @@ describe('recognDelta', () => {
   });
 });
 
+describe('calibrateSetRange (scratch lists only)', () => {
+  const sample = (i: number) => ({x: i, y: i});
+  const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
+  it.each(['inclusive', 'exclusive'] as const)(
+    'learns an %s end index',
+    async mode => {
+      expect(
+        await calibrateSetRange(
+          async () => mutable<Point>([], mode),
+          sample,
+          same,
+        ),
+      ).toBe(mode);
+    },
+  );
+
+  it('treats a list that splices [start, end) as exclusive (same counts, safe)', async () => {
+    expect(
+      await calibrateSetRange(
+        async () => mutable<Point>([], 'splice'),
+        sample,
+        same,
+      ),
+    ).toBe('exclusive');
+  });
+
+  it('gives up on a list that claims success but writes nothing', async () => {
+    expect(
+      await calibrateSetRange(
+        async () => mutable<Point>([], 'ignores'),
+        sample,
+        same,
+      ),
+    ).toBeNull();
+  });
+
+  it('gives up without add, setRange or a scratch list', async () => {
+    expect(await calibrateSetRange(async () => null, sample, same)).toBeNull();
+    expect(
+      await calibrateSetRange(
+        async () => ({size: async () => -1, getRange: async () => []}),
+        sample,
+        same,
+      ),
+    ).toBeNull();
+  });
+});
+
 describe('movePoints', () => {
   const pts = () => [
     {x: 1, y: 1},
@@ -212,11 +310,11 @@ describe('movePoints', () => {
   const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
 
   it.each(['inclusive', 'exclusive'] as const)(
-    'moves and restores with an %s end index',
+    'moves and restores with a known %s end index',
     async mode => {
       const acc = mutable(pts(), mode);
-      const r = await movePoints(acc, shift, same);
-      expect(r).toMatchObject({ok: true, end: mode});
+      const r = await movePoints(acc, shift, same, mode);
+      expect(r.ok).toBe(true);
       expect(acc.items.map(p => p.x)).toEqual([11, 12, 13]);
       if (r.ok) {
         await r.restore();
@@ -225,30 +323,76 @@ describe('movePoints', () => {
     },
   );
 
+  it('with the wrong end index it does not take and leaves the copy as it was', async () => {
+    const acc = mutable(pts(), 'exclusive');
+    const r = await movePoints(acc, shift, same, 'inclusive');
+    expect(r).toEqual({ok: false, why: 'setRange did not take', fatal: false});
+    expect(acc.items).toEqual(pts());
+  });
+
+  it('a splicing cache that grows the copy is fatal (it can not be put back)', async () => {
+    const acc = mutable(pts(), 'splice');
+    const r = await movePoints(acc, shift, same, 'exclusive');
+    // splice [0,3) with 3 values works like exclusive: fine.
+    expect(r.ok).toBe(true);
+    const acc2 = mutable(pts(), 'splice');
+    const r2 = await movePoints(acc2, shift, same, 'inclusive');
+    expect(r2).toMatchObject({ok: false, fatal: true});
+  });
+
+  it('puts the points back if reading back throws after the write', async () => {
+    const acc = mutable(pts(), 'throws-after-write');
+    const r = await movePoints(acc, shift, same, 'inclusive');
+    expect(r).toMatchObject({ok: false, fatal: false, why: 'native gone'});
+    expect(acc.items).toEqual(pts());
+  });
+
   it('reports when there is no setRange or no points', async () => {
     expect(
       await movePoints(
         {size: async () => 3, getRange: async () => pts()},
         shift,
         same,
+        'inclusive',
       ),
-    ).toEqual({ok: false, why: 'no setRange'});
-    expect(await movePoints(mutable<Point>([]), shift, same)).toEqual({
-      ok: false,
-      why: 'no points',
-    });
-    expect(await movePoints(undefined, shift, same)).toMatchObject({
-      ok: false,
-    });
+    ).toEqual({ok: false, why: 'no setRange', fatal: false});
+    expect(
+      await movePoints(mutable<Point>([]), shift, same, 'inclusive'),
+    ).toEqual({ok: false, why: 'no points', fatal: false});
   });
 
-  it('a restore the cache refuses throws, so it gets logged', async () => {
+  it('a restore the cache refuses throws, so it gets reported', async () => {
     const acc = mutable(pts(), 'refuses-restore');
-    const r = await movePoints(acc, shift, same);
+    const r = await movePoints(acc, shift, same, 'inclusive');
     expect(r.ok).toBe(true);
     if (r.ok) {
-      await expect(r.restore()).rejects.toThrow(/refused/);
+      await expect(r.restore()).rejects.toThrow(/put the points back/);
     }
+  });
+});
+
+describe('compareStrokes', () => {
+  it('counts moved, vanished and appeared strokes', () => {
+    const before = new Map([
+      [1, 'a'],
+      [2, 'b'],
+      [3, 'c'],
+    ]);
+    expect(compareStrokes(before, new Map(before))).toEqual({
+      moved: 0,
+      vanished: 0,
+      appeared: 0,
+    });
+    expect(
+      compareStrokes(
+        before,
+        new Map([
+          [1, 'a'],
+          [2, 'B'],
+          [4, 'd'],
+        ]),
+      ),
+    ).toEqual({moved: 1, vanished: 1, appeared: 1});
   });
 });
 
@@ -284,8 +428,9 @@ describe('runDownAsRows', () => {
     expect(msg).toMatch(/column: 18\/23/);
     expect(msg).toMatch(/row \(points\): 23\/23/);
     expect(msg).toMatch(/row \(points \+ recognition points\): 23\/23/);
-    expect(msg).toMatch(/setRange end index: inclusive/);
-    expect(msg).toMatch(/recognition points: px/);
+    expect(msg).toMatch(
+      /setRange end index: inclusive; recognition points: px/,
+    );
     expect(msg).toMatch(/Page unchanged \(23 strokes compared\)/);
     expect(sdk.insertPageElements).not.toHaveBeenCalled();
     expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
@@ -312,11 +457,44 @@ describe('runDownAsRows', () => {
     expect(log).toMatch(/"shape":"A\\na\\nA\\nA"/);
   });
 
-  it('warns loudly if a stroke could not be put back', async () => {
-    const {ctx} = setup(page({mode: 'refuses-restore'}));
+  it('stops and warns loudly if a stroke could not be put back', async () => {
+    const {ctx, sdk} = setup(page({mode: 'refuses-restore'}));
     const msg = await runDownAsRows(ctx);
-    expect(msg).toMatch(/WARNING: \d+ strokes on the page moved/);
+    expect(msg).toMatch(/Stopped early: a stroke copy couldn't be put back/);
+    expect(msg).toMatch(/WARNING: the page changed: \d+ strokes moved/);
     expect(ctx.lines().join('\n')).toMatch(/restore failed/);
+    // It stopped after the first answer.
+    const reads = (sdk.recognize as jest.Mock).mock.calls.length;
+    expect(reads).toBeLessThanOrEqual(3);
+  });
+
+  it('touches nothing when setRange can not be learnt on scratch strokes', async () => {
+    const strokes = page();
+    const {ctx, sdk} = setup(strokes, rowAware(), 'ignores');
+    const msg = await runDownAsRows(ctx);
+    expect(msg).toMatch(/couldn't learn how setRange works/);
+    expect(sdk.getElements).not.toHaveBeenCalled();
+    expect(sdk.recognize).not.toHaveBeenCalled();
+  });
+
+  it('uses an exclusive end index when that is what the scratch shows', async () => {
+    const {ctx} = setup(page({mode: 'exclusive'}), rowAware(), 'exclusive');
+    const msg = await runDownAsRows(ctx);
+    expect(msg).toMatch(/row \(points\): 23\/23/);
+    expect(msg).toMatch(/setRange end index: exclusive/);
+    expect(msg).toMatch(/Page unchanged/);
+  });
+
+  it('stops after a failed recognition, with every copy put back', async () => {
+    const strokes = page();
+    let calls = 0;
+    const {ctx} = setup(strokes, async (els: Tagged[]) =>
+      ++calls === 2 ? fail(117, 'timed out') : rowAware()(els),
+    );
+    const msg = await runDownAsRows(ctx);
+    expect(msg).toMatch(/Stopped early: recognition failed/);
+    expect(msg).toMatch(/Page unchanged/);
+    expect(calls).toBe(2);
   });
 
   it('works without recognition points', async () => {
@@ -325,6 +503,7 @@ describe('runDownAsRows', () => {
     expect(msg).toMatch(/row \(points\): 23\/23/);
     expect(msg).toMatch(/row \(points \+ recognition points\): not tried/);
     expect(msg).toMatch(/recognition points: none moved/);
+    expect(msg).toMatch(/Page unchanged/);
   });
 
   it('skips answers with an empty square and changes nothing off a puzzle', async () => {

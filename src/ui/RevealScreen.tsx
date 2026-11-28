@@ -130,9 +130,9 @@ export function RevealScreen({
     // tap mark the REVEAL tap left on the button.
     const r = drawMarks
       ? await runProbe(ctx, 'Mini REVEAL marks', [], () =>
-          revealSquares(ctx, []),
+          revealSquares(ctx, [], notePath),
         )
-      : await runProbe(ctx, 'Mini tidy', [], () => tidyTapMarks(ctx));
+      : await runProbe(ctx, 'Mini tidy', [], () => tidyTapMarks(ctx, notePath));
     if (!r.ok) {
       ctx.log.warn('reveal', `marks not updated: ${r.summary}`);
     }

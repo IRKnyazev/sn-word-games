@@ -9,6 +9,7 @@ import type {
   Fetcher,
   Files,
   PointsAccessor,
+  RecognPoint,
   Sdk,
 } from '../../src/sdk/types';
 
@@ -49,6 +50,38 @@ export function accessor<T>(items: T[]): PointsAccessor<T> {
 }
 
 let uuidSeq = 0;
+
+/**
+ * A point list like the SDK's native cache: setRange replaces [start, end]
+ * (end inclusive) and must get exactly that many values; add inserts one.
+ */
+export function listAccessor<T>(items: T[]): PointsAccessor<T> & {items: T[]} {
+  const acc = {
+    items,
+    size: async () => (acc.items.length === 0 ? -1 : acc.items.length),
+    getRange: async (s: number, c: number) =>
+      s + c > acc.items.length ? [] : acc.items.slice(s, s + c),
+    setRange: async (s: number, e: number, vals: T[]) => {
+      if (e < s || e - s + 1 !== vals.length || e >= acc.items.length) {
+        return false;
+      }
+      acc.items = [
+        ...acc.items.slice(0, s),
+        ...vals,
+        ...acc.items.slice(e + 1),
+      ];
+      return true;
+    },
+    add: async (i: number, v: T) => {
+      if (i < 0 || i > acc.items.length) {
+        return false;
+      }
+      acc.items = [...acc.items.slice(0, i), v, ...acc.items.slice(i)];
+      return true;
+    },
+  };
+  return acc;
+}
 
 /** A stroke element whose points trace the rect's diagonal. */
 export function strokeIn(
@@ -143,6 +176,16 @@ export function fakeSdk(
     insertImage: async () => ok(true),
     createGeometryElement: async () => ok({uuid: 'new-geo', type: 700}),
     createPictureElement: async () => ok({uuid: 'new-pic', type: 200}),
+    createStrokeElement: async () =>
+      ok({
+        uuid: `scratch-${++uuidSeq}`,
+        type: 0,
+        stroke: {
+          penType: 10,
+          points: listAccessor<Point>([]),
+          recognPoints: listAccessor<RecognPoint>([]),
+        },
+      }),
     insertPageElements: async () => ok(true),
     batchUpdatePageElements: async () => ok(true),
     lassoElements: async () => ok(true),

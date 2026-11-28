@@ -550,8 +550,63 @@ describe('needsSingle', () => {
     expect(needsSingle(r({down: 't'}), 'A')).toBe(true);
   });
 
-  it('is false when Down reads the answer or a word gave a look-alike', () => {
+  it('is false when Down reads the answer, true when a word gave only a look-alike', () => {
     expect(needsSingle(r({down: 'A'}), 'A')).toBe(false);
-    expect(needsSingle(r({across: '0'}), 'O')).toBe(false);
+    // Letters outrank look-alikes, so the square alone can still decide.
+    expect(needsSingle(r({across: '0'}), 'O')).toBe(true);
+    expect(needsSingle(r({across: '8'}), 'P')).toBe(true);
+  });
+
+  it('is consistent with judgeCell: when false, no single reading changes the verdict', () => {
+    const values = [
+      undefined,
+      '',
+      'A',
+      'a',
+      'O',
+      'Q',
+      'T',
+      'X',
+      '0',
+      '5',
+      '2',
+      '8',
+      '✓',
+      '/',
+    ];
+    const bad: string[] = [];
+    for (const answer of ['A', 'O', 'S', 'P']) {
+      for (const across of values) {
+        for (const down of values) {
+          const base = {hasInk: true, across, down};
+          if (needsSingle(base, answer)) {
+            continue;
+          }
+          const without = judgeCell(base, answer);
+          for (const single of values) {
+            const withSingle = judgeCell({...base, single}, answer);
+            if (JSON.stringify(withSingle) !== JSON.stringify(without)) {
+              bad.push(`${answer} ${across}/${down}/${single}`);
+            }
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('maskReading beyond ASCII', () => {
+  it('hides letters of any alphabet and digits', () => {
+    expect(maskReading('É\u0422т')).toBe('AAa'); // É, Cyrillic Т and т
+    expect(maskReading('4 3 7')).toBe('9 9 9');
+    expect(maskReading('0/$')).toBe('~~~');
+    expect(maskReading('+工-')).toBe('+工-');
+  });
+
+  it('treats colons, zero-width and combining marks as noise, not squares', () => {
+    for (const ch of [':', ';', '\u200b', '\ufeff', '\u0301']) {
+      expect(isPlaceholder(ch)).toBe(false);
+    }
   });
 });

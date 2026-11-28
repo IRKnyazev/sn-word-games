@@ -164,7 +164,7 @@ export async function currentPuzzlePage(
 
 export interface ReadResult {
   readings: Record<string, CellReadings>;
-  /** Raw text read per entry (the owner's ink). Logged only for entries that end up wrong. */
+  /** Raw text read per entry (the owner's ink). Only ever logged masked. */
   entryText: Record<string, string>;
   strokes: number;
   dots: number;
@@ -373,7 +373,10 @@ interface StrokeShape {
  * Bounds and point count of a stroke if it is short enough to be a tap mark
  * (the point count is checked before any points are read).
  */
-async function tapShape(el: ElementLike): Promise<StrokeShape | null> {
+async function tapShape(
+  el: ElementLike,
+  buttons: readonly Rect[],
+): Promise<StrokeShape | null> {
   const acc = el.stroke?.points;
   if (!acc || typeof acc.size !== 'function') {
     return null;
@@ -381,6 +384,21 @@ async function tapShape(el: ElementLike): Promise<StrokeShape | null> {
   try {
     const n = await acc.size();
     if (!(n > 0) || n > TAP_MARK_MAX_POINTS) {
+      return null;
+    }
+    // Strokes that don't start on a button (nearly all handwriting) are not
+    // read any further.
+    const [p0] = await acc.getRange(0, 1);
+    if (
+      !p0 ||
+      !buttons.some(
+        z =>
+          p0.x >= z.left &&
+          p0.x <= z.right &&
+          p0.y >= z.top &&
+          p0.y <= z.bottom,
+      )
+    ) {
       return null;
     }
     const b = boundsOfPoints(await acc.getRange(0, n));
@@ -394,7 +412,8 @@ async function tapShape(el: ElementLike): Promise<StrokeShape | null> {
 /**
  * Finds our marks on the page, plus pen-tap marks inside the printed buttons
  * (owner's decision of 2026-11-28: tidy them). Never touches any other
- * stroke; strokes outside the buttons are only counted, never read.
+ * stroke; of strokes that don't start on a button only the first point is
+ * read.
  */
 async function scanMarks(
   ctx: ProbeContext,
@@ -436,7 +455,7 @@ async function scanMarks(
       ) {
         continue;
       }
-      const shape = await tapShape(el);
+      const shape = await tapShape(el, buttons);
       if (!shape || !buttons.some(z => containsRect(z, shape.bounds))) {
         continue;
       }
@@ -537,6 +556,17 @@ export async function replaceMarks(
   w: PuzzlePage,
   marks: MarkSpec[],
 ): Promise<boolean> {
+  return (await writeMarks(ctx, w, marks, {})) === 'done';
+}
+
+type MarksOutcome = 'done' | 'failed' | 'no tap marks';
+
+async function writeMarks(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  marks: MarkSpec[],
+  opts: {onlyIfTapMarks?: boolean},
+): Promise<MarksOutcome> {
   const created: ElementLike[] = [];
   try {
     for (const spec of marks) {
@@ -548,11 +578,15 @@ export async function replaceMarks(
       }
     }
     if (created.length === 0) {
-      return false;
+      return 'failed';
     }
     const found = await scanStable(ctx, w);
     if (!found) {
-      return false;
+      return 'failed';
+    }
+    if (opts.onlyIfTapMarks && found.dots === 0) {
+      ctx.log.info(TAG, 'marks: no tap marks to tidy; page left alone');
+      return 'no tap marks';
     }
     const path = await ctx.sdk.getCurrentFilePath();
     const page = await ctx.sdk.getCurrentPageNum();
@@ -563,7 +597,7 @@ export async function replaceMarks(
       page.value !== w.page
     ) {
       ctx.log.warn(TAG, 'marks: the note or page changed; not touching it');
-      return false;
+      return 'failed';
     }
     const res =
       found.nums.length > 0
@@ -575,7 +609,7 @@ export async function replaceMarks(
         created.length
       }: ${describe(res)}`,
     );
-    return res.ok;
+    return res.ok ? 'done' : 'failed';
   } finally {
     ctx.sdk.recycle(created);
   }
@@ -587,6 +621,19 @@ async function loadState(ctx: ProbeContext, w: PuzzlePage) {
   } catch (e) {
     ctx.log.warn(TAG, `state: load failed: ${String(e)}`);
     return emptyState(w.puzzle.id, w.path);
+  }
+}
+
+/** The saved state, or null if it couldn't be loaded (then don't redraw marks from it). */
+async function loadStateOrNull(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+): Promise<PuzzleState | null> {
+  try {
+    return await ctx.store.load(w.puzzle.id, w.path);
+  } catch (e) {
+    ctx.log.warn(TAG, `state: load failed: ${String(e)}`);
+    return null;
   }
 }
 
@@ -632,7 +679,7 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
   const state = await loadState(ctx, w);
   const onPage = await scanMarks(ctx, w, {dots: false});
   const revealed = new Set([...state.revealed, ...(onPage?.revealed ?? [])]);
-  // Log statuses; what was read only where it differs from the answer (the
+  // Log statuses; letters only where they differ from the answer (the
   // owner's own wrong ink), never the answer itself.
   for (const [k, v] of Object.entries(result.cells)) {
     ctx.log.info(
@@ -642,11 +689,15 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
       }`,
     );
   }
+  // Wrong entries: the shape of the reading only. Its letters at right
+  // squares would be answers; wrong squares' readings are logged above.
   for (const e of w.puzzle.entries) {
     if (result.entries[e.id] === 'wrong') {
       ctx.log.info(
         TAG,
-        `${e.id} raw reading ${JSON.stringify(read.entryText[e.id] ?? '')}`,
+        `${e.id} reading shape ${JSON.stringify(
+          maskReading(read.entryText[e.id] ?? ''),
+        )}`,
       );
     }
   }
@@ -678,16 +729,35 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     : `${summary}\n(Couldn't update the marks on the page.)`;
 }
 
-/** Records revealed squares and redraws the marks. Returns a short message. */
+/** Why a page that isn't the expected note is left alone. */
+function otherNote(w: PuzzlePage, expectedPath?: string): string | null {
+  return expectedPath !== undefined && w.path !== expectedPath
+    ? 'A different note is open now; its page was left alone.'
+    : null;
+}
+
+/**
+ * Records revealed squares and redraws the marks. Returns a short message.
+ * With `expectedPath`, does nothing unless that note is still open.
+ */
 export async function revealSquares(
   ctx: ProbeContext,
   keys: string[],
+  expectedPath?: string,
 ): Promise<string> {
   const w = await currentPuzzlePage(ctx);
   if (typeof w === 'string') {
     return w;
   }
-  const state = await loadState(ctx, w);
+  const other = otherNote(w, expectedPath);
+  if (other) {
+    return other;
+  }
+  const state = await loadStateOrNull(ctx, w);
+  if (!state) {
+    // Redrawing from an empty state would wipe every tick and cross.
+    return "Couldn't load this puzzle's saved state, so the marks weren't changed.";
+  }
   const revealed = new Set([...state.revealed, ...keys]);
   state.revealed = [...revealed];
   await saveState(ctx, state);
@@ -704,25 +774,42 @@ export async function revealSquares(
 
 /**
  * After the reveal screen closes without a reveal: tidies the tap mark the
- * REVEAL tap left, if there is one. Leaves the page alone otherwise.
+ * REVEAL tap left, if there is one. Leaves the page alone otherwise, and if
+ * the saved state can't be loaded (redrawing from nothing would wipe the
+ * ticks and crosses).
  */
-export async function tidyTapMarks(ctx: ProbeContext): Promise<string> {
+export async function tidyTapMarks(
+  ctx: ProbeContext,
+  expectedPath?: string,
+): Promise<string> {
   const w = await currentPuzzlePage(ctx);
   if (typeof w === 'string') {
     return w;
+  }
+  const other = otherNote(w, expectedPath);
+  if (other) {
+    return other;
   }
   const found = await scanMarks(ctx, w);
   if (!found || found.dots === 0) {
     return 'No tap marks to tidy.';
   }
-  const state = await loadState(ctx, w);
+  const state = await loadStateOrNull(ctx, w);
+  if (!state) {
+    return "Couldn't load this puzzle's saved state, so nothing was tidied.";
+  }
   const revealed = new Set([...state.revealed, ...found.revealed]);
-  const ok = await replaceMarks(
+  const outcome = await writeMarks(
     ctx,
     w,
     marksFor(w.puzzle, w.layout, state.lastCheck, revealed),
+    {onlyIfTapMarks: true},
   );
-  return ok ? 'Tidied the tap marks.' : "Couldn't tidy the tap marks.";
+  return outcome === 'done'
+    ? 'Tidied the tap marks.'
+    : outcome === 'no tap marks'
+    ? 'No tap marks to tidy.'
+    : "Couldn't tidy the tap marks.";
 }
 
 /** REVEAL on the page: open the Puzzles view on this puzzle's reveal screen. */

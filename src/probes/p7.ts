@@ -9,9 +9,14 @@
  *   3. with the recognition points moved too (the recogniser may use them).
  *
  * Only the plugin's private copies of the strokes (the native element cache)
- * are changed, never the page: every point is put back, the copies are
- * freed, and the page is read again to confirm that no stroke moved. Nothing
- * is inserted, deleted or saved.
+ * are changed, never the page:
+ * - how setRange's end index works is first learnt on scratch strokes the
+ *   plugin makes itself, so it is never guessed on a copy of real ink;
+ * - every write is read back in full, and a copy that can't be put back
+ *   exactly stops the run;
+ * - every point is put back, the copies are freed, and the page is read
+ *   again to confirm that no stroke moved, appeared or vanished.
+ * Nothing is inserted, deleted or saved.
  *
  * Logs counts and masked shapes only, never letters.
  */
@@ -115,62 +120,146 @@ export function recognDelta(
   return null;
 }
 
-type MoveResult =
-  | {ok: true; end: 'inclusive' | 'exclusive'; restore: () => Promise<void>}
-  | {ok: false; why: string};
+/** How setRange's `end` argument counts: the last index, or one past it. */
+export type EndIndex = 'inclusive' | 'exclusive';
+
+const endFor = (count: number, mode: EndIndex) =>
+  mode === 'inclusive' ? count - 1 : count;
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+async function readAll<T>(acc: PointsAccessor<T>): Promise<T[]> {
+  const n = await acc.size();
+  return n > 0 ? acc.getRange(0, n) : [];
+}
+
+function equalAll<T>(
+  a: readonly T[],
+  b: readonly T[],
+  same: (x: T, y: T) => boolean,
+): boolean {
+  return a.length === b.length && a.every((x, i) => same(x, b[i]));
+}
 
 /**
- * Replaces every point of a private element copy with `f(point)`, checks it
- * took, and returns how to put the originals back. setRange's end index is
- * unmeasured, so inclusive is tried first, then exclusive.
+ * Learns how setRange's end index works on scratch lists (4 points, replace
+ * the first 2), so it is never guessed on a copy of real ink. `fresh` gives
+ * a new, empty list each time. Null if neither way replaces exactly 2.
+ */
+export async function calibrateSetRange<T>(
+  fresh: () => Promise<PointsAccessor<T> | null>,
+  sample: (i: number) => T,
+  same: (a: T, b: T) => boolean,
+): Promise<EndIndex | null> {
+  try {
+    for (const mode of ['inclusive', 'exclusive'] as const) {
+      const acc = await fresh();
+      if (!acc || !acc.add || !acc.setRange) {
+        return null;
+      }
+      const base = [0, 1, 2, 3].map(sample);
+      for (let i = 0; i < base.length; i++) {
+        if (!(await acc.add(i, base[i]))) {
+          return null;
+        }
+      }
+      if (!equalAll(await readAll(acc), base, same)) {
+        return null;
+      }
+      const repl = [10, 11].map(sample);
+      const took = await acc.setRange(0, endFor(2, mode), repl);
+      if (
+        took &&
+        equalAll(await readAll(acc), [repl[0], repl[1], base[2], base[3]], same)
+      ) {
+        return mode;
+      }
+    }
+  } catch {
+    // Treated as unknown.
+  }
+  return null;
+}
+
+export type MoveResult =
+  | {ok: true; restore: () => Promise<void>}
+  | {ok: false; why: string; fatal: boolean};
+
+/**
+ * Replaces every point of a private element copy with `f(point)` and reads
+ * them all back. If that didn't take, or anything threw after the write,
+ * the originals are put back and checked; `fatal` means they couldn't be.
+ * `restore` puts the originals back and throws unless they read back
+ * exactly.
  */
 export async function movePoints<T>(
   acc: PointsAccessor<T> | undefined,
   f: (p: T) => T,
   same: (a: T, b: T) => boolean,
+  mode: EndIndex,
 ): Promise<MoveResult> {
   if (!acc || typeof acc.setRange !== 'function') {
-    return {ok: false, why: 'no setRange'};
+    return {ok: false, why: 'no setRange', fatal: false};
   }
   const setRange = acc.setRange.bind(acc);
+  let n: number;
+  let orig: T[];
   try {
-    const n = await acc.size();
+    n = await acc.size();
     if (!(n > 0)) {
-      return {ok: false, why: 'no points'};
+      return {ok: false, why: 'no points', fatal: false};
     }
-    const orig = await acc.getRange(0, n);
+    orig = await acc.getRange(0, n);
     if (orig.length !== n) {
-      return {ok: false, why: 'could not read the points'};
+      return {ok: false, why: 'could not read the points', fatal: false};
     }
-    const moved = orig.map(f);
-    for (const end of [n - 1, n]) {
-      if (!(await setRange(0, end, moved))) {
-        continue;
-      }
-      const size = await acc.size();
-      const check = await acc.getRange(0, n);
-      if (
-        size === n &&
-        check.length === n &&
-        same(check[0], moved[0]) &&
-        same(check[n - 1], moved[n - 1])
-      ) {
-        return {
-          ok: true,
-          end: end === n - 1 ? 'inclusive' : 'exclusive',
-          restore: async () => {
-            if (!(await setRange(0, end, orig))) {
-              throw new Error('setRange refused the original points');
-            }
-          },
-        };
-      }
-    }
-    // Neither took cleanly: put the originals back as best we can.
-    await setRange(0, n - 1, orig).catch(() => false);
-    return {ok: false, why: 'setRange did not take'};
   } catch (e) {
-    return {ok: false, why: e instanceof Error ? e.message : String(e)};
+    return {ok: false, why: message(e), fatal: false};
+  }
+  const isOrig = async () =>
+    (await acc.size()) === n && equalAll(await acc.getRange(0, n), orig, same);
+  const putBack = async (): Promise<boolean> => {
+    try {
+      if (await isOrig()) {
+        return true;
+      }
+      return (await setRange(0, endFor(n, mode), orig)) && (await isOrig());
+    } catch {
+      return false;
+    }
+  };
+  try {
+    const moved = orig.map(f);
+    const took = await setRange(0, endFor(n, mode), moved);
+    if (
+      took &&
+      (await acc.size()) === n &&
+      equalAll(await acc.getRange(0, n), moved, same)
+    ) {
+      return {
+        ok: true,
+        restore: async () => {
+          if (!(await putBack())) {
+            throw new Error("couldn't put the points back");
+          }
+        },
+      };
+    }
+    return (await putBack())
+      ? {ok: false, why: 'setRange did not take', fatal: false}
+      : {
+          ok: false,
+          why: "setRange did not take and the points couldn't be put back",
+          fatal: true,
+        };
+  } catch (e) {
+    return (await putBack())
+      ? {ok: false, why: message(e), fatal: false}
+      : {
+          ok: false,
+          why: `${message(e)}; the points couldn't be put back`,
+          fatal: true,
+        };
   }
 }
 
@@ -219,7 +308,7 @@ const VARIANTS = [
 ] as const;
 type Variant = (typeof VARIANTS)[number];
 
-/** Strokes on the main layer, by page number, with their bounds. */
+/** Every stroke on the page (any layer), by element number, with its bounds. */
 async function strokeBounds(
   elements: readonly ElementLike[],
 ): Promise<Map<number, string>> {
@@ -233,18 +322,92 @@ async function strokeBounds(
   return out;
 }
 
+/** Compares two snapshots of the page's strokes. */
+export function compareStrokes(
+  before: ReadonlyMap<number, string>,
+  after: ReadonlyMap<number, string>,
+): {moved: number; vanished: number; appeared: number} {
+  let moved = 0;
+  let vanished = 0;
+  for (const [num, b] of before) {
+    if (!after.has(num)) {
+      vanished++;
+    } else if (after.get(num) !== b) {
+      moved++;
+    }
+  }
+  const appeared = [...after.keys()].filter(k => !before.has(k)).length;
+  return {moved, vanished, appeared};
+}
+
+interface Run {
+  ctx: ProbeContext;
+  w: PuzzlePage;
+  pointsMode: EndIndex;
+  recognMode: EndIndex | null;
+  /** Restores for the entry being read (run and cleared after each entry). */
+  restores: (() => Promise<void>)[];
+  /** Set when the run must stop; the reason is reported. */
+  stop: string | null;
+}
+
 /** P7: reads each Down answer as a column and as a row. Returns a summary. */
 export async function runDownAsRows(ctx: ProbeContext): Promise<string> {
   const w = await currentPuzzlePage(ctx);
   if (typeof w === 'string') {
     return w;
   }
+
+  // Learn setRange on scratch strokes first.
+  const scratch: ElementLike[] = [];
+  const freshList =
+    <T>(pick: (el: ElementLike) => PointsAccessor<T> | undefined) =>
+    async (): Promise<PointsAccessor<T> | null> => {
+      const r = await ctx.sdk.createStrokeElement(w.page);
+      if (!r.ok) {
+        ctx.log.warn(TAG, `scratch stroke ${describe(r)}`);
+        return null;
+      }
+      scratch.push(r.value);
+      return pick(r.value) ?? null;
+    };
+  let pointsMode: EndIndex | null;
+  let recognMode: EndIndex | null;
+  try {
+    pointsMode = await calibrateSetRange<Point>(
+      freshList(el => el.stroke?.points),
+      i => ({x: 100 + i, y: 200 + i}),
+      samePoint,
+    );
+    recognMode = await calibrateSetRange<RecognPoint>(
+      freshList(el => el.stroke?.recognPoints),
+      i => ({X: 100 + i, Y: 200 + i, Flag: 0, timestamp: i}),
+      sameRecogn,
+    );
+  } finally {
+    ctx.sdk.recycle(scratch);
+  }
+  ctx.log.info(TAG, 'setRange on scratch strokes', {
+    points: pointsMode ?? 'unknown',
+    recognitionPoints: recognMode ?? 'unknown',
+  });
+  if (!pointsMode) {
+    return "P7 couldn't learn how setRange works on a scratch stroke, so it stopped. Nothing on the page was touched.";
+  }
+
   const res = await ctx.sdk.getElements(w.page, w.path);
   if (!res.ok) {
     return `Couldn't read the page: ${describe(res)}`;
   }
   const elements = res.value;
-  const restores: (() => Promise<void>)[] = [];
+  const run: Run = {
+    ctx,
+    w,
+    pointsMode,
+    recognMode,
+    restores: [],
+    stop: null,
+  };
   const totals: Record<Variant, number> = {
     column: 0,
     'row (points)': 0,
@@ -252,19 +415,11 @@ export async function runDownAsRows(ctx: ProbeContext): Promise<string> {
   };
   const tried: Record<Variant, number> = {...totals};
   let squares = 0;
-  const ends = new Set<string>();
   const recognFrames = new Set<string>();
   let before = new Map<number, string>();
   try {
     before = await strokeBounds(elements);
-    const read = await readDowns(
-      ctx,
-      w,
-      elements,
-      restores,
-      ends,
-      recognFrames,
-    );
+    const read = await readDowns(run, elements, recognFrames);
     if (typeof read === 'string') {
       return read;
     }
@@ -279,12 +434,8 @@ export async function runDownAsRows(ctx: ProbeContext): Promise<string> {
       }
     }
   } finally {
-    // Put every point back before freeing the copies.
-    for (const restore of restores.reverse()) {
-      await restore().catch(e =>
-        ctx.log.warn(TAG, `restore failed: ${String(e)}`),
-      );
-    }
+    // Safety net: anything not yet put back is put back before freeing.
+    await restoreAll(run);
     ctx.sdk.recycle(elements);
   }
 
@@ -293,15 +444,17 @@ export async function runDownAsRows(ctx: ProbeContext): Promise<string> {
   let pageNote: string;
   if (again.ok) {
     try {
-      const after = await strokeBounds(again.value);
-      const moved = [...before.entries()].filter(
-        ([num, b]) => after.has(num) && after.get(num) !== b,
-      ).length;
+      const c = compareStrokes(before, await strokeBounds(again.value));
+      const changed = c.moved + c.vanished + c.appeared;
       pageNote =
-        moved === 0
+        changed === 0
           ? `Page unchanged (${before.size} strokes compared).`
-          : `WARNING: ${moved} strokes on the page moved.`;
-      (moved === 0 ? ctx.log.info : ctx.log.warn).call(ctx.log, TAG, pageNote);
+          : `WARNING: the page changed: ${c.moved} strokes moved, ${c.vanished} vanished, ${c.appeared} appeared.`;
+      if (changed === 0) {
+        ctx.log.info(TAG, pageNote);
+      } else {
+        ctx.log.warn(TAG, pageNote);
+      }
     } finally {
       ctx.sdk.recycle(again.value);
     }
@@ -315,14 +468,26 @@ export async function runDownAsRows(ctx: ProbeContext): Promise<string> {
     ...VARIANTS.map(v =>
       tried[v] > 0 ? `${v}: ${totals[v]}/${tried[v]}` : `${v}: not tried`,
     ),
-    `setRange end index: ${ends.size > 0 ? [...ends].join(', ') : 'unknown'}`,
-    `recognition points: ${
+    `setRange end index: ${pointsMode}; recognition points: ${
       recognFrames.size > 0 ? [...recognFrames].join(', ') : 'none moved'
     }`,
+    ...(run.stop ? [`Stopped early: ${run.stop}`] : []),
     pageNote,
   ];
   ctx.log.info(TAG, 'summary', lines);
   return lines.join('\n');
+}
+
+/** Puts back every moved copy; a copy that can't be put back stops the run. */
+async function restoreAll(run: Run): Promise<void> {
+  while (run.restores.length > 0) {
+    try {
+      await run.restores.pop()!();
+    } catch (e) {
+      run.ctx.log.warn(TAG, `restore failed: ${message(e)}`);
+      run.stop ??= `a stroke copy couldn't be put back (${message(e)})`;
+    }
+  }
 }
 
 interface EntryRead {
@@ -332,13 +497,11 @@ interface EntryRead {
 }
 
 async function readDowns(
-  ctx: ProbeContext,
-  w: PuzzlePage,
+  run: Run,
   elements: readonly ElementLike[],
-  restores: (() => Promise<void>)[],
-  ends: Set<string>,
   recognFrames: Set<string>,
 ): Promise<EntryRead[] | string> {
+  const {ctx, w} = run;
   const infos = await describeAll(elements);
   const strokeIdx = infos
     .filter(
@@ -368,7 +531,10 @@ async function readDowns(
     ctx.state.heartbeat(ctx.now());
     const r = await ctx.sdk.recognize(part, w.size);
     if (!r.ok) {
+      // A call that failed or timed out may still be reading the copies:
+      // stop rather than keep changing them.
       ctx.log.warn(TAG, `recognise ${describe(r)}`);
+      run.stop ??= `recognition failed (${describe(r)})`;
       return null;
     }
     return recognisedText(r.value);
@@ -376,6 +542,9 @@ async function readDowns(
 
   const out: EntryRead[] = [];
   for (const e of w.puzzle.entries.filter(x => x.direction === 'down')) {
+    if (run.stop) {
+      break;
+    }
     const keys = e.cells.map(cellKey);
     if (!keys.every(k => assignment.byCell.has(k))) {
       ctx.log.info(TAG, `${e.id}: skipped (not every square has ink)`);
@@ -391,8 +560,9 @@ async function readDowns(
       })),
     );
     const all = parts.flat().map(p => p.el);
+    const strokes = all.length;
     const scores: Partial<Record<Variant, Score>> = {};
-    const log = (v: Variant, text: string | null) => {
+    const score = (v: Variant, text: string | null) => {
       if (text === null) {
         return;
       }
@@ -405,42 +575,46 @@ async function readDowns(
         shape: s.shape,
       });
     };
+    const whyNot = new Set<string>();
 
-    log('column', await recognise(all));
-
+    // 1. As written.
+    score('column', await recognise(all));
     const offs = rowOffsets(
       keys.map(k => rectOf.get(k) as Rect),
       w.size.width,
     );
-    const strokes = parts.flat().length;
-    const whyNot = new Set<string>();
 
     // 2. Sample points moved into a row.
     let movedPts = 0;
-    for (let i = 0; i < parts.length; i++) {
+    for (let i = 0; i < parts.length && !run.stop; i++) {
       const d = offs[i];
       for (const {el} of parts[i]) {
         const m = await movePoints<Point>(
           el.stroke?.points,
           p => ({x: p.x + d.dx, y: p.y + d.dy}),
           samePoint,
+          run.pointsMode,
         );
         if (m.ok) {
           movedPts++;
-          ends.add(m.end);
-          restores.push(m.restore);
+          run.restores.push(m.restore);
         } else {
           whyNot.add(`points: ${m.why}`);
+          if (m.fatal) {
+            run.stop = `a stroke copy couldn't be put back (${m.why})`;
+            break;
+          }
         }
       }
     }
-    if (movedPts > 0) {
-      log('row (points)', await recognise(all));
+    if (!run.stop && movedPts > 0) {
+      score('row (points)', await recognise(all));
     }
 
     // 3. Recognition points moved too (frame found from the original bounds).
     let movedRecogn = 0;
-    for (let i = 0; i < parts.length; i++) {
+    const recognMode = run.recognMode;
+    for (let i = 0; i < parts.length && !run.stop && recognMode; i++) {
       const d = offs[i];
       for (const {el, info} of parts[i]) {
         const rp = await recognBounds(el.stroke?.recognPoints);
@@ -459,18 +633,26 @@ async function readDowns(
           el.stroke?.recognPoints,
           q => ({...q, X: q.X + delta.dX, Y: q.Y + delta.dY}),
           sameRecogn,
+          recognMode,
         );
         if (r.ok) {
           movedRecogn++;
           recognFrames.add(delta.frame);
-          restores.push(r.restore);
+          run.restores.push(r.restore);
         } else {
           whyNot.add(`recognition points: ${r.why}`);
+          if (r.fatal) {
+            run.stop = `a stroke copy couldn't be put back (${r.why})`;
+            break;
+          }
         }
       }
     }
-    if (movedRecogn > 0) {
-      log('row (points + recognition points)', await recognise(all));
+    if (!recognMode) {
+      whyNot.add('recognition points: setRange unknown on scratch');
+    }
+    if (!run.stop && movedRecogn > 0) {
+      score('row (points + recognition points)', await recognise(all));
     }
     ctx.log.info(
       TAG,
@@ -479,11 +661,7 @@ async function readDowns(
     );
 
     // Put this entry's strokes back before the next one.
-    while (restores.length > 0) {
-      await restores.pop()!().catch(err =>
-        ctx.log.warn(TAG, `restore failed: ${String(err)}`),
-      );
-    }
+    await restoreAll(run);
     out.push({id: e.id, answerLength: answer.length, scores});
   }
   return out;

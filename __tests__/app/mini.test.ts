@@ -261,6 +261,17 @@ describe('checkPuzzle', () => {
       expect(msg).not.toMatch(/4D|3D|Couldn't read/);
     });
 
+    it('logs wrong entries as shapes: no letters of right squares', async () => {
+      const {ctx} = replay('');
+      await checkPuzzle(ctx);
+      const log = ctx.lines().join('\n');
+      expect(log).toMatch(/7A reading shape "\+ AAAA"/);
+      expect(log).toMatch(/1D reading shape "A\\nA\\na\\nA"/);
+      expect(log).not.toMatch(/LIVE|raw reading/);
+      // The wrong square's own reading is still there.
+      expect(log).toMatch(/square 2-0: wrong \(read T\)/);
+    });
+
     it('logs the shape of unmapped readings, never their letters', async () => {
       const {ctx} = replay('A');
       await checkPuzzle(ctx);
@@ -602,5 +613,70 @@ describe('tidyTapMarks (closing REVEAL without a reveal)', () => {
     const ctx = testContext(sdk);
     expect(await tidyTapMarks(ctx)).toBe('This page is not a puzzle.');
     expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+  });
+});
+
+describe('marks are never redrawn from a state that failed to load', () => {
+  const reveal = layout.page.zones.find(z => z.id === 'REVEAL')!.rect;
+  const tap = () =>
+    strokeWithPoints(
+      [
+        {x: reveal.left + 150, y: reveal.top + 60},
+        {x: reveal.left + 158, y: reveal.top + 66},
+      ],
+      {numInPage: 95},
+    );
+  const broken = (sdk: ReturnType<typeof fakeSdk>) => {
+    const ctx = testContext(sdk);
+    ctx.store.load = async () => {
+      throw new Error('disk gone');
+    };
+    ctx.store.save = jest.fn(async () => undefined);
+    return ctx;
+  };
+
+  it('tidy leaves the page alone', async () => {
+    const sdk = fakeSdk({
+      ...onPuzzle,
+      getElements: async () => ok([...grid(), tap()]),
+    });
+    const ctx = broken(sdk);
+    expect(await tidyTapMarks(ctx)).toMatch(/Couldn't load/);
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+  });
+
+  it('revealSquares leaves the page and the saved state alone', async () => {
+    const sdk = fakeSdk({...onPuzzle, getElements: async () => ok(grid())});
+    const ctx = broken(sdk);
+    expect(await revealSquares(ctx, ['0-0'])).toMatch(/Couldn't load/);
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    expect(ctx.store.save).not.toHaveBeenCalled();
+  });
+
+  it('tidy and reveal marks skip a different note than the reveal screen was for', async () => {
+    const sdk = fakeSdk({
+      ...onPuzzle,
+      getElements: async () => ok([...grid(), tap()]),
+    });
+    const ctx = testContext(sdk);
+    const other = '/storage/emulated/0/Note/SupernotePuzzles/Mini - other.note';
+    expect(await tidyTapMarks(ctx, other)).toMatch(/different note/);
+    expect(await revealSquares(ctx, [], other)).toMatch(/different note/);
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+  });
+
+  it('tidy rewrites nothing when the stable scan drops the tap marks', async () => {
+    const sdk = fakeSdk({
+      ...onPuzzle,
+      getElements: async () => ok([...grid(), tap()]),
+      // A list that never matches getElements: tap marks aren't tidied.
+      getElementNumList: async () => ok([1]),
+    });
+    const ctx = testContext(sdk);
+    expect(await tidyTapMarks(ctx, NOTE)).toBe('No tap marks to tidy.');
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
   });
 });

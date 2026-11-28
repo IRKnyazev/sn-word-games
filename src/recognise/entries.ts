@@ -85,7 +85,26 @@ export function letterTokens(text: string | null | undefined): string[] {
  * Stray marks the recogniser puts between letters ("GLO.VE" for GLOVE in
  * M0). They never stand for a square.
  */
-const NOISE: ReadonlySet<string> = new Set(['.', ',', "'", '`', '"', '·']);
+const NOISE: ReadonlySet<string> = new Set([
+  '.',
+  ',',
+  ':',
+  ';',
+  "'",
+  '`',
+  '"',
+  '·',
+  '\u200b', // zero-width space
+  '\u200c',
+  '\u200d',
+  '\ufeff',
+]);
+
+/** Combining marks (accents written over the previous character). */
+const isCombining = (ch: string) => {
+  const c = ch.charCodeAt(0);
+  return (c >= 0x0300 && c <= 0x036f) || (c >= 0x20d0 && c <= 0x20ff);
+};
 
 /**
  * Characters the recogniser returned for a letter it couldn't make out:
@@ -98,7 +117,8 @@ export function isPlaceholder(ch: string): boolean {
     !/\s/.test(ch) &&
     !isLetter(ch) &&
     !LOOKALIKE_CHARS.has(ch) &&
-    !NOISE.has(ch)
+    !NOISE.has(ch) &&
+    !isCombining(ch)
   );
 }
 
@@ -132,20 +152,24 @@ export function mapEntryToCells(
 
 /**
  * The shape of a reading with the letters hidden, for logs: capitals become
- * "A", small letters "a", look-alikes "~"; anything else is kept. Shows why
- * an entry didn't map without showing what was written.
+ * "A", small letters "a" (any alphabet), look-alikes "~", other digits "9";
+ * anything else is kept. Shows why an entry didn't map without showing what
+ * was written.
  */
 export function maskReading(text: string | null | undefined): string {
   return [...(text ?? '')]
-    .map(ch =>
-      isLetter(ch)
-        ? ch === ch.toUpperCase()
-          ? 'A'
-          : 'a'
-        : LOOKALIKE_CHARS.has(ch)
-        ? '~'
-        : ch,
-    )
+    .map(ch => {
+      if (LOOKALIKE_CHARS.has(ch)) {
+        return '~';
+      }
+      const upper = ch.toUpperCase();
+      const lower = ch.toLowerCase();
+      if (upper !== lower) {
+        // A cased letter in any alphabet (É, Cyrillic Т, ...).
+        return ch === upper ? 'A' : 'a';
+      }
+      return /[0-9]/.test(ch) ? '9' : ch;
+    })
     .join('');
 }
 
@@ -245,6 +269,7 @@ export function needsSingle(r: CellReadings, answer: string): boolean {
   if (down) {
     return down !== a;
   }
-  // No word letter: read alone unless a word gave a look-alike.
-  return !r.across && !r.down;
+  // No word letter: a single letter reading would decide (letters outrank
+  // look-alikes), so it is always worth reading.
+  return true;
 }
