@@ -11,6 +11,21 @@ export interface PointsAccessor<T = Point> {
   size(): Promise<number>;
   /** All-or-nothing: asking past the end returns []. */
   getRange(start: number, count: number): Promise<T[]>;
+  /**
+   * Replaces points in the plugin's private copy of the element (the native
+   * cache), never the page. Whether `end` is inclusive is unmeasured (P7).
+   */
+  setRange?(start: number, end: number, values: T[]): Promise<boolean>;
+  /** Inserts one point at `index` (plugin-private copy only). */
+  add?(index: number, value: T): Promise<boolean>;
+}
+
+/** A stroke's recognition point (sn-plugin-lib RecognData). */
+export interface RecognPoint {
+  X: number;
+  Y: number;
+  Flag?: number;
+  timestamp?: number;
 }
 
 export interface ElementLike {
@@ -26,7 +41,7 @@ export interface ElementLike {
     penType?: number;
     penColor?: number;
     points?: PointsAccessor;
-    recognPoints?: PointsAccessor<{X: number; Y: number; Flag?: number}>;
+    recognPoints?: PointsAccessor<RecognPoint>;
   } | null;
   geometry?: {
     type?: string;
@@ -104,11 +119,14 @@ export interface Sdk {
   }): Promise<Res<boolean>>;
   openNote(path: string, page: number): Promise<Res<unknown>>;
   closePluginView(): Promise<Res<unknown>>;
+  showPluginView(): Promise<Res<unknown>>;
   saveCurrentNote(): Promise<Res<unknown>>;
 
   // Reading
   getElements(page: number, path: string): Promise<Res<ElementLike[]>>;
   getLastElement(): Promise<Res<ElementLike | null>>;
+  /** Element numbers on a page (to see whether the page changed). */
+  getElementNumList(path: string, page: number): Promise<Res<number[]>>;
   recycle(elements: readonly ElementLike[]): void;
   recognize(elements: readonly ElementLike[], size: Size): Promise<Res<string>>;
 
@@ -119,6 +137,11 @@ export interface Sdk {
     spec: GeometrySpec,
     page: number,
   ): Promise<Res<ElementLike>>;
+  /**
+   * A new, empty stroke element in the plugin's private cache. Used only as
+   * scratch (P7 learns how setRange behaves on it); never inserted.
+   */
+  createStrokeElement(page: number): Promise<Res<ElementLike>>;
   createPictureElement(
     path: string,
     rect: Rect,

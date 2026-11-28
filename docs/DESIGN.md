@@ -1,14 +1,32 @@
-# Supernote Puzzles — design v0.4
+# Supernote Puzzles — design v0.5
 
 A Supernote plugin (Manta first) for playing the NYT games and Minute Cryptic
 with the pen, so it feels as close to paper as possible. Plugin key
 `SupernotePuzzles`, shown on the device as "Puzzles".
 
-Status: **M0 done; M1 next**. v0.4 adds the M0 device results from the
-owner's Manta (Chauvet 3.31.45): `docs/M0-RESULTS.md`, with the decisions
-they led to in `docs/DECISIONS.md`. v0.3 had checked the survey's claims
-against the `sn-plugin-lib` 0.2.3 source and the reference plugins
-(`docs/SDK-NOTES.md`).
+Status: **M1 done (offline Mini works on the owner's Manta); M2 next**.
+v0.5 adds what the M1 device tests (M1.1–M1.3) taught us; the details and
+evidence are in `docs/DECISIONS.md`. v0.4 added the M0 device results
+(`docs/M0-RESULTS.md`); v0.3 had checked the survey's claims against the
+`sn-plugin-lib` 0.2.3 source and the reference plugins (`docs/SDK-NOTES.md`).
+
+### Changes since v0.4 (M1 device results)
+
+- **Reading:** Across entries are read as words. Down entries come back from
+  the recogniser as a column of single letters, so CHECK lays a Down entry
+  out as a row first (moving the plugin's private copies of the strokes,
+  never the page) and falls back to the column. Across outranks Down, which
+  outranks a square read alone; letters are literal; a stray symbol holds an
+  unreadable square's place. On the device: the owner's whole grid read
+  right; a wrong letter, a digit and a "?" were each reported correctly.
+- **Page buttons** fire only when `canHandwrite()` answers true (the file
+  manager's keyboard no longer triggers them).
+- **Tap marks:** pen taps leave small strokes on the printed buttons;
+  strokes under 60 px wholly inside a button are tidied with our marks.
+- **Undo checkpoint (accepted limit):** any page write by the plugin breaks
+  the owner's Undo for strokes written before it (no SDK undo API). CHECK,
+  a reveal and tidying a tap mark are checkpoints; erase instead.
+- **Logs never show answers:** readings are logged as masked shapes.
 
 ### Changes since v0.3 (M0 device results)
 
@@ -77,8 +95,10 @@ against the `sn-plugin-lib` 0.2.3 source and the reference plugins
    each square, so a misread is obvious and easy to fix.
 5. **Each puzzle is a normal note.** Finished puzzles stay as an ordinary
    notebook archive, readable even if the plugin is uninstalled.
-6. **Never destroy your ink by accident.** The plugin never deletes handwriting,
-   and only removes its own feedback marks, using undoable methods.
+6. **Never destroy your ink by accident.** The plugin never deletes handwriting.
+   It removes only its own feedback marks and the small marks a pen tap
+   leaves on its printed buttons (owner's choice). Its page writes are
+   Undo checkpoints (a limit of the note app, M1.3).
 
 ## 2. What the SDK provides (source and device-measured)
 
@@ -87,11 +107,11 @@ against the `sn-plugin-lib` 0.2.3 source and the reference plugins
 | Show the puzzle | Make a PNG of the puzzle → `MyStyle/SupernotePuzzles/` (react-native-fs) → `createNote({notePath, template, mode: 0, isPortrait: true})` with absolute paths / `insertNotePage({notePath, page, template})` | Ink2Task does this on Manta; SDK source |
 | Make the PNG | M0: at development time (resvg). Live puzzles: decided in M1/M2 (view-shot or Kotlin Canvas) | DECISIONS.md |
 | Read your writing | `getElements(page, path)` → strokes (`type 0`, `layerNum 0`) → points in page px → square they fall in | **Measured** (M0); needs `FILE:READ` |
-| Turn ink into text | `recognizeElements(strokes of one entry, getPageSize(path, page))` → letters mapped back to squares; single squares only as fallback; normalise look-alikes; split on 117 | **Measured** (M0): words right, single letters 75–82% |
-| Page buttons | `PluginManager.registerMotionListener(1, {onMsg})`: `action` 0 down / 1 up, `toolType` 1 finger / 2 pen; down and up inside the area, moved ≤ 50 px; open file is a puzzle note **and** `canHandwrite()` isn't `false`; plus a guard against the floating toolbar (M1) | **Measured** (M0) |
+| Turn ink into text | `recognizeElements(strokes of one entry, getPageSize(path, page))` → letters mapped back to squares; Down entries laid out as a row on private copies first; single squares only where they could change the verdict; split on 117 | **Measured** (M0, M1): words right, single letters 75–82%, Down as rows 21/23 vs columns 16/23 |
+| Page buttons | `PluginManager.registerMotionListener(1, {onMsg})`: `action` 0 down / 1 up, `toolType` 1 finger / 2 pen; down and up inside the area, moved ≤ 50 px; open file is a puzzle note **and** `canHandwrite()` answers `true`; the owner keeps the floating toolbar off the buttons | **Measured** (M0, M1) |
 | Toolbar buttons | `registerButton(1, ['NOTE'], {id, name, icon, showType: 1})` | all |
 | Feedback marks | `insertGeometry` or geometry elements (penWidth ≥ 100; penType 10); shaded tiles as picture elements with a rect via `insertPageElements`. Never `insertImage` | **Measured** (M0) |
-| Remove our marks | `batchUpdatePageElements` (delete ours + insert new, one call, not undoable); lasso → `deleteLassoElements` as fallback (undoable). Never `deletePageElements` | **Measured** (M0) |
+| Remove our marks | `batchUpdatePageElements` (delete ours + insert new, one call, not undoable; ends the owner's Undo history); element numbers checked against `getElementNumList` first. Never `deletePageElements` | **Measured** (M0, M1.3) |
 | Live strokes (later) | `registerEventListener('event_pen_up', 1, …)` → `Element[]`; points are **EMR**, convert; skip penType 4 (lasso) | **Measured** (M0) |
 | Save state | `react-native-fs` JSON in the plugin dir; puzzle id also in the note filename. Never `saveCurrentNote` during play (resets undo) | Ink2Task, Snap |
 | Network | `plugin.permission.INTERNET` declared **and** requested at runtime, then `fetch` (HTTPS only) | Ink2Task, gorlix (pending P5) |

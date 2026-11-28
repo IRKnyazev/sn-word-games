@@ -9,8 +9,29 @@ import type {
   Fetcher,
   Files,
   PointsAccessor,
+  RecognPoint,
   Sdk,
 } from '../../src/sdk/types';
+
+import {
+  emptyState,
+  type PuzzleState,
+  type StateStore,
+} from '../../src/state/store';
+
+export function memoryStore(): StateStore & {states: Map<string, PuzzleState>} {
+  const states = new Map<string, PuzzleState>();
+  return {
+    states,
+    load: async (puzzleId, notePath) =>
+      JSON.parse(
+        JSON.stringify(states.get(notePath) ?? emptyState(puzzleId, notePath)),
+      ),
+    save: async state => {
+      states.set(state.notePath, JSON.parse(JSON.stringify(state)));
+    },
+  };
+}
 
 export function ok<T>(value: T): Res<T> {
   return {ok: true, value, ms: 1};
@@ -29,6 +50,38 @@ export function accessor<T>(items: T[]): PointsAccessor<T> {
 }
 
 let uuidSeq = 0;
+
+/**
+ * A point list like the SDK's native cache: setRange replaces [start, end]
+ * (end inclusive) and must get exactly that many values; add inserts one.
+ */
+export function listAccessor<T>(items: T[]): PointsAccessor<T> & {items: T[]} {
+  const acc = {
+    items,
+    size: async () => (acc.items.length === 0 ? -1 : acc.items.length),
+    getRange: async (s: number, c: number) =>
+      s + c > acc.items.length ? [] : acc.items.slice(s, s + c),
+    setRange: async (s: number, e: number, vals: T[]) => {
+      if (e < s || e - s + 1 !== vals.length || e >= acc.items.length) {
+        return false;
+      }
+      acc.items = [
+        ...acc.items.slice(0, s),
+        ...vals,
+        ...acc.items.slice(e + 1),
+      ];
+      return true;
+    },
+    add: async (i: number, v: T) => {
+      if (i < 0 || i > acc.items.length) {
+        return false;
+      }
+      acc.items = [...acc.items.slice(0, i), v, ...acc.items.slice(i)];
+      return true;
+    },
+  };
+  return acc;
+}
 
 /** A stroke element whose points trace the rect's diagonal. */
 export function strokeIn(
@@ -106,15 +159,33 @@ export function fakeSdk(
     insertNotePage: async () => ok(true),
     openNote: async () => ok(true),
     closePluginView: async () => ok(true),
+    showPluginView: async () => ok(true),
     saveCurrentNote: async () => ok(true),
     getElements: async () => ok([]),
     getLastElement: async () => ok(null),
+    // Mirrors whatever getElements returns, like an unchanged page.
+    getElementNumList: async (path: string, page: number) => {
+      const r = (await out.getElements(page, path)) as Res<ElementLike[]>;
+      return ok(
+        r.ok ? r.value.map(e => e.numInPage ?? 0).filter(n => n >= 1) : [],
+      );
+    },
     recycle: () => undefined,
     recognize: async () => ok(''),
     insertGeometry: async () => ok(0),
     insertImage: async () => ok(true),
     createGeometryElement: async () => ok({uuid: 'new-geo', type: 700}),
     createPictureElement: async () => ok({uuid: 'new-pic', type: 200}),
+    createStrokeElement: async () =>
+      ok({
+        uuid: `scratch-${++uuidSeq}`,
+        type: 0,
+        stroke: {
+          penType: 10,
+          points: listAccessor<Point>([]),
+          recognPoints: listAccessor<RecognPoint>([]),
+        },
+      }),
     insertPageElements: async () => ok(true),
     batchUpdatePageElements: async () => ok(true),
     lassoElements: async () => ok(true),
@@ -190,6 +261,7 @@ export function testContext(
     state: new ProbeState(),
     now: opts.now ?? (() => (t += 10)),
     date: () => new Date(2026, 10, 27, 10, 15, 0),
+    store: memoryStore(),
     makeLogSink: () => ({append: async () => undefined}),
     listenPenUp: jest.fn(() => ({remove: jest.fn()})),
     lines: () => log.tail(1000),

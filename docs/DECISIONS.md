@@ -5,6 +5,193 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-28 — M1.3 device results; Undo limit accepted
+
+Evidence: the owner's `log.txt` of 2026-11-28 22:15–22:25 (build 1030),
+three screenshots of CHECK after a Z, a "7" and a "?" were written in the E
+of TILES, and the owner's Undo answers from the P6 steps.
+
+- **Result:** Every Down entry was read as a row and mapped. A Z was marked
+  wrong ("read Z"), a 7 wrong ("read T": the verdict is right, the reading
+  isn't), a "?" listed as "couldn't read". Rewritten Down answers, including
+  an I written as a single slash, were read right. CHECK takes ~7 s.
+- **Measured (Undo after each kind of page write):** after inserts Undo is
+  offered but does nothing (the owner's scribble stays); after
+  `batchUpdatePageElements` Undo isn't offered at all; after a lasso delete
+  the first Undo brings our deleted marks back and the next does nothing.
+  The SDK has no undo or history API.
+- **Decision:** Accept it: every page write by the plugin (CHECK, a reveal,
+  tidying a pen tap on a button) is an Undo checkpoint. Strokes written
+  before it can't be undone; erase them instead. Keep
+  `batchUpdatePageElements`: it is the only method that leaves no dead Undo
+  entries and can't bring stale marks back.
+- **Why:** It is a limit of the note app's Undo with plugin writes, not
+  something the plugin can repair, and marks on the page are the core of
+  the feedback. Undo within one writing session (between checks) is
+  unaffected as far as we know.
+- **Rejected:** Lasso deletes (Undo resurrects stale marks); insert-only
+  marks (old marks can't be removed, Undo still dead); no page marks at all
+  (loses the main feedback); dropping the tidy after closing REVEAL (owner
+  asked for it; a finger tap on REVEAL leaves no mark to tidy).
+
+## 2026-11-28 — M1.2 device results (M1.3)
+
+Evidence: the owner's `log.txt` of 2026-11-28 21:44–21:55 (build 1028) and a
+screenshot of the solved Mini.
+
+- **Result:** CHECK solved the whole grid in the owner's usual hand (A, serif
+  I, V) with no false ✗; tidying after closing REVEAL removed the tap mark
+  (a tap that moved 20 px too).
+- **Decision:** CHECK reads each Down entry laid out as a row (moving the
+  plugin's private copies, never the page) and falls back to the column when
+  the row reading doesn't map or the copies can't be moved. Across still
+  outranks Down.
+- **Why:** P7 on the device: Down answers as columns 16/23 squares right, as
+  rows 21/23 (22 counting a ✓ look-alike for V); 1D went from 0/4 to 4/4.
+  setRange's end index is inclusive; moving the sample points was enough
+  (the recognition points weren't needed); the page was unchanged
+  (43 strokes compared).
+- **Rejected:** Making Down rows equal to Across: one run of data; Across
+  needs no moving and read every square right.
+
+- **Finding:** After CHECK the owner can't Undo any more (resolved in the
+  entry above: accepted as a limit).
+
+## 2026-11-28 — M1.1 device results (M1.2)
+
+Evidence: the owner's `log.txt` of 2026-11-28 20:44–20:54 (build 1024) and
+two screenshots of the Mini after CHECK.
+
+- **Decision:** Across readings outrank Down readings, which outrank a square
+  read alone. An Across letter decides; if it isn't the answer but Down reads
+  the answer, the square alone breaks the tie (else "couldn't read"). With no
+  Across letter, a Down letter that is the answer decides; one that isn't is
+  checked against the square alone, which can still find the answer.
+- **Why:** A Down entry comes back as a column of one-letter lines
+  ("S\nT\nt\nT", "S\nE\nr\nE\nN"): no word context, so it reads about as
+  badly as a square alone. On the device A was read "t" and V "r" in Down
+  words and marked wrong, while Across read them right or not at all. A
+  different letter is very rarely read as exactly the answer, so a reading of
+  the answer counts for more than a reading of another letter.
+- **Rejected:** Treating lowercase readings as doubtful: M0 read correct
+  capitals as "p", "v", "s" and a whole word as "lantern".
+
+- **Decision:** Any visible character that isn't a letter, a look-alike or
+  noise (".", ",", quotes) can hold an unreadable square's place in an entry.
+  Unmapped entries log their shape with letters hidden ("+ AAAA").
+- **Why:** 7A came back "+ LIVE" (A as "+"), so the whole entry failed to map
+  and L, I, V lost their Across readings (the serif I then went unread).
+  M0 also read H as "#".
+
+- **Decision:** Tap marks are strokes under 60 px (was 15 px) wholly inside a
+  printed button; they are tidied with our marks, and also when the reveal
+  screen closes without a reveal. Larger strokes on a button are left alone
+  and their sizes logged.
+- **Why:** The owner reported marks left on REVEAL. Taps that moved 8–12 px
+  left marks over 15 px; the tap detector accepts up to 50 px of movement.
+- **Rejected:** Removing any stroke on a button whatever its size.
+
+- **Decision (review):** Entry readings are logged only as masked shapes
+  ("+ AAAA"), also for wrong entries; the letters read at wrong squares are
+  still logged square by square. A square is read alone whenever no word gave
+  it a letter (look-alikes included), so the two judging functions agree (an
+  exhaustive test checks it). Marks are never redrawn from a saved state that
+  failed to load.
+- **Why:** A wrong entry's raw reading also holds the letters of its right
+  squares, which are answers. Redrawing from an empty state wipes every tick
+  and cross.
+- **Accepted risk:** With wider placeholders, a word where one letter is
+  dropped and a stray symbol added elsewhere can shift a letter into the
+  wrong square; with a doubled letter (BOOK) that can count a wrong square as
+  right. It needs all three at once. Guarding against it brings back false ✗
+  for Down misreads (the owner's V).
+
+- **Pending P7:** Reading a Down entry as a row by moving the plugin's private
+  copies of its strokes (`setRange` on the element cache; never the page).
+  How `setRange` counts its end index is learnt first on scratch strokes the
+  plugin creates; every write is read back and the run stops if a copy can't
+  be put back. If the device reads rows much better, CHECK will read Down
+  entries that way.
+
+## 2026-11-28 — M1 device results (M1.1)
+
+Evidence: `logMO.txt` and the screenshots uploaded on 2026-11-28 (M0
+re-run and M1 test on the owner's Manta).
+
+- **Decision:** Word readings outrank single-square readings. A square is
+  read on its own only when no word gave it a reading, or its across and down
+  words disagree; then the single reading may only pick between those two
+  letters. A "-" (or "_", "?") in a word reading holds the place of a letter
+  that couldn't be read, when that makes the word fit its squares.
+- **Why:** On the device ALIVE, TOKEN and ALIKE were marked wrong although
+  the across words were read right ("A LI VE", "TO KEN"): 3D came back
+  "A L I K -", so its squares were read alone, giving I→T and K→V, and the
+  single reading overrode the word. Probe re-run: rows read whole and mapped
+  back were 50/52 and 29/30 right, single squares 43/52 and 26/34.
+- **Rejected:** Forgiving I/T or K/V (would mark real mistakes right).
+
+- **Decision:** A printed button fires only when `canHandwrite()` answers
+  `true`. An error counts as "not on the page".
+- **Why:** In the file manager's New Folder screen the on-screen keyboard
+  sits over TAP; `canHandwrite()` answered error 118 ("handwriting app is not
+  open") and the old guard let errors through.
+
+- **Decision (owner's choice):** Keep finger and pen taps on printed buttons.
+  The plugin can't tell a tap on the floating toolbar from a tap on the page,
+  so the owner keeps the toolbar away from the buttons.
+- **Rejected:** Pen-only buttons confirmed by the tap's ink dot; a finger
+  double-tap.
+
+- **Decision (owner's choice):** Tidy pen-tap dots: strokes under 15 px
+  inside a printed button area are removed together with our marks whenever
+  CHECK or REVEAL redraws them. No other ink is ever touched.
+
+- **Decision:** Drop the "fineliner" recognition experiment.
+- **Why:** 0 of 52 squares read differently: the firmware ignores a pen
+  type changed on the plugin's copy of a stroke.
+
+- **Decision:** Mini grid lines 4 px (owner's choice from the P3 strip on
+  the re-run); clue numbers stay small and bold.
+
+- **Note:** The tick marks along the top and left edges of the probe pages
+  are the printed ruler (every 100 px), not a background showing through;
+  the page fits the Manta exactly.
+
+## 2026-11-28 — M1 review: stricter reading, no answers, marks by style
+
+- **Decision:** A letter the recogniser returns is always taken literally
+  (case-insensitive); only non-letter look-alikes measured in M0 (0→O, 2→Z,
+  5→S, 8→B, 6→G, >→D, ✓→V, ✗/×//→X, 1//→Y) are forgiven, and only when no
+  letter was read for that square. If across and down read different letters,
+  the square is read on its own to decide; if that fails it is "couldn't
+  read", never right.
+- **Why:** Forgiving "1" for I or L, or "v" for K, would mark a wrong letter
+  right (e.g. I written where L belongs) — a false ✓ is the worst failure.
+- **Rejected:** The first M1 table (I←1/l/|/!, L←1/|, K←v).
+
+- **Decision:** Logs and dialogs may show what the recogniser read from the
+  owner's own ink (for wrong squares and entries), never a puzzle answer.
+  Right squares are logged by status only; a look-alike that passes is shown
+  as what was read, not as the answer. Answers appear only on the REVEAL
+  screen after confirmation.
+- **Why:** M1 review found answers in the log and a look-alike pass showing
+  the answer letter in the dialog. Refines "No answers in logs".
+
+- **Decision:** Our marks are recognised by style and place: straight
+  fineliner (penType 10) lines in black, dark grey or white, inside a mark
+  zone. New marks are created first; old ones are found right before the
+  batch update, and only if the same note and page are still open. Grey
+  reveal triangles found on the page count as reveals even if the saved state
+  was lost (e.g. after reinstalling).
+- **Why:** The owner's own shapes in a clue box must never be deleted, and
+  element numbers can shift if the owner edits while CHECK runs.
+
+- **Decision:** Defer the floating-toolbar guard. A toolbar tap over CHECK
+  only runs a check; over REVEAL it only opens the Reveal screen, which needs
+  a confirmation before showing anything. Revisit if it annoys in practice.
+- **Why:** Both outcomes are harmless; a long-press would make every real
+  tap slower.
+
 ## 2026-11-27 — M0 device results (Manta, Chauvet 3.31.45)
 
 Evidence for all entries below: `docs/M0-RESULTS.md`.
@@ -49,7 +236,8 @@ Evidence for all entries below: `docs/M0-RESULTS.md`.
 - **Decision:** Replace or remove our own marks with
   `batchUpdatePageElements` (delete our numbers, insert the new marks, in
   one call). Keep the lasso route as a fallback. Only ever target geometry
-  and pictures we placed, inside a known area; never strokes. Don't call
+  and pictures we placed, inside a known area; never strokes (exception
+  from 2026-11-28: pen-tap dots inside the printed buttons). Don't call
   `setLassoBoxState(2)` after `deleteLassoElements` (904). Never
   `deletePageElements`.
 - **Why:** Both routes persist after reopening the note. Plugin inserts

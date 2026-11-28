@@ -30,6 +30,17 @@ From the M0 probe (`docs/M0-RESULTS.md`):
 - `hasPermission` answered 1 for FILE:READ, FILE:WRITE and INTERNET without
   any prompt. HTTPS to nytimes.com works.
 - Custom page templates report their name as `user_<file name>`.
+- `recognizeElements` reads a column of letters as one-letter lines
+  ("S\nT\nt\nT") with little word context; rows read as words (M1.1).
+- `ElementDataAccessor.setRange(start, end, values)` on a stroke's `points`
+  takes an **inclusive** `end` (learnt on scratch strokes, P7). Moving the
+  sample points of private copies changes what `recognizeElements` reads;
+  the page is untouched. On scratch strokes, `recognPoints` couldn't be
+  filled with `add` (unknown why); not needed.
+- Plugin page writes break the owner's Undo for earlier strokes (M1.3):
+  after inserts Undo is offered but does nothing; after
+  `batchUpdatePageElements` it isn't offered; after `deleteLassoElements`
+  one Undo restores the deleted marks, then nothing. No undo/history API.
 
 ## Versions and coordinates
 

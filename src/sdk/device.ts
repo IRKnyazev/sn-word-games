@@ -99,6 +99,11 @@ export const deviceSdk: Sdk = {
       ms: first.ms + second.ms,
     };
   },
+  showPluginView: () =>
+    call(() => PluginManager.showPluginView(), {
+      plain: true,
+      timeoutMs: SHORT,
+    }),
   closePluginView: () =>
     call(() => PluginManager.closePluginView(), {
       plain: true,
@@ -111,6 +116,10 @@ export const deviceSdk: Sdk = {
     call<ElementLike[]>(() => PluginFileAPI.getElements(page, path), {
       timeoutMs: LONG,
     }).then(r => (r.ok ? {...r, value: r.value ?? []} : r)),
+  getElementNumList: (path, page) =>
+    call<number[]>(() => PluginFileAPI.getElementNumList(path, page), {
+      timeoutMs: SHORT,
+    }),
   getLastElement: () =>
     call(() => PluginFileAPI.getLastElement(), {timeoutMs: SHORT}),
   recycle: (elements: readonly ElementLike[]) => {
@@ -162,6 +171,14 @@ export const deviceSdk: Sdk = {
         : {}),
     };
     return {ok: true, value: el, ms: res.ms};
+  },
+  createStrokeElement: async page => {
+    const res = await makeElement(ELEMENT_TYPE.stroke);
+    if (!res.ok) {
+      return res;
+    }
+    res.value.pageNum = page;
+    return res;
   },
   createPictureElement: async (path, rect: Rect, page) => {
     const res = await makeElement(ELEMENT_TYPE.picture);
