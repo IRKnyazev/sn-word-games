@@ -9,6 +9,7 @@ import {readProbePage} from './p1';
 import {armP2, reportP2} from './p2';
 import {armP4} from './p4';
 import {runNetworkProbe} from './p5';
+import {runDownAsRows} from './p7';
 import {
   insertMarks,
   p6Status,
@@ -45,6 +46,13 @@ export function menuActions(sdkVersion: string): MenuAction[] {
       closesView: true,
       needs: [R],
       run: checkPuzzle,
+    },
+    {
+      id: 'p7',
+      section: 'P7 Down as rows (experiment)',
+      label: 'Read Down answers 3 ways',
+      needs: [R],
+      run: runDownAsRows,
     },
     {
       id: 'env',

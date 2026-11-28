@@ -11,6 +11,19 @@ export interface PointsAccessor<T = Point> {
   size(): Promise<number>;
   /** All-or-nothing: asking past the end returns []. */
   getRange(start: number, count: number): Promise<T[]>;
+  /**
+   * Replaces points in the plugin's private copy of the element (the native
+   * cache), never the page. Whether `end` is inclusive is unmeasured (P7).
+   */
+  setRange?(start: number, end: number, values: T[]): Promise<boolean>;
+}
+
+/** A stroke's recognition point (sn-plugin-lib RecognData). */
+export interface RecognPoint {
+  X: number;
+  Y: number;
+  Flag?: number;
+  timestamp?: number;
 }
 
 export interface ElementLike {
@@ -26,7 +39,7 @@ export interface ElementLike {
     penType?: number;
     penColor?: number;
     points?: PointsAccessor;
-    recognPoints?: PointsAccessor<{X: number; Y: number; Flag?: number}>;
+    recognPoints?: PointsAccessor<RecognPoint>;
   } | null;
   geometry?: {
     type?: string;
