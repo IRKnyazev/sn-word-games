@@ -30,6 +30,11 @@ From the M0 probe (`docs/M0-RESULTS.md`):
 - `hasPermission` answered 1 for FILE:READ, FILE:WRITE and INTERNET without
   any prompt. HTTPS to nytimes.com works.
 - Custom page templates report their name as `user_<file name>`.
+- `recognizeElements` reads a column of letters as one-letter lines
+  ("S\nT\nt\nT") with little word context; rows read as words (M1.1).
+- Unmeasured (P7): whether `ElementDataAccessor.setRange(start, end, values)`
+  takes an inclusive `end`, and whether the recogniser uses `points` or
+  `recognPoints`. The JS side clears its cache after a successful write.
 
 ## Versions and coordinates
 

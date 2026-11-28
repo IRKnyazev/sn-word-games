@@ -5,6 +5,45 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-28 — M1.1 device results (M1.2)
+
+Evidence: the owner's `log.txt` of 2026-11-28 20:44–20:54 (build 1024) and
+two screenshots of the Mini after CHECK.
+
+- **Decision:** Across readings outrank Down readings, which outrank a square
+  read alone. An Across letter decides; if it isn't the answer but Down reads
+  the answer, the square alone breaks the tie (else "couldn't read"). With no
+  Across letter, a Down letter that is the answer decides; one that isn't is
+  checked against the square alone, which can still find the answer.
+- **Why:** A Down entry comes back as a column of one-letter lines
+  ("S\nT\nt\nT", "S\nE\nr\nE\nN"): no word context, so it reads about as
+  badly as a square alone. On the device A was read "t" and V "r" in Down
+  words and marked wrong, while Across read them right or not at all. A
+  different letter is very rarely read as exactly the answer, so a reading of
+  the answer counts for more than a reading of another letter.
+- **Rejected:** Treating lowercase readings as doubtful: M0 read correct
+  capitals as "p", "v", "s" and a whole word as "lantern".
+
+- **Decision:** Any visible character that isn't a letter, a look-alike or
+  noise (".", ",", quotes) can hold an unreadable square's place in an entry.
+  Unmapped entries log their shape with letters hidden ("+ AAAA").
+- **Why:** 7A came back "+ LIVE" (A as "+"), so the whole entry failed to map
+  and L, I, V lost their Across readings (the serif I then went unread).
+  M0 also read H as "#".
+
+- **Decision:** Tap marks are strokes under 60 px (was 15 px) wholly inside a
+  printed button; they are tidied with our marks, and also when the reveal
+  screen closes without a reveal. Larger strokes on a button are left alone
+  and their sizes logged.
+- **Why:** The owner reported marks left on REVEAL. Taps that moved 8–12 px
+  left marks over 15 px; the tap detector accepts up to 50 px of movement.
+- **Rejected:** Removing any stroke on a button whatever its size.
+
+- **Pending P7:** Reading a Down entry as a row by moving the plugin's private
+  copies of its strokes (`setRange` on the element cache; never the page).
+  If the device reads rows much better, CHECK will read Down entries that
+  way.
+
 ## 2026-11-28 — M1 device results (M1.1)
 
 Evidence: `logMO.txt` and the screenshots uploaded on 2026-11-28 (M0
