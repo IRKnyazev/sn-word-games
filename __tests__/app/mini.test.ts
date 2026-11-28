@@ -21,12 +21,14 @@ import {
   fail,
   fakeSdk,
   geometryEl,
+  listAccessor,
   memoryStore,
   ok,
   strokeIn,
   strokeWithPoints,
   testContext,
 } from '../helpers/fakes';
+import type {Point} from '../../src/layout/geometry';
 
 type Tagged = ElementLike & {tag?: string};
 
@@ -678,5 +680,126 @@ describe('marks are never redrawn from a state that failed to load', () => {
     expect(await tidyTapMarks(ctx, NOTE)).toBe('No tap marks to tidy.');
     expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
     expect(sdk.insertPageElements).not.toHaveBeenCalled();
+  });
+});
+
+describe('CHECK reads Down entries as rows (M1.3, from P7)', () => {
+  type Movable = Tagged & {cell: string};
+  let n = 500;
+  /** One stroke per square whose private copy can be moved, like the SDK's. */
+  function movableGrid(refuseRestore = false): Movable[] {
+    return layout.page.cells.map(c => {
+      const r = c.rect;
+      const acc = listAccessor<Point>([
+        {x: r.left + 60, y: r.top + 60},
+        {x: r.right - 60, y: r.bottom - 60},
+      ]);
+      if (refuseRestore) {
+        const set = acc.setRange!.bind(acc);
+        let writes = 0;
+        acc.setRange = async (a: number, b: number, v: Point[]) =>
+          ++writes > 1 ? false : set(a, b, v);
+      }
+      return {
+        uuid: `mv-${++n}`,
+        type: 0,
+        layerNum: 0,
+        numInPage: n,
+        tag: c.expected,
+        cell: c.id,
+        stroke: {penType: 10, penColor: 0, points: acc},
+      };
+    });
+  }
+
+  /**
+   * Across rows can't be read at all; a Down column reads its 2nd letter as
+   * "x"; a Down entry moved into a row reads right; one square reads right.
+   */
+  const recogniser =
+    (rowText = (tags: string) => tags) =>
+    async (els: Movable[]) => {
+      const tags = els.map(e => e.tag).join('');
+      if (els.length === 1) {
+        return ok(tags);
+      }
+      const firsts = await Promise.all(
+        els.map(async e => (await e.stroke!.points!.getRange(0, 1))[0]),
+      );
+      const moved = els.some((e, i) => {
+        const r = layout.page.cells.find(c => c.id === e.cell)!.rect;
+        return (
+          firsts[i].x < r.left ||
+          firsts[i].x > r.right ||
+          firsts[i].y < r.top ||
+          firsts[i].y > r.bottom
+        );
+      });
+      if (moved) {
+        return ok(rowText(tags));
+      }
+      const sameRow = new Set(els.map(e => e.cell.split('-')[0])).size === 1;
+      if (sameRow) {
+        return ok('');
+      }
+      return ok([...tags].map((c, i) => (i === 1 ? 'x' : c)).join('\n'));
+    };
+
+  const run = (strokes: Movable[], rec = recogniser(), extra = {}) =>
+    setup(strokes, {recognize: rec, ...extra});
+
+  it('reads each Down entry as a row, puts the copies back, and needs no single reads', async () => {
+    const strokes = movableGrid();
+    const before = await Promise.all(
+      strokes.map(s => s.stroke!.points!.getRange(0, 2)),
+    );
+    const {ctx, sdk} = run(strokes);
+    expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
+    const log = ctx.lines().join('\n');
+    for (const id of ['1D', '2D', '3D', '4D', '6D']) {
+      expect(log).toContain(`${id} as a row: mapped`);
+    }
+    expect(log).not.toMatch(/read on its own|as a column/);
+    // 5 across + 5 down calls; no single reads.
+    expect(sdk.recognize).toHaveBeenCalledTimes(10);
+    const after = await Promise.all(
+      strokes.map(s => s.stroke!.points!.getRange(0, 2)),
+    );
+    expect(after).toEqual(before);
+    expect(sdk.saveCurrentNote).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the column when the row reading does not map', async () => {
+    const {ctx} = run(
+      movableGrid(),
+      recogniser(() => 'X'),
+    );
+    const msg = await checkPuzzle(ctx);
+    const log = ctx.lines().join('\n');
+    expect(log).toContain('1D as a row: not mapped');
+    expect(log).toContain('1D as a column: mapped');
+    // The column misread is rescued by the square read alone.
+    expect(msg).toMatch(/^Solved!/);
+  });
+
+  it("stops moving copies after one can't be put back, and still checks", async () => {
+    const {ctx, sdk} = run(movableGrid(true));
+    const msg = await checkPuzzle(ctx);
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(/couldn't be put back.*reading columns from here on/);
+    expect(log).toContain('2D as a column: mapped');
+    expect(msg).toMatch(/Solved!|entries right/);
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled(); // first marks: insert
+  });
+
+  it("reads columns when setRange can't be learnt on scratch strokes", async () => {
+    const {ctx} = run(movableGrid(), recogniser(), {
+      createStrokeElement: async () => fail(100, 'no element'),
+    });
+    await checkPuzzle(ctx);
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(/couldn't learn setRange/);
+    expect(log).toContain('1D as a column: mapped');
+    expect(log).not.toContain('as a row');
   });
 });

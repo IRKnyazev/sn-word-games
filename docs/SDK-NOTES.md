@@ -32,9 +32,13 @@ From the M0 probe (`docs/M0-RESULTS.md`):
 - Custom page templates report their name as `user_<file name>`.
 - `recognizeElements` reads a column of letters as one-letter lines
   ("S\nT\nt\nT") with little word context; rows read as words (M1.1).
-- Unmeasured (P7): whether `ElementDataAccessor.setRange(start, end, values)`
-  takes an inclusive `end`, and whether the recogniser uses `points` or
-  `recognPoints`. The JS side clears its cache after a successful write.
+- `ElementDataAccessor.setRange(start, end, values)` on a stroke's `points`
+  takes an **inclusive** `end` (learnt on scratch strokes, P7). Moving the
+  sample points of private copies changes what `recognizeElements` reads;
+  the page is untouched. On scratch strokes, `recognPoints` couldn't be
+  filled with `add` (unknown why); not needed.
+- After CHECK (`batchUpdatePageElements`), the owner's Undo is gone (M1.2
+  re-test). Inserts and lasso deletes: unmeasured.
 
 ## Versions and coordinates
 

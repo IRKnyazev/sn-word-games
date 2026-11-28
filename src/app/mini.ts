@@ -21,6 +21,7 @@ import {
   boundsOfPoints,
   containsRect,
   outset,
+  type Point,
   type Rect,
   type Size,
 } from '../layout/geometry';
@@ -28,6 +29,14 @@ import {miniLayout, type MiniLayout} from '../layout/mini';
 import {MANTA_PAGE} from '../layout/probe';
 import {assignStrokes, type StrokeBox} from '../ink/assign';
 import {detectFrameFromMany, toPagePx} from '../ink/frame';
+import {
+  calibrateSetRange,
+  message,
+  movePoints,
+  rowOffsets,
+  samePoint,
+  type EndIndex,
+} from '../ink/relayout';
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
 import {PUZZLES} from '../puzzles/sample';
 import {setRoute} from '../ui/route';
@@ -178,10 +187,53 @@ export interface ReadResult {
 /** Strokes smaller than this in both directions are dots (e.g. a stray pen tap). */
 export const DOT_PX = 15;
 
+interface RowReading {
+  /** How setRange counts its end index (learnt on scratch), or null. */
+  mode: EndIndex | null;
+  /** Set when a moved copy couldn't be put back: read columns from then on. */
+  broken: boolean;
+}
+
+/**
+ * Learns how to move stroke copies, on scratch strokes the plugin creates
+ * (never on copies of the owner's ink). Cheap: two scratch strokes.
+ */
+async function learnRows(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+): Promise<RowReading> {
+  const scratch: ElementLike[] = [];
+  try {
+    const mode = await calibrateSetRange<Point>(
+      async () => {
+        const r = await ctx.sdk.createStrokeElement(w.page);
+        if (!r.ok) {
+          return null;
+        }
+        scratch.push(r.value);
+        return r.value.stroke?.points ?? null;
+      },
+      i => ({x: 100 + i, y: 200 + i}),
+      samePoint,
+    );
+    if (!mode) {
+      ctx.log.warn(
+        TAG,
+        "rows: couldn't learn setRange; reading Down entries as columns",
+      );
+    }
+    return {mode, broken: false};
+  } finally {
+    ctx.sdk.recycle(scratch);
+  }
+}
+
 /**
  * Reads the squares: one recognition per entry, mapped back to the squares.
- * A square is read on its own only where that could change its verdict
- * (see needsSingle and judgeCell: Across > Down > the square alone).
+ * Down entries are read laid out as a row (private copies, never the page),
+ * falling back to the column. A square is read on its own only where that
+ * could change its verdict (see needsSingle and judgeCell: Across > Down >
+ * the square alone).
  */
 export async function readSquares(
   ctx: ProbeContext,
@@ -261,30 +313,121 @@ export async function readSquares(
 
     const entryText: Record<string, string> = {};
     const needSingle = new Set<string>();
+    const rows = await learnRows(ctx, w);
+    const rectOf = new Map(w.layout.page.cells.map(c => [c.id, c.rect]));
+
+    /**
+     * A Down entry read as a row: the plugin's private copies of its strokes
+     * are moved into a row, read, and put back (never the page). Null if the
+     * copies couldn't be moved, so the column is read instead.
+     */
+    const readAsRow = async (keys: string[]) => {
+      if (!rows.mode || rows.broken) {
+        return null;
+      }
+      const offs = rowOffsets(
+        keys.map(k => rectOf.get(k) as Rect),
+        w.size.width,
+      );
+      const restores: (() => Promise<void>)[] = [];
+      let why: string | null = null;
+      for (let i = 0; i < keys.length && !why; i++) {
+        const d = offs[i];
+        for (const el of strokesOf(keys[i])) {
+          const m = await movePoints<Point>(
+            el.stroke?.points,
+            p => ({x: p.x + d.dx, y: p.y + d.dy}),
+            samePoint,
+            rows.mode,
+          );
+          if (m.ok) {
+            restores.push(m.restore);
+            continue;
+          }
+          why = m.why;
+          if (m.fatal) {
+            rows.broken = true;
+          }
+          break;
+        }
+      }
+      const r = why ? null : await run(keys.flatMap(strokesOf));
+      for (const restore of restores.reverse()) {
+        try {
+          await restore();
+        } catch (e) {
+          rows.broken = true;
+          why ??= message(e);
+        }
+      }
+      if (rows.broken) {
+        ctx.log.warn(
+          TAG,
+          `rows: a stroke copy couldn't be put back (${why}); reading columns from here on`,
+        );
+      } else if (why) {
+        ctx.log.info(
+          TAG,
+          `rows: couldn't move the copies (${why}); reading the column`,
+        );
+      }
+      return r;
+    };
+
     for (const e of w.puzzle.entries) {
       const keys = e.cells.map(cellKey);
       const hasInk = keys.map(k => readings[k].hasInk);
       if (!hasInk.some(Boolean)) {
         continue;
       }
-      const r = await run(keys.flatMap(strokesOf));
-      entryText[e.id] = r.text;
-      const tokens = letterTokens(r.text);
+      const inked = hasInk.filter(Boolean).length;
       // A partial reading (part of it failed) may be misaligned: don't map it.
-      const mapped = r.partial ? null : mapEntryToCells(tokens, hasInk, r.text);
-      ctx.log.info(TAG, `${e.id}: ${mapped ? 'mapped' : 'not mapped'}`, {
-        letters: tokens.length,
-        inked: hasInk.filter(Boolean).length,
-        partial: r.partial || undefined,
-        // The shape of an unmapped reading, letters hidden ("A\nA\n+\nA").
-        shape: mapped ? undefined : maskReading(r.text),
-        ms: r.ms,
-      });
-      keys.forEach((k, i) => {
-        if (!hasInk[i]) {
-          return;
+      const mapOf = (r: {text: string; partial: boolean}) =>
+        r.partial
+          ? null
+          : mapEntryToCells(letterTokens(r.text), hasInk, r.text);
+      const logRead = (
+        how: string,
+        r: {text: string; partial: boolean; ms: number},
+        mapped: unknown,
+      ) =>
+        ctx.log.info(
+          TAG,
+          `${e.id}${how}: ${mapped ? 'mapped' : 'not mapped'}`,
+          {
+            letters: letterTokens(r.text).length,
+            inked,
+            partial: r.partial || undefined,
+            // The shape of an unmapped reading, letters hidden ("A\nA\n+\nA").
+            shape: mapped ? undefined : maskReading(r.text),
+            ms: r.ms,
+          },
+        );
+
+      // Down entries are read as a row first (P7: a column reads as single
+      // letters with no word context); the column if the row doesn't map.
+      let used: {text: string; partial: boolean} | null = null;
+      let mapped: (string | null)[] | null = null;
+      if (e.direction === 'down') {
+        const row = await readAsRow(keys);
+        if (row) {
+          const m = mapOf(row);
+          logRead(' as a row', row, m);
+          if (m) {
+            used = row;
+            mapped = m;
+          }
         }
-        if (mapped) {
+      }
+      if (!used) {
+        const r = await run(keys.flatMap(strokesOf));
+        mapped = mapOf(r);
+        logRead(e.direction === 'down' ? ' as a column' : '', r, mapped);
+        used = r;
+      }
+      entryText[e.id] = used.text;
+      keys.forEach((k, i) => {
+        if (hasInk[i] && mapped) {
           readings[k][e.direction] = mapped[i] ?? undefined;
         }
       });

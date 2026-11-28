@@ -5,6 +5,32 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-28 — M1.2 device results (M1.3)
+
+Evidence: the owner's `log.txt` of 2026-11-28 21:44–21:55 (build 1028) and a
+screenshot of the solved Mini.
+
+- **Result:** CHECK solved the whole grid in the owner's usual hand (A, serif
+  I, V) with no false ✗; tidying after closing REVEAL removed the tap mark
+  (a tap that moved 20 px too).
+- **Decision:** CHECK reads each Down entry laid out as a row (moving the
+  plugin's private copies, never the page) and falls back to the column when
+  the row reading doesn't map or the copies can't be moved. Across still
+  outranks Down.
+- **Why:** P7 on the device: Down answers as columns 16/23 squares right, as
+  rows 21/23 (22 counting a ✓ look-alike for V); 1D went from 0/4 to 4/4.
+  setRange's end index is inclusive; moving the sample points was enough
+  (the recognition points weren't needed); the page was unchanged
+  (43 strokes compared).
+- **Rejected:** Making Down rows equal to Across: one run of data; Across
+  needs no moving and read every square right.
+
+- **Finding (open):** After CHECK the owner can't Undo any more. CHECK's
+  batch update (`batchUpdatePageElements`) is the likely cause; whether a
+  plain insert or a lasso delete keeps Undo is unmeasured (M1.3 re-test,
+  steps with P6). Then the owner decides between marks on the page and
+  keeping Undo.
+
 ## 2026-11-28 — M1.1 device results (M1.2)
 
 Evidence: the owner's `log.txt` of 2026-11-28 20:44–20:54 (build 1024) and
