@@ -5,6 +5,35 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-28 — M1.3 device results; Undo limit accepted
+
+Evidence: the owner's `log.txt` of 2026-11-28 22:15–22:25 (build 1030),
+three screenshots of CHECK after a Z, a "7" and a "?" were written in the E
+of TILES, and the owner's Undo answers from the P6 steps.
+
+- **Result:** Every Down entry was read as a row and mapped. A Z was marked
+  wrong ("read Z"), a 7 wrong ("read T": the verdict is right, the reading
+  isn't), a "?" listed as "couldn't read". Rewritten Down answers, including
+  an I written as a single slash, were read right. CHECK takes ~7 s.
+- **Measured (Undo after each kind of page write):** after inserts Undo is
+  offered but does nothing (the owner's scribble stays); after
+  `batchUpdatePageElements` Undo isn't offered at all; after a lasso delete
+  the first Undo brings our deleted marks back and the next does nothing.
+  The SDK has no undo or history API.
+- **Decision:** Accept it: every page write by the plugin (CHECK, a reveal,
+  tidying a pen tap on a button) is an Undo checkpoint. Strokes written
+  before it can't be undone; erase them instead. Keep
+  `batchUpdatePageElements`: it is the only method that leaves no dead Undo
+  entries and can't bring stale marks back.
+- **Why:** It is a limit of the note app's Undo with plugin writes, not
+  something the plugin can repair, and marks on the page are the core of
+  the feedback. Undo within one writing session (between checks) is
+  unaffected as far as we know.
+- **Rejected:** Lasso deletes (Undo resurrects stale marks); insert-only
+  marks (old marks can't be removed, Undo still dead); no page marks at all
+  (loses the main feedback); dropping the tidy after closing REVEAL (owner
+  asked for it; a finger tap on REVEAL leaves no mark to tidy).
+
 ## 2026-11-28 — M1.2 device results (M1.3)
 
 Evidence: the owner's `log.txt` of 2026-11-28 21:44–21:55 (build 1028) and a
@@ -25,11 +54,8 @@ screenshot of the solved Mini.
 - **Rejected:** Making Down rows equal to Across: one run of data; Across
   needs no moving and read every square right.
 
-- **Finding (open):** After CHECK the owner can't Undo any more. CHECK's
-  batch update (`batchUpdatePageElements`) is the likely cause; whether a
-  plain insert or a lasso delete keeps Undo is unmeasured (M1.3 re-test,
-  steps with P6). Then the owner decides between marks on the page and
-  keeping Undo.
+- **Finding:** After CHECK the owner can't Undo any more (resolved in the
+  entry above: accepted as a limit).
 
 ## 2026-11-28 — M1.1 device results (M1.2)
 

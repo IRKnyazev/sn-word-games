@@ -5,9 +5,19 @@ pen on a real note page. The puzzle is the page's template; you write with
 NOTE's own ink; the plugin reads your letters when you tap a button printed on
 the page.
 
-Status: **M0, the device probe build.** See `docs/DESIGN.md` for the plan,
+Status: **M1, the offline Mini** (a bundled sample puzzle with CHECK and
+REVEAL), working on the owner's Manta. See `docs/DESIGN.md` for the plan,
 `docs/DECISIONS.md` for decisions, `docs/SDK-NOTES.md` for the SDK facts we
-rely on, and `docs/M0-DEVICE-CHECKLIST.md` for the device test.
+rely on, and the `docs/M1*-DEVICE-CHECKLIST.md` files for the device tests.
+
+### Known limitations
+
+- **Undo stops at a CHECK.** Whenever the plugin writes to the page (CHECK,
+  a reveal, tidying a pen tap on a printed button), Undo can no longer reach
+  strokes written before it. Erase them instead. The note app gives plugins
+  no way around this.
+- A wrong character that isn't a letter (a digit, say) is marked wrong, but
+  the dialog may show it as the letter it was read as (a 7 as "T").
 
 ## Install on the Manta
 

@@ -37,8 +37,10 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   sample points of private copies changes what `recognizeElements` reads;
   the page is untouched. On scratch strokes, `recognPoints` couldn't be
   filled with `add` (unknown why); not needed.
-- After CHECK (`batchUpdatePageElements`), the owner's Undo is gone (M1.2
-  re-test). Inserts and lasso deletes: unmeasured.
+- Plugin page writes break the owner's Undo for earlier strokes (M1.3):
+  after inserts Undo is offered but does nothing; after
+  `batchUpdatePageElements` it isn't offered; after `deleteLassoElements`
+  one Undo restores the deleted marks, then nothing. No undo/history API.
 
 ## Versions and coordinates
 
