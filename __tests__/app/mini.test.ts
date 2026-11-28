@@ -9,6 +9,7 @@ import {
   recordReveal,
   revealSquares,
   startPuzzle,
+  tidyTapMarks,
 } from '../../src/app/mini';
 import {inMarkZone} from '../../src/games/mini';
 import {miniLayout} from '../../src/layout/mini';
@@ -226,6 +227,50 @@ describe('checkPuzzle', () => {
     expect(msg).not.toMatch(/7A|8A|3D/);
   });
 
+  describe('M1.1 device case (CHECK at 20:51): A as "+"/"t", serif I, V as "r"', () => {
+    // What the device read for each entry; 2D and 3D didn't map (4 letters
+    // for 5 squares) and their text wasn't logged.
+    const device: Record<string, string> = {
+      ALIVE: '+ LIVE',
+      STAT: 'S\nT\nt\nT',
+      SEVEN: 'S\nE\nr\nE\nN',
+      PILOT: 'PLOT',
+      ALIKE: 'ALKE',
+    };
+    const replay = (singleA: string) =>
+      setup(grid(), {
+        recognize: async (els: Tagged[]) => {
+          const text = els.map(e => e.tag).join('');
+          if (els.length === 1) {
+            return ok(text === 'A' ? singleA : text);
+          }
+          return ok(device[text] ?? text);
+        },
+      });
+
+    it('is solved when the A, read alone, is an A', async () => {
+      const {ctx} = replay('A');
+      expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
+    });
+
+    it("only the A is wrong when it can't be read alone either", async () => {
+      const {ctx} = replay('');
+      const msg = await checkPuzzle(ctx);
+      expect(msg).toMatch(/8 of 10 entries right/);
+      expect(msg).toMatch(/7A read TLIVE · 1D read STTT/);
+      expect(msg).not.toMatch(/4D|3D|Couldn't read/);
+    });
+
+    it('logs the shape of unmapped readings, never their letters', async () => {
+      const {ctx} = replay('A');
+      await checkPuzzle(ctx);
+      const lines = ctx.lines();
+      const shapes = lines.filter(l => l.includes('not mapped'));
+      expect(shapes.join('\n')).toMatch(/"shape":"AAAA"/);
+      expect(lines.join('\n')).not.toMatch(/PLOT|ALKE/);
+    });
+  });
+
   it('reports empty and unreadable squares without calling them wrong', async () => {
     const {ctx} = setup(grid({'0-0': '', '4-4': '?'}), {
       recognize: async (els: Tagged[]) =>
@@ -320,6 +365,32 @@ describe('checkPuzzle', () => {
     expect(nums).toEqual([80]);
   });
 
+  it('M1.1 device: tidies tap marks up to tap size on REVEAL, keeps bigger strokes', async () => {
+    const reveal = layout.page.zones.find(z => z.id === 'REVEAL')!.rect;
+    // A pen tap that slid ~40 px (left on REVEAL by taps that moved 8-12 px).
+    const flick = strokeWithPoints(
+      Array.from({length: 30}, (_, i) => ({
+        x: reveal.left + 100 + i,
+        y: reveal.top + 40 + i * 1.2,
+      })),
+      {numInPage: 84},
+    );
+    const scribble = strokeWithPoints(
+      [
+        {x: reveal.left + 20, y: reveal.top + 20},
+        {x: reveal.left + 100, y: reveal.top + 90},
+      ],
+      {numInPage: 85},
+    );
+    const {sdk, ctx} = setup([...grid(), flick, scribble]);
+    await checkPuzzle(ctx);
+    const [nums] = sdk.batchUpdatePageElements.mock.calls[0];
+    expect(nums).toEqual([84]);
+    expect(ctx.lines().join('\n')).toMatch(
+      /left 1 larger strokes on the buttons.*80×70 px\/2 pts/,
+    );
+  });
+
   describe('tap-dot tidying edge cases', () => {
     const check = layout.page.zones.find(z => z.id === 'CHECK')!.rect;
     const dotAt = (x: number, y: number, extra = {}) =>
@@ -333,7 +404,7 @@ describe('checkPuzzle', () => {
 
     it('keeps dots on another layer, unnumbered strokes, and dense or straddling strokes', async () => {
       const dense = strokeWithPoints(
-        Array.from({length: 60}, (_, i) => ({
+        Array.from({length: 401}, (_, i) => ({
           x: check.left + 50 + (i % 3),
           y: check.top + 50,
         })),
@@ -499,4 +570,37 @@ it('every square of the sample is covered by the layout', () => {
       expect(ids.has(cellKey(c))).toBe(true);
     }
   }
+});
+
+describe('tidyTapMarks (closing REVEAL without a reveal)', () => {
+  const reveal = layout.page.zones.find(z => z.id === 'REVEAL')!.rect;
+  const tap = strokeWithPoints(
+    [
+      {x: reveal.left + 150, y: reveal.top + 60},
+      {x: reveal.left + 158, y: reveal.top + 66},
+    ],
+    {numInPage: 90},
+  );
+
+  it('leaves the page alone when there is no tap mark', async () => {
+    const {sdk, ctx} = setup(grid());
+    expect(await tidyTapMarks(ctx)).toBe('No tap marks to tidy.');
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+  });
+
+  it('removes the tap mark and redraws our marks', async () => {
+    const {sdk, ctx} = setup([...grid(), tap]);
+    expect(await tidyTapMarks(ctx)).toBe('Tidied the tap marks.');
+    const [nums, created] = sdk.batchUpdatePageElements.mock.calls[0];
+    expect(nums).toEqual([90]);
+    expect(created.length).toBeGreaterThan(0); // at least the anchor
+  });
+
+  it('does nothing off a puzzle page', async () => {
+    const sdk = fakeSdk({getCurrentFilePath: async () => ok('/x/Diary.note')});
+    const ctx = testContext(sdk);
+    expect(await tidyTapMarks(ctx)).toBe('This page is not a puzzle.');
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+  });
 });

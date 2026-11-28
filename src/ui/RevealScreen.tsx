@@ -1,12 +1,12 @@
 /**
  * REVEAL, finger only: pick a square, an entry, the wrong squares or the
  * whole puzzle; confirm; read the answer here; write it in yourself. The
- * plugin never writes or erases ink. Revealed squares get a grey triangle
- * once this screen closes.
+ * plugin never writes ink. Revealed squares get a grey triangle once this
+ * screen closes; closing without a reveal only tidies the REVEAL tap mark.
  */
 import React, {useEffect, useMemo, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
-import {recordReveal, revealSquares} from '../app/mini';
+import {recordReveal, revealSquares, tidyTapMarks} from '../app/mini';
 import type {ProbeContext} from '../probes/context';
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
 import {PUZZLES} from '../puzzles/sample';
@@ -126,14 +126,15 @@ export function RevealScreen({
     // Close first, then switch the route, so the menu doesn't flash on e-ink.
     await ctx.sdk.closePluginView();
     setRoute({screen: 'menu'});
-    if (drawMarks) {
-      // Draw the grey triangles on the page now the view is closed.
-      const r = await runProbe(ctx, 'Mini REVEAL marks', [], () =>
-        revealSquares(ctx, []),
-      );
-      if (!r.ok) {
-        ctx.log.warn('reveal', `marks not drawn: ${r.summary}`);
-      }
+    // Now the view is closed: draw the grey triangles, or just tidy the
+    // tap mark the REVEAL tap left on the button.
+    const r = drawMarks
+      ? await runProbe(ctx, 'Mini REVEAL marks', [], () =>
+          revealSquares(ctx, []),
+        )
+      : await runProbe(ctx, 'Mini tidy', [], () => tidyTapMarks(ctx));
+    if (!r.ok) {
+      ctx.log.warn('reveal', `marks not updated: ${r.summary}`);
     }
   };
 

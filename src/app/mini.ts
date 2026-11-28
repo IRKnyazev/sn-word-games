@@ -5,8 +5,9 @@
  *
  * CHECK never saves the note. It reads strokes, recognises each entry, then
  * replaces our own marks (geometry in our mark zones) in one batch update
- * (decision of 2026-11-27). The only ink it ever removes is pen-tap dots
- * inside the printed buttons (owner's decision of 2026-11-28).
+ * (decision of 2026-11-27). The only ink it ever removes is pen-tap marks
+ * (smaller than TAP_MARK_PX) wholly inside the printed buttons (owner's
+ * decision of 2026-11-28).
  */
 import {PUZZLE_TEMPLATES} from '../assets/templates.generated';
 import {
@@ -27,13 +28,14 @@ import {miniLayout, type MiniLayout} from '../layout/mini';
 import {MANTA_PAGE} from '../layout/probe';
 import {assignStrokes, type StrokeBox} from '../ink/assign';
 import {detectFrameFromMany, toPagePx} from '../ink/frame';
-import {cellKey, type GridPuzzle} from '../model/grid';
+import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
 import {PUZZLES} from '../puzzles/sample';
 import {setRoute} from '../ui/route';
 import {
-  conflicting,
   letterTokens,
   mapEntryToCells,
+  maskReading,
+  needsSingle,
   type CellReadings,
 } from '../recognise/entries';
 import {
@@ -178,8 +180,8 @@ export const DOT_PX = 15;
 
 /**
  * Reads the squares: one recognition per entry, mapped back to the squares.
- * A square is read on its own only when no word gave it a reading, or its
- * across and down words disagree (word readings outrank single readings).
+ * A square is read on its own only where that could change its verdict
+ * (see needsSingle and judgeCell: Across > Down > the square alone).
  */
 export async function readSquares(
   ctx: ProbeContext,
@@ -274,6 +276,8 @@ export async function readSquares(
         letters: tokens.length,
         inked: hasInk.filter(Boolean).length,
         partial: r.partial || undefined,
+        // The shape of an unmapped reading, letters hidden ("A\nA\n+\nA").
+        shape: mapped ? undefined : maskReading(r.text),
         ms: r.ms,
       });
       keys.forEach((k, i) => {
@@ -285,11 +289,13 @@ export async function readSquares(
         }
       });
     }
-    // Read a square on its own only when no word gave it a reading, or the
-    // across and down words disagree. A weak single reading never overrides
-    // an agreeing word reading (M1: I read as "T" alone, right in ALIVE).
-    for (const [k, r] of Object.entries(readings)) {
-      if (r.hasInk && ((!r.across && !r.down) || conflicting(r))) {
+    // Read a square on its own only where that could change its verdict
+    // (needsSingle): no word reading, a Down reading that isn't the answer,
+    // or Across and Down disagreeing with Down on the answer.
+    for (const c of whiteCells(w.puzzle)) {
+      const k = cellKey(c);
+      const r = readings[k];
+      if (r && needsSingle(r, w.puzzle.solution[c.row][c.col])) {
         needSingle.add(k);
       }
     }
@@ -336,7 +342,7 @@ export function isOurMark(w: PuzzlePage, i: ElementInfo): boolean {
 }
 
 interface PageMarks {
-  /** Element numbers to delete: our marks and tap dots on the buttons. */
+  /** Element numbers to delete: our marks and tap marks on the buttons. */
   nums: number[];
   /** Our marks only (no dots). */
   marks: number[];
@@ -347,34 +353,48 @@ interface PageMarks {
   dots: number;
 }
 
-/** Strokes with this many points or fewer may be tap dots. */
-const DOT_MAX_POINTS = 40;
+/**
+ * A pen tap on a printed button leaves a small stroke. The tap detector
+ * accepts up to 50 px of movement, so marks under this size that lie wholly
+ * inside a button are tap marks (M1.1: taps that moved 8-12 px left marks
+ * over 15 px on REVEAL, which the old 15 px limit kept).
+ */
+export const TAP_MARK_PX = 60;
+
+/** Strokes with more points than this are never tap marks (cheap check first). */
+const TAP_MARK_MAX_POINTS = 400;
+
+interface StrokeShape {
+  bounds: Rect;
+  points: number;
+}
 
 /**
- * Bounds of a stroke if it is short enough to be a dot (cheap: the point
- * count is checked before any points are read).
+ * Bounds and point count of a stroke if it is short enough to be a tap mark
+ * (the point count is checked before any points are read).
  */
-async function dotBounds(el: ElementLike): Promise<Rect | null> {
+async function tapShape(el: ElementLike): Promise<StrokeShape | null> {
   const acc = el.stroke?.points;
   if (!acc || typeof acc.size !== 'function') {
     return null;
   }
   try {
     const n = await acc.size();
-    if (!(n > 0) || n > DOT_MAX_POINTS) {
+    if (!(n > 0) || n > TAP_MARK_MAX_POINTS) {
       return null;
     }
-    return boundsOfPoints(await acc.getRange(0, n));
+    const b = boundsOfPoints(await acc.getRange(0, n));
+    return b ? {bounds: b, points: n} : null;
   } catch {
-    // A stroke we can't read is never treated as a dot.
+    // A stroke we can't read is never treated as a tap mark.
     return null;
   }
 }
 
 /**
- * Finds our marks on the page, plus pen-tap dots inside the printed buttons
- * (owner's decision of 2026-11-28: tidy them). Never reads or touches any
- * other stroke.
+ * Finds our marks on the page, plus pen-tap marks inside the printed buttons
+ * (owner's decision of 2026-11-28: tidy them). Never touches any other
+ * stroke; strokes outside the buttons are only counted, never read.
  */
 async function scanMarks(
   ctx: ProbeContext,
@@ -407,6 +427,7 @@ async function scanMarks(
       .map(([k]) => k);
     const buttons = w.layout.page.zones.map(z => outset(z.rect, 4));
     const dots: number[] = [];
+    const kept: string[] = [];
     for (const el of opts.dots ? elRes.value : []) {
       if (
         el.type !== ELEMENT_TYPE.stroke ||
@@ -415,15 +436,25 @@ async function scanMarks(
       ) {
         continue;
       }
-      const b = await dotBounds(el);
-      if (
-        b &&
-        b.right - b.left < DOT_PX &&
-        b.bottom - b.top < DOT_PX &&
-        buttons.some(z => containsRect(z, b))
-      ) {
-        dots.push(el.numInPage as number);
+      const shape = await tapShape(el);
+      if (!shape || !buttons.some(z => containsRect(z, shape.bounds))) {
+        continue;
       }
+      const wPx = Math.round(shape.bounds.right - shape.bounds.left);
+      const hPx = Math.round(shape.bounds.bottom - shape.bounds.top);
+      if (wPx < TAP_MARK_PX && hPx < TAP_MARK_PX) {
+        dots.push(el.numInPage as number);
+      } else {
+        kept.push(`${wPx}×${hPx} px/${shape.points} pts`);
+      }
+    }
+    if (kept.length > 0) {
+      // Sizes only: shows why a mark on a button was left alone.
+      ctx.log.info(
+        TAG,
+        `marks: left ${kept.length} larger strokes on the buttons`,
+        kept,
+      );
     }
     return {
       nums: [...ours.map(i => i.numInPage as number), ...dots],
@@ -669,6 +700,29 @@ export async function revealSquares(
   return ok
     ? 'Revealed squares are marked with a grey triangle.'
     : "Couldn't update the marks on the page.";
+}
+
+/**
+ * After the reveal screen closes without a reveal: tidies the tap mark the
+ * REVEAL tap left, if there is one. Leaves the page alone otherwise.
+ */
+export async function tidyTapMarks(ctx: ProbeContext): Promise<string> {
+  const w = await currentPuzzlePage(ctx);
+  if (typeof w === 'string') {
+    return w;
+  }
+  const found = await scanMarks(ctx, w);
+  if (!found || found.dots === 0) {
+    return 'No tap marks to tidy.';
+  }
+  const state = await loadState(ctx, w);
+  const revealed = new Set([...state.revealed, ...found.revealed]);
+  const ok = await replaceMarks(
+    ctx,
+    w,
+    marksFor(w.puzzle, w.layout, state.lastCheck, revealed),
+  );
+  return ok ? 'Tidied the tap marks.' : "Couldn't tidy the tap marks.";
 }
 
 /** REVEAL on the page: open the Puzzles view on this puzzle's reveal screen. */

@@ -2,6 +2,9 @@ import {
   LOOKALIKES,
   displayChar,
   judgeCell,
+  maskReading,
+  needsSingle,
+  isPlaceholder,
   letterTokens,
   mapEntryToCells,
   matchesLetter,
@@ -279,18 +282,47 @@ describe('judgeCell', () => {
     ).toEqual({status: 'right', read: 'K'});
   });
 
-  it('lets the single reading pick between disagreeing across and down', () => {
+  it('lets the square alone break a tie when Down reads the answer and Across does not', () => {
     expect(
       judgeCell({hasInk: true, across: 'X', down: 'K', single: 'K'}, 'K'),
     ).toEqual({status: 'right', read: 'K'});
-    // A single reading that matches neither word reading doesn't decide.
     expect(
-      judgeCell({hasInk: true, across: 'X', down: 'Y', single: 'K'}, 'K'),
-    ).toEqual({status: 'unread', read: ''});
-    // Across and down disagree and there is no single reading: unread.
+      judgeCell({hasInk: true, across: 'X', down: 'K', single: 'x'}, 'K'),
+    ).toEqual({status: 'wrong', read: 'X'});
+    // No single reading, or a third letter: can't tell.
     expect(judgeCell({hasInk: true, across: 'X', down: 'k'}, 'K')).toEqual({
       status: 'unread',
       read: '',
+    });
+    expect(
+      judgeCell({hasInk: true, across: 'X', down: 'K', single: 'Y'}, 'K'),
+    ).toEqual({status: 'unread', read: ''});
+  });
+
+  it('lets Across decide when Down does not read the answer either', () => {
+    expect(
+      judgeCell({hasInk: true, across: 'X', down: 'Y', single: 'K'}, 'K'),
+    ).toEqual({status: 'wrong', read: 'X'});
+  });
+
+  it('M1.1 device: Across outranks a Down column reading (V read as "r" in 4D)', () => {
+    expect(judgeCell({hasInk: true, across: 'V', down: 'r'}, 'V')).toEqual({
+      status: 'right',
+      read: 'V',
+    });
+  });
+
+  it('M1.1 device: a Down reading that misses the answer is checked against the square alone (A read as "t")', () => {
+    expect(
+      judgeCell({hasInk: true, across: undefined, down: 't', single: 'A'}, 'A'),
+    ).toEqual({status: 'right', read: 'A'});
+    expect(judgeCell({hasInk: true, down: 't', single: 'T'}, 'A')).toEqual({
+      status: 'wrong',
+      read: 'T',
+    });
+    expect(judgeCell({hasInk: true, down: 't'}, 'A')).toEqual({
+      status: 'wrong',
+      read: 'T',
     });
   });
 
@@ -318,10 +350,10 @@ describe('judgeCell', () => {
   });
 
   it('is wrong when no reading matches, showing the first reading', () => {
-    // Word readings agree (or there's only one): they decide, not the single.
+    // Across decides when neither word reads the answer.
     expect(
       judgeCell({hasInk: true, across: 'b', down: 'C', single: 'C'}, 'A'),
-    ).toEqual({status: 'wrong', read: 'C'});
+    ).toEqual({status: 'wrong', read: 'B'});
     expect(judgeCell({hasInk: true, down: 'C', single: 'D'}, 'A')).toEqual({
       status: 'wrong',
       read: 'C',
@@ -446,5 +478,80 @@ describe('mapEntryToCells with placeholders', () => {
   it('still gives up when neither fits', () => {
     expect(mapEntryToCells(['A'], [true, true, true], 'A-')).toBeNull();
     expect(mapEntryToCells(['A'], [true, true], undefined)).toBeNull();
+  });
+});
+
+describe('placeholders and noise (M1.1 device: "+ LIVE" for ALIVE)', () => {
+  it('lets any visible symbol hold an unreadable square', () => {
+    const text = '+ LIVE';
+    const tokens = letterTokens(text);
+    expect(tokens).toEqual(['L', 'I', 'V', 'E']);
+    expect(
+      mapEntryToCells(tokens, [true, true, true, true, true], text),
+    ).toEqual([null, 'L', 'I', 'V', 'E']);
+    expect(mapEntryToCells(['A', 'C'], [true, true, true], 'A # C')).toEqual([
+      'A',
+      null,
+      'C',
+    ]);
+    expect(mapEntryToCells(['A', 'C'], [true, true, true], 'A工C')).toEqual([
+      'A',
+      null,
+      'C',
+    ]);
+  });
+
+  it('never treats stray dots or commas as a square', () => {
+    for (const ch of ['.', ',', "'", '`', '"', '·', ' ', '\n', '\t']) {
+      expect(isPlaceholder(ch)).toBe(false);
+    }
+    expect(
+      mapEntryToCells(['G', 'L', 'V', 'E'], Array(5).fill(true), 'GL.VE'),
+    ).toBeNull();
+  });
+
+  it('letters and look-alikes are never placeholders', () => {
+    for (const ch of ['A', 'z', '0', '5', '✓', '/']) {
+      expect(isPlaceholder(ch)).toBe(false);
+    }
+    for (const ch of ['+', '-', '_', '?', '#', '|', '工']) {
+      expect(isPlaceholder(ch)).toBe(true);
+    }
+  });
+});
+
+describe('maskReading', () => {
+  it('hides letters and look-alikes but keeps the shape', () => {
+    expect(maskReading('S\nT\nt\nT')).toBe('A\nA\na\nA');
+    expect(maskReading('+ LIVE')).toBe('+ AAAA');
+    expect(maskReading('T IL5E')).toBe('A AA~A');
+    expect(maskReading('')).toBe('');
+    expect(maskReading(undefined)).toBe('');
+  });
+});
+
+describe('needsSingle', () => {
+  const r = (x: Partial<Parameters<typeof needsSingle>[0]>) => ({
+    hasInk: true,
+    ...x,
+  });
+  it('is false for empty squares and settled Across readings', () => {
+    expect(needsSingle({hasInk: false}, 'A')).toBe(false);
+    expect(needsSingle(r({across: 'A'}), 'A')).toBe(false);
+    expect(needsSingle(r({across: 'A', down: 'T'}), 'A')).toBe(false);
+    // Across wrong and Down doesn't read the answer: Across decides.
+    expect(needsSingle(r({across: 'B', down: 'C'}), 'A')).toBe(false);
+    expect(needsSingle(r({across: 'B'}), 'A')).toBe(false);
+  });
+
+  it('is true where the square alone can change the verdict', () => {
+    expect(needsSingle(r({}), 'A')).toBe(true);
+    expect(needsSingle(r({across: 'B', down: 'a'}), 'A')).toBe(true);
+    expect(needsSingle(r({down: 't'}), 'A')).toBe(true);
+  });
+
+  it('is false when Down reads the answer or a word gave a look-alike', () => {
+    expect(needsSingle(r({down: 'A'}), 'A')).toBe(false);
+    expect(needsSingle(r({across: '0'}), 'O')).toBe(false);
   });
 });

@@ -1,11 +1,14 @@
 /**
- * Reading whole entries and judging squares (decision of 2026-11-27, from the
- * M0 results). Pure.
+ * Reading whole entries and judging squares (decisions of 2026-11-27 and
+ * 2026-11-28, from the M0, M1 and M1.1 device results). Pure.
  *
- * The firmware recogniser reads words well but single letters badly: blanks
- * for simple shapes and look-alike characters for others. So an entry is read
- * in one go and its letters mapped back to the squares, and a look-alike of
- * the right letter counts as right.
+ * The firmware recogniser reads a row of letters as a word, with word
+ * context, and reads well. A Down entry comes back as a column of one-letter
+ * lines ("S\nT\nt\nT"), so it has little context and reads about as badly
+ * as a square read alone. So: Across readings outrank Down readings, which
+ * outrank a square read on its own, and a reading of exactly the answer
+ * letter counts for more than a reading of some other letter (a different
+ * letter is very rarely read as exactly the answer).
  */
 
 /**
@@ -79,11 +82,25 @@ export function letterTokens(text: string | null | undefined): string[] {
 }
 
 /**
- * Characters the recogniser returns for a letter it couldn't make out (M1:
- * the E of ALIKE came back as "-"). They hold a square's place in an entry
- * but give it no reading.
+ * Stray marks the recogniser puts between letters ("GLO.VE" for GLOVE in
+ * M0). They never stand for a square.
  */
-export const PLACEHOLDERS: ReadonlySet<string> = new Set(['-', '_', '?']);
+const NOISE: ReadonlySet<string> = new Set(['.', ',', "'", '`', '"', '·']);
+
+/**
+ * Characters the recogniser returned for a letter it couldn't make out:
+ * "-" for the E of ALIKE (M1), "#" for H (M0), "+" for A (M1.1). Any
+ * visible character that isn't a letter, a look-alike or noise can hold a
+ * square's place in an entry; it gives that square no reading.
+ */
+export function isPlaceholder(ch: string): boolean {
+  return (
+    !/\s/.test(ch) &&
+    !isLetter(ch) &&
+    !LOOKALIKE_CHARS.has(ch) &&
+    !NOISE.has(ch)
+  );
+}
 
 /**
  * Splits an entry's reading over its squares: the tokens go, in order, to the
@@ -108,11 +125,28 @@ export function mapEntryToCells(
     return spread(tokens);
   }
   const withGaps = [...(text ?? '')]
-    .filter(
-      ch => isLetter(ch) || LOOKALIKE_CHARS.has(ch) || PLACEHOLDERS.has(ch),
-    )
-    .map(ch => (PLACEHOLDERS.has(ch) ? null : ch));
+    .filter(ch => isLetter(ch) || LOOKALIKE_CHARS.has(ch) || isPlaceholder(ch))
+    .map(ch => (isPlaceholder(ch) ? null : ch));
   return text && withGaps.length === filled ? spread(withGaps) : null;
+}
+
+/**
+ * The shape of a reading with the letters hidden, for logs: capitals become
+ * "A", small letters "a", look-alikes "~"; anything else is kept. Shows why
+ * an entry didn't map without showing what was written.
+ */
+export function maskReading(text: string | null | undefined): string {
+  return [...(text ?? '')]
+    .map(ch =>
+      isLetter(ch)
+        ? ch === ch.toUpperCase()
+          ? 'A'
+          : 'a'
+        : LOOKALIKE_CHARS.has(ch)
+        ? '~'
+        : ch,
+    )
+    .join('');
 }
 
 export type CellStatus = 'right' | 'wrong' | 'empty' | 'unread';
@@ -130,15 +164,20 @@ export interface CellVerdict {
   read: string;
 }
 
+const letterOf = (ch: string | undefined): string | undefined =>
+  isLetter(ch) ? ch.toUpperCase() : undefined;
+
 /**
- * Judges one square from its readings. Word readings (across, down) are much
- * more reliable than a square read on its own (M0/M1: ~96% vs ~80%), so:
+ * Judges one square from its readings (Across > Down > the square alone):
  *
- * - Letters are taken literally. If the word readings agree on a letter, it
- *   decides; a single reading never overrides it.
- * - If across and down read different letters, the single reading picks
- *   between them; if it matches neither, the square counts as unread.
- * - With no word reading, a single letter reading decides.
+ * - Letters are taken literally (case-insensitive).
+ * - An Across letter decides. If it isn't the answer but Down reads the
+ *   answer, the square read alone breaks the tie: the answer → right,
+ *   Across's letter → wrong, anything else → unread.
+ * - With no Across letter, a Down letter decides if it is the answer;
+ *   otherwise the square read alone can still find the answer (M1.1: A read
+ *   as "t" in a column, Down has no word context). If not, it is wrong.
+ * - With no word letter, a single letter reading decides.
  * - Only when no letter was read at all is a non-letter look-alike of the
  *   answer (0 for O, 2 for Z, ...) forgiven.
  * - `read` is what the ink was read as, never the answer itself (unless the
@@ -149,24 +188,32 @@ export function judgeCell(r: CellReadings, answer: string): CellVerdict {
     return {status: 'empty', read: ''};
   }
   const a = answer.toUpperCase();
-  const verdict = (letter: string): CellVerdict => ({
-    status: letter === a ? 'right' : 'wrong',
-    read: letter,
-  });
-  const word = [
-    ...new Set([r.across, r.down].filter(isLetter).map(c => c.toUpperCase())),
-  ];
-  const single = isLetter(r.single) ? r.single.toUpperCase() : undefined;
-  if (word.length === 1) {
-    return verdict(word[0]);
+  const right = (read: string): CellVerdict => ({status: 'right', read});
+  const wrong = (read: string): CellVerdict => ({status: 'wrong', read});
+  const across = letterOf(r.across);
+  const down = letterOf(r.down);
+  const single = letterOf(r.single);
+  if (across) {
+    if (across === a) {
+      return right(across);
+    }
+    if (down === a) {
+      return single === a
+        ? right(single)
+        : single === across
+        ? wrong(across)
+        : {status: 'unread', read: ''};
+    }
+    return wrong(across);
   }
-  if (word.length > 1) {
-    return single && word.includes(single)
-      ? verdict(single)
-      : {status: 'unread', read: ''};
+  if (down) {
+    if (down === a) {
+      return right(down);
+    }
+    return single === a ? right(single) : wrong(down);
   }
   if (single) {
-    return verdict(single);
+    return single === a ? right(single) : wrong(single);
   }
   const candidates = [r.across, r.down, r.single].filter(
     (c): c is string => !!c,
@@ -176,16 +223,28 @@ export function judgeCell(r: CellReadings, answer: string): CellVerdict {
   }
   const lookalike = candidates.find(c => matchesLetter(c, a));
   if (lookalike) {
-    return {status: 'right', read: displayChar(lookalike)};
+    return right(displayChar(lookalike));
   }
-  return {status: 'wrong', read: displayChar(candidates[0])};
+  return wrong(displayChar(candidates[0]));
 }
 
-/** Squares whose across and down readings are different letters (read them alone). */
-export function conflicting(r: CellReadings): boolean {
-  return (
-    isLetter(r.across) &&
-    isLetter(r.down) &&
-    r.across.toUpperCase() !== r.down.toUpperCase()
-  );
+/**
+ * Whether reading the square on its own could change its verdict (each read
+ * costs ~0.4 s, so only these squares are read alone).
+ */
+export function needsSingle(r: CellReadings, answer: string): boolean {
+  if (!r.hasInk) {
+    return false;
+  }
+  const a = answer.toUpperCase();
+  const across = letterOf(r.across);
+  const down = letterOf(r.down);
+  if (across) {
+    return across !== a && down === a;
+  }
+  if (down) {
+    return down !== a;
+  }
+  // No word letter: read alone unless a word gave a look-alike.
+  return !r.across && !r.down;
 }
