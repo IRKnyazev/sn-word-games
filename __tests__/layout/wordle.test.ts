@@ -1,6 +1,12 @@
 import {miniLayout} from '../../src/layout/mini';
+import {intersects} from '../../src/layout/geometry';
 import {
+  KEY_H,
+  KEY_ROWS,
+  KEY_W,
+  keyImageLayout,
   WORDLE_COLS,
+  WORDLE_LAYOUT_VERSION,
   WORDLE_ROWS,
   WORDLE_TILE,
   wordleLayout,
@@ -46,5 +52,73 @@ describe('wordleLayout', () => {
     expect(
       wordleLayout('2026-11-29', 'Five letters · Sunday, November 29, 2026'),
     ).toEqual(w);
+  });
+});
+
+describe('wordleLayout version 2: legend and keyboard', () => {
+  const w = wordleLayout(
+    '2026-11-30',
+    'Five letters · Monday, November 30, 2026',
+  );
+  const grid = w.page.cells.map(c => c.rect);
+  const keys = Object.values(w.keyRects);
+
+  it('is the version new pages get', () => {
+    expect(WORDLE_LAYOUT_VERSION).toBe(2);
+    expect(w.version).toBe(2);
+  });
+
+  it('has every letter once, in keyboard rows', () => {
+    expect(Object.keys(w.keyRects).sort().join('')).toBe(
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+    );
+    for (const row of KEY_ROWS) {
+      const tops = [...row].map(l => w.keyRects[l].top);
+      expect(new Set(tops).size).toBe(1);
+    }
+  });
+
+  it('keeps keys apart, below the grid, above the buttons, inside the page', () => {
+    const gridBottom = Math.max(...grid.map(r => r.bottom));
+    const buttonsTop = Math.min(...w.page.zones.map(z => z.rect.top));
+    for (const [i, k] of keys.entries()) {
+      expect(k.right - k.left).toBe(KEY_W);
+      expect(k.bottom - k.top).toBe(KEY_H);
+      expect(k.top).toBeGreaterThan(gridBottom);
+      expect(k.bottom).toBeLessThan(buttonsTop);
+      expect(k.left).toBeGreaterThan(0);
+      expect(k.right).toBeLessThan(1920);
+      for (const other of keys.slice(i + 1)) {
+        expect(intersects(k, other)).toBe(false);
+      }
+    }
+  });
+
+  it('prints the legend between the title and the grid', () => {
+    const texts = w.page.shapes.filter(sh => sh.kind === 'text');
+    const legend = texts.filter(
+      sh =>
+        sh.kind === 'text' &&
+        /right place|another place|not in the word/.test(sh.text),
+    );
+    expect(legend).toHaveLength(3);
+    const gridTop = Math.min(...grid.map(r => r.top));
+    for (const t of legend) {
+      expect(t.kind === 'text' && t.at.y).toBeLessThan(gridTop);
+    }
+  });
+
+  it("draws a key's picture the size of the key", () => {
+    expect(keyImageLayout('Q', 'correct').size).toEqual({
+      width: KEY_W,
+      height: KEY_H,
+    });
+  });
+
+  it('leaves version 1 pages (made before) exactly as they were', () => {
+    const v1 = wordleLayout('2026-11-29', 'x', undefined, 1);
+    expect(v1.version).toBe(1);
+    expect(v1.cellRects[0][0].top).toBe(300);
+    expect(v1.keyRects).toEqual({});
   });
 });

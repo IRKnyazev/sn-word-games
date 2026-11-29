@@ -6,8 +6,9 @@
  *   "Wordle - YYYY-MM-DD".
  * - CHECK reads each written row as a word (rows read well; M1/M2), falls
  *   back to reading squares alone, scores the rows (src/games/wordle.ts) and
- *   shades squares with grey tiles (owner's choice, 2026-11-29). No guess is
- *   refused (owner's choice): the dialog shows what was read.
+ *   shades squares with grey tiles (owner's choice, 2026-11-29), and the
+ *   keyboard's keys by the letters tried (M3.2). No guess is refused
+ *   (owner's choice): the dialog shows what was read.
  * - Logs never contain the answer or the guesses: only counts and timings.
  */
 import {GLYPH_SETS} from '../assets/glyphs.generated';
@@ -15,6 +16,7 @@ import {WORDLE_TILES} from '../assets/templates.generated';
 import {anchorMark} from '../games/mini';
 import {
   judgeWordle,
+  keyStates,
   wordleSummary,
   WORD_LENGTH,
   type RowReading,
@@ -24,7 +26,13 @@ import {assignStrokes, type StrokeBox} from '../ink/assign';
 import {detectFrameFromMany, toPagePx} from '../ink/frame';
 import {containsRect, outset, type Rect, type Size} from '../layout/geometry';
 import {MANTA_PAGE} from '../layout/probe';
-import {wordleLayout, type WordleLayout} from '../layout/wordle';
+import {
+  keyImageLayout,
+  WORDLE_LAYOUT_VERSION,
+  wordleLayout,
+  type KeyState,
+  type WordleLayout,
+} from '../layout/wordle';
 import {cellKey} from '../model/grid';
 import {fetchUrl, wordleUrl} from '../nyt/feed';
 import {FeedError, longDate} from '../nyt/mini';
@@ -65,10 +73,10 @@ import {
 const TAG = 'wordle';
 
 /**
- * Solid tiles (the P6 greys) or see-through ones (black with alpha: the same
- * greys on white, ink stays black). Pending P10 on the device.
+ * Solid tiles (the P6 greys). P10 on the Manta (M3.2): ink stays on top of
+ * any picture, written before or after, so see-through tiles gain nothing.
  */
-export const WORDLE_TILE_STYLE: 'clear' | 'solid' = 'clear';
+export const WORDLE_TILE_STYLE: 'clear' | 'solid' = 'solid';
 
 export function wordleNotePath(date: string, root: string): string {
   return `${noteDir(root)}/Wordle - ${date}.note`;
@@ -88,12 +96,22 @@ export function isWordleNotePath(path: string | null | undefined): boolean {
   return wordleDateFromPath(path) !== null;
 }
 
-export function wordleDateFromTemplate(name: unknown): string | null {
+/**
+ * A Wordle page template's date and page version: "wordle-<date>-<id>" is
+ * version 1 (M3.1), "wordle2-<date>-<id>" version 2 (legend and keyboard).
+ */
+export function wordleTemplateInfo(
+  name: unknown,
+): {date: string; version: number} | null {
   if (typeof name !== 'string') {
     return null;
   }
-  const m = /wordle-(\d{4}-\d{2}-\d{2})-[0-9a-f]{10}$/.exec(name);
-  return m ? m[1] : null;
+  const m = /wordle(\d*)-(\d{4}-\d{2}-\d{2})-[0-9a-f]{10}$/.exec(name);
+  return m ? {date: m[2], version: m[1] ? Number(m[1]) : 1} : null;
+}
+
+export function wordleDateFromTemplate(name: unknown): string | null {
+  return wordleTemplateInfo(name)?.date ?? null;
 }
 
 export function wordleTitle(date: string): string {
@@ -110,7 +128,8 @@ async function drawWordleTemplate(
   const t0 = ctx.now();
   glyphs ??= new GlyphLibrary(GLYPH_SETS);
   const canvas = renderLayout(
-    wordleLayout(date, wordleTitle(date)).page,
+    wordleLayout(date, wordleTitle(date), MANTA_PAGE, WORDLE_LAYOUT_VERSION)
+      .page,
     glyphs,
   );
   const t1 = ctx.now();
@@ -118,7 +137,10 @@ async function drawWordleTemplate(
   const png = encodeGreyAsRgbPng(canvas.pixels, canvas.width, canvas.height);
   const t2 = ctx.now();
   const root = ctx.files.externalRoot;
-  const path = `${templateDir(root)}/wordle-${date}-${contentId10(png)}.png`;
+  const v = WORDLE_LAYOUT_VERSION > 1 ? String(WORDLE_LAYOUT_VERSION) : '';
+  const path = `${templateDir(root)}/wordle${v}-${date}-${contentId10(
+    png,
+  )}.png`;
   await ctx.files.mkdir(templateDir(root));
   if (!(await ctx.files.exists(path))) {
     await ctx.files.writeBase64(path, encodeBase64(png));
@@ -216,13 +238,17 @@ export async function currentWordlePage(
   const name = tpl.ok ? (tpl.value as {name?: unknown} | null)?.name : null;
   // A page added to the note has another template: it isn't the game.
   // The note's name is used only when the template can't be read.
-  const date =
+  const info =
     typeof name === 'string'
-      ? wordleDateFromTemplate(name)
-      : wordleDateFromPath(pathRes.value);
-  if (!date) {
+      ? wordleTemplateInfo(name)
+      : (() => {
+          const d = wordleDateFromPath(pathRes.value);
+          return d ? {date: d, version: WORDLE_LAYOUT_VERSION} : null;
+        })();
+  if (!info) {
     return 'This page is not a Wordle.';
   }
+  const date = info.date;
   const def = await loadWordle(ctx, date);
   if (!def) {
     return "This Wordle isn't kept on the device any more; open Today's Wordle again.";
@@ -239,14 +265,14 @@ export async function currentWordlePage(
     date,
     id: def.id,
     answer: def.answer,
-    layout: wordleLayout(date, wordleTitle(date), size),
+    layout: wordleLayout(date, wordleTitle(date), size, info.version),
   };
 }
 
 export interface RowsRead {
   readings: RowReading[];
-  /** Pictures sitting on a tile square: all, and those we recognise as ours. */
-  tilePictures: {onTiles: number; ours: number; example: string | null};
+  /** Our pictures on the page, and the path the note reports for one. */
+  pictures: {ours: number; examplePath: string | null};
   strokes: number;
   calls: number;
   failures: Record<string, number>;
@@ -361,7 +387,7 @@ export async function readRows(
     }
     return {
       readings,
-      tilePictures: tilePictures(w, infos),
+      pictures: ourPictures(w, infos),
       strokes: strokeIdx.length,
       calls,
       failures,
@@ -372,63 +398,72 @@ export async function readRows(
   }
 }
 
-const OUR_TILE = /\/wtile-[a-z-]+-[0-9a-f]{10}\.png$/;
-
-const onTile = (w: WordlePage, b: Rect) =>
-  Object.values(w.layout.tileRects).some(
-    t =>
-      Math.abs(b.left - t.left) <= 2 &&
-      Math.abs(b.top - t.top) <= 2 &&
-      Math.abs(b.right - t.right) <= 2 &&
-      Math.abs(b.bottom - t.bottom) <= 2,
-  );
+/** Same rect within 2 px on every side. */
+const sameRect = (a: Rect, b: Rect) =>
+  Math.abs(a.left - b.left) <= 2 &&
+  Math.abs(a.top - b.top) <= 2 &&
+  Math.abs(a.right - b.right) <= 2 &&
+  Math.abs(a.bottom - b.bottom) <= 2;
 
 /**
- * Pictures exactly on tile squares, and how many of them we recognise by
- * their file. If the note reports another path for our tiles than the one
- * we gave (not yet measured on the device), CHECK must not stack new tiles
- * on old ones. `example` is one such path with the folder kept, for the log
- * (our own tile files; nothing about the answer).
+ * Our pictures are found by where they sit, not by file. The note reports
+ * another path than the one we gave (M3.1 device log: CHECK never found its
+ * earlier tiles by path, so they piled up), but it reads a picture's rect
+ * back exactly (M0 P6). So a picture exactly on a tile square or a key is
+ * ours; the owner's own pictures won't sit on those to the pixel.
  */
-export function tilePictures(
+export function isOurPicture(w: WordlePage, i: ElementInfo): boolean {
+  const b = i.bounds;
+  return (
+    i.type === ELEMENT_TYPE.picture &&
+    b !== null &&
+    (i.numInPage ?? 0) >= 1 &&
+    (i.layer === undefined || i.layer === 0) &&
+    (Object.values(w.layout.tileRects).some(r => sameRect(r, b)) ||
+      Object.values(w.layout.keyRects).some(r => sameRect(r, b)))
+  );
+}
+
+function isOurHairline(w: WordlePage, i: ElementInfo): boolean {
+  return (
+    i.type === ELEMENT_TYPE.geometry &&
+    i.bounds !== null &&
+    (i.numInPage ?? 0) >= 1 &&
+    (i.layer === undefined || i.layer === 0) &&
+    i.geometryType === 'straightLine' &&
+    i.penType === 10 &&
+    i.penColor === 0xfe &&
+    containsRect(outset(w.layout.anchorZone, 4), i.bounds)
+  );
+}
+
+/** Our pictures on the page, with the path the note reports for one (log). */
+export function ourPictures(
   w: WordlePage,
   infos: readonly ElementInfo[],
-): RowsRead['tilePictures'] {
-  const on = infos.filter(
-    i =>
-      i.type === ELEMENT_TYPE.picture &&
-      i.bounds !== null &&
-      (i.layer === undefined || i.layer === 0) &&
-      onTile(w, i.bounds),
-  );
-  const ours = on.filter(i => OUR_TILE.test(i.picturePath ?? ''));
-  const other = on.find(i => !OUR_TILE.test(i.picturePath ?? ''));
+): RowsRead['pictures'] {
+  const ours = infos.filter(i => isOurPicture(w, i));
   return {
-    onTiles: on.length,
     ours: ours.length,
-    example: other ? String(other.picturePath ?? '(none)') : null,
+    examplePath: ours.length > 0 ? String(ours[0].picturePath ?? '') : null,
   };
 }
 
-export function wordleTarget(w: WordlePage): MarksTarget {
-  const tiles = Object.values(w.layout.tileRects).map(r => outset(r, 4));
-  const anchor = outset(w.layout.anchorZone, 4);
+/**
+ * The marks CHECK manages: tiles, keys and the hairline. With `pictures`
+ * false (tidying a tap mark), only the hairline: the tiles and keys stay.
+ */
+export function wordleTarget(
+  w: WordlePage,
+  opts: {pictures?: boolean} = {},
+): MarksTarget {
+  const pictures = opts.pictures ?? true;
   return {
     path: w.path,
     page: w.page,
     buttons: w.layout.page.zones.map(z => outset(z.rect, 4)),
     isOurs: (i: ElementInfo) =>
-      i.bounds !== null &&
-      (i.numInPage ?? 0) >= 1 &&
-      (i.layer === undefined || i.layer === 0) &&
-      ((i.type === ELEMENT_TYPE.picture &&
-        OUR_TILE.test(i.picturePath ?? '') &&
-        tiles.some(t => containsRect(t, i.bounds as Rect))) ||
-        (i.type === ELEMENT_TYPE.geometry &&
-          i.geometryType === 'straightLine' &&
-          i.penType === 10 &&
-          i.penColor === 0xfe &&
-          containsRect(anchor, i.bounds))),
+      isOurHairline(w, i) || (pictures && isOurPicture(w, i)),
   };
 }
 
@@ -454,57 +489,91 @@ export function tilesFor(r: WordleResult): Tile[] {
   return out;
 }
 
-/**
- * The tiles already on the page (our pictures, by square), so tidying a tap
- * mark can redraw them as they are: the page is the source of truth.
- */
-export function tilesOnPage(
-  w: WordlePage,
-  ours: readonly ElementInfo[],
-): Tile[] {
-  const out: Tile[] = [];
-  for (const i of ours) {
-    const m = /\/wtile-[a-z]+-(dark|light)-[0-9a-f]{10}\.png$/.exec(
-      i.picturePath ?? '',
-    );
-    if (!m || !i.bounds) {
-      continue;
-    }
-    const b = i.bounds;
-    const key = Object.keys(w.layout.tileRects).find(k =>
-      containsRect(outset(w.layout.tileRects[k], 4), b),
-    );
-    if (key && !out.some(t => t.key === key)) {
-      out.push({key, dark: m[1] === 'dark'});
-    }
+const keyPaths = new Map<string, string>();
+
+/** A shaded key's picture, drawn on the device once and kept. */
+async function keyPng(
+  ctx: ProbeContext,
+  letter: string,
+  state: KeyState,
+  rect: Rect,
+): Promise<string> {
+  const size = {width: rect.right - rect.left, height: rect.bottom - rect.top};
+  const k = `${letter}-${state}-${size.width}x${size.height}`;
+  const hit = keyPaths.get(k);
+  if (hit && (await ctx.files.exists(hit))) {
+    return hit;
   }
-  return out;
+  glyphs ??= new GlyphLibrary(GLYPH_SETS);
+  const c = renderLayout(keyImageLayout(letter, state, size), glyphs);
+  const png = encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+  const root = ctx.files.externalRoot;
+  const path = `${templateDir(root)}/wkey-${letter}-${state}-${contentId10(
+    png,
+  )}.png`;
+  if (!(await ctx.files.exists(path))) {
+    await ctx.files.mkdir(templateDir(root));
+    await ctx.files.writeBase64(path, encodeBase64(png));
+  }
+  keyPaths.set(k, path);
+  return path;
 }
 
-async function createTiles(
+/** For tests: forget the key pictures made so far. */
+export function clearKeyCache(): void {
+  keyPaths.clear();
+}
+
+/**
+ * The new marks: tiles, shaded keys (version 2 pages) and the hairline.
+ * All or nothing: a mark that can't be made would be lost from the page.
+ */
+async function createMarks(
   ctx: ProbeContext,
   w: WordlePage,
   tiles: readonly Tile[],
+  keys: Record<string, KeyState>,
 ): Promise<ElementLike[]> {
-  const dark = await ensurePng(ctx, WORDLE_TILES[`${WORDLE_TILE_STYLE}-dark`]);
-  const light = await ensurePng(
-    ctx,
-    WORDLE_TILES[`${WORDLE_TILE_STYLE}-light`],
-  );
   const created: ElementLike[] = [];
-  for (const t of tiles) {
-    const el = await ctx.sdk.createPictureElement(
-      t.dark ? dark : light,
-      w.layout.tileRects[t.key],
-      w.page,
-    );
+  const add = async (path: string, rect: Rect): Promise<boolean> => {
+    const el = await ctx.sdk.createPictureElement(path, rect, w.page);
     if (!el.ok) {
-      // All or nothing: a lost tile would also be lost from the page.
       ctx.log.warn(TAG, `createPictureElement ${describe(el)}`);
-      ctx.sdk.recycle(created);
-      return [];
+      return false;
     }
     created.push(el.value);
+    return true;
+  };
+  try {
+    const dark = await ensurePng(
+      ctx,
+      WORDLE_TILES[`${WORDLE_TILE_STYLE}-dark`],
+    );
+    const light = await ensurePng(
+      ctx,
+      WORDLE_TILES[`${WORDLE_TILE_STYLE}-light`],
+    );
+    for (const t of tiles) {
+      if (!(await add(t.dark ? dark : light, w.layout.tileRects[t.key]))) {
+        ctx.sdk.recycle(created);
+        return [];
+      }
+    }
+    for (const [letter, state] of Object.entries(keys)) {
+      const rect = w.layout.keyRects[letter];
+      if (!rect) {
+        continue; // version 1 page: no keyboard
+      }
+      ctx.state.heartbeat(ctx.now());
+      if (!(await add(await keyPng(ctx, letter, state, rect), rect))) {
+        ctx.sdk.recycle(created);
+        return [];
+      }
+    }
+  } catch (e) {
+    ctx.log.warn(TAG, `marks: ${e instanceof Error ? e.name : 'error'}`);
+    ctx.sdk.recycle(created);
+    return [];
   }
   // The hairline keeps the batch non-empty when nothing is shaded.
   created.push(
@@ -528,14 +597,9 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     ctx.log.warn(TAG, 'every recognition call failed', read.failures);
     return recognitionFailedMessage(read.failures);
   }
-  const tp = read.tilePictures;
-  if (tp.onTiles > tp.ours) {
-    // Our earlier tiles aren't recognised: adding more would stack them.
-    ctx.log.warn(TAG, 'tiles on the page not recognised as ours', tp);
-    return "The shading from the last CHECK wasn't recognised, so none was added. Please send the log.";
-  }
   const result = judgeWordle(read.readings, w.answer, ctx.date().getTime());
-  // Counts only: the guesses and the answer stay out of the log.
+  const keys = keyStates(result);
+  // Counts only: the guesses, the keys' letters and the answer stay out.
   ctx.log.info(TAG, 'rows scored', {
     rows: result.rows.map(row =>
       row.scores
@@ -545,11 +609,15 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
         : row.reading.kind,
     ),
     solvedAt: result.solvedAt,
+    keys: Object.keys(keys).length,
+    page: w.layout.version,
+    // Our pictures already there, and the path the note reports for one.
+    pictures: read.pictures,
   });
   const outcome = await writeMarks(
     ctx,
     wordleTarget(w),
-    () => createTiles(ctx, w, tilesFor(result)),
+    () => createMarks(ctx, w, tilesFor(result), keys),
     {verify: true},
   );
   try {
@@ -578,9 +646,9 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
 }
 
 /**
- * After the answer screen closes: tidies the tap mark the REVEAL tap left,
- * redrawing the tiles that are on the page now. Does nothing unless
- * `expectedPath` is still the open note.
+ * After the answer screen closes: tidies the tap mark the REVEAL tap left.
+ * Tiles and keys stay as they are. Does nothing unless `expectedPath` is
+ * still the open note.
  */
 export async function tidyWordleTapMarks(
   ctx: ProbeContext,
@@ -593,20 +661,19 @@ export async function tidyWordleTapMarks(
   if (w.path !== expectedPath) {
     return 'A different note is open now; its page was left alone.';
   }
-  const t = wordleTarget(w);
+  const t = wordleTarget(w, {pictures: false});
   const found = await scanMarks(ctx, t);
   if (!found || found.dots === 0) {
     return 'No tap marks to tidy.';
   }
-  const tiles = tilesOnPage(w, found.ours);
-  const outcome = await writeMarks(ctx, t, () => createTiles(ctx, w, tiles), {
-    onlyIfTapMarks: true,
-    verify: true,
-  });
-  return outcome === 'done'
+  const outcome = await writeMarks(
+    ctx,
+    t,
+    () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+    {onlyIfTapMarks: true, verify: true},
+  );
+  return outcome === 'done' || outcome === 'unverified'
     ? 'Tidied the tap marks.'
-    : outcome === 'unverified'
-    ? 'Tidied the tap marks; some shading may be missing (tap CHECK to redraw it).'
     : outcome === 'no tap marks'
     ? 'No tap marks to tidy.'
     : "Couldn't tidy the tap marks.";

@@ -5,6 +5,37 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-29 — M3.0/M3.1 device results; M3.2: legend and keyboard
+
+Evidence: the owner's P10 photo, the Wordle log (build 1049) and a photo of
+a solved Wordle.
+
+- **P10 result:** all four tiles (solid and see-through, light and dark)
+  look the same, and ink stays readable on all of them, whether written
+  before or after the shading: the note draws ink above pictures.
+  **Decision:** solid tiles (the P6 greys); nothing gained from alpha.
+- **M3.1 result:** Today's Wordle worked end to end: feed 10.4 s on the
+  first request, page drawn 0.7 s + encoded 1.8 s, every row read as a
+  word, solved in 6; reopening the note fetched nothing; the log held counts
+  only. **But** each CHECK removed only the hairline, never the earlier
+  tiles: the note reports another path for a placed picture than the one
+  given, so tiles found by path were never found, and piled up (invisible,
+  as the same grey on the same grey).
+- **Decision:** Wordle finds its pictures by position: a picture exactly
+  (±2 px) on a tile square or a key is ours. The note reads a picture's rect
+  back exactly (M0 P6). The next CHECK on an older Wordle note clears the
+  pile. CHECK logs the path the note reports for one picture.
+- **Decision (owner's request):** the page (version 2) prints a legend
+  under the title (dark: right letter, right place; light: in the word,
+  another place; faded key: not in the word) and a keyboard under the grid.
+  CHECK lays a picture over each tried key: dark, light, or the letter
+  faded. Key pictures are drawn on the device by the page renderer (so they
+  match the printed keys) and kept, at most 78. Template names carry the
+  version (`wordle2-<date>-<id>`); version 1 notes keep their geometry and
+  still work, without a keyboard.
+- **Decision:** tidying the REVEAL tap mark leaves tiles and keys alone (it
+  only removes the tap mark and redraws the hairline).
+
 ## 2026-11-29 — Minute Cryptic: the website's own data (owner's choice)
 
 - **Decision (owner):** Minute Cryptic puzzles come from

@@ -130,3 +130,26 @@ export function wordleSummary(r: WordleResult): string {
   }
   return lines.join('\n');
 }
+
+/**
+ * Each tried letter's best result over the scored rows, for the keyboard:
+ * correct beats present beats absent. Letters not tried are left out.
+ */
+export function keyStates(r: WordleResult): Record<string, LetterScore> {
+  const rank: Record<LetterScore, number> = {absent: 0, present: 1, correct: 2};
+  const out: Record<string, LetterScore> = {};
+  for (const row of r.rows) {
+    if (!row.scores || row.reading.kind !== 'word') {
+      continue;
+    }
+    const word = row.reading.word;
+    row.scores.forEach((s, i) => {
+      const letter = word[i];
+      const was = out[letter];
+      if (was === undefined || rank[s] > rank[was]) {
+        out[letter] = s;
+      }
+    });
+  }
+  return out;
+}

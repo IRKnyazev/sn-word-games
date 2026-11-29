@@ -12,7 +12,8 @@ import {
   revealWordle,
   startTodaysWordle,
   tidyWordleTapMarks,
-  tilesOnPage,
+  clearKeyCache,
+  isOurPicture,
   wordleDateFromPath,
   wordleDateFromTemplate,
   wordleNotePath,
@@ -48,6 +49,7 @@ const ROOT = '/storage/emulated/0';
 const NOTE = `${ROOT}/Note/SupernotePuzzles/Wordle - ${DATE}.note`;
 const MINI_NOTE = `${ROOT}/Note/SupernotePuzzles/Mini - sample-1.note`;
 const layout = wordleLayout(DATE, 'x');
+const TEMPLATE = `user_wordle2-${DATE}-0123456789`;
 
 /** One stroke per letter, in the given row's squares ('' skips a square). */
 function row(r: number, letters: string[] | string): Tagged[] {
@@ -80,9 +82,19 @@ function tileEl(key: string, kind: string, numInPage: number): ElementLike {
 function livePage(initial: ElementLike[]) {
   const els = [...initial];
   let next = 100_000;
+  // Like the device: a placed picture is read back at its rect, but with
+  // the note's own path, not the one we gave.
   const add = (created: readonly ElementLike[]) => {
     for (const c of created) {
-      els.push({...c, layerNum: 0, numInPage: ++next});
+      const n = ++next;
+      els.push({
+        ...c,
+        layerNum: 0,
+        numInPage: n,
+        ...(c.picture
+          ? {picture: {...c.picture, picturePath: `/note/cache/img${n}.png`}}
+          : {}),
+      });
     }
   };
   return {
@@ -123,8 +135,7 @@ function setup(
   const sdk = fakeSdk({
     getPluginDirPath: async () => ok(PRIVATE),
     getCurrentFilePath: async () => ok(NOTE),
-    getNotePageTemplate: async () =>
-      ok({name: `user_wordle-${DATE}-0123456789`, md5: 'x'}),
+    getNotePageTemplate: async () => ok({name: TEMPLATE, md5: 'x'}),
     ...livePage(elements),
     recognize: byTags,
     createPictureElement: async (path: string, rect: unknown) =>
@@ -154,15 +165,23 @@ function setup(
   return {ctx, sdk, fetched, files: ctx.files as any};
 }
 
-/** Pictures created, as [kind, square] pairs. */
+/** Pictures created: "solid-dark 0-1" for a tile, "key P present" for a key. */
 function tilesMade(sdk: ReturnType<typeof setup>['sdk']): string[] {
+  const same = (a: unknown, b: unknown) =>
+    JSON.stringify(a) === JSON.stringify(b);
   return (sdk.createPictureElement as jest.Mock).mock.calls.map(
     ([path, rect]) => {
-      const kind = /wtile-([a-z]+-[a-z]+)-/.exec(path)?.[1];
-      const key = Object.keys(layout.tileRects).find(
-        k => JSON.stringify(layout.tileRects[k]) === JSON.stringify(rect),
-      );
-      return `${kind} ${key}`;
+      const tile = /wtile-([a-z]+-[a-z]+)-/.exec(path)?.[1];
+      if (tile) {
+        const key = Object.keys(layout.tileRects).find(k =>
+          same(layout.tileRects[k], rect),
+        );
+        return `${tile} ${key}`;
+      }
+      const k = /wkey-([A-Z])-([a-z]+)-[0-9a-f]{10}\.png$/.exec(path);
+      return k && same(layout.keyRects[k[1]], rect)
+        ? `key ${k[1]} ${k[2]}`
+        : `? ${path}`;
     },
   );
 }
@@ -178,6 +197,7 @@ function expectQuietLog(lines: string[], words: string[]) {
 
 beforeEach(() => {
   clearPuzzleCache();
+  clearKeyCache();
   setRoute({screen: 'menu'});
 });
 
@@ -189,6 +209,7 @@ describe('Wordle notes and pages', () => {
     expect(isWordleNotePath(MINI_NOTE)).toBe(false);
     expect(isWordleNotePath(`${ROOT}/Note/Wordle - ${DATE}.note`)).toBe(false);
     expect(wordleDateFromTemplate(`user_wordle-${DATE}-0123456789`)).toBe(DATE);
+    expect(wordleDateFromTemplate(TEMPLATE)).toBe(DATE);
     expect(wordleDateFromTemplate('user_mini-nyt-2026-11-27-0123456789')).toBe(
       null,
     );
@@ -244,7 +265,7 @@ describe("Today's Wordle", () => {
     expect(params.notePath).toBe(NOTE);
     expect(params.template).toMatch(
       new RegExp(
-        `/MyStyle/SupernotePuzzles/wordle-${DATE}-[0-9a-f]{10}\\.png$`,
+        `/MyStyle/SupernotePuzzles/wordle2-${DATE}-[0-9a-f]{10}\\.png$`,
       ),
     );
     const name = `user_${params.template
@@ -328,11 +349,19 @@ describe('Wordle CHECK', () => {
     const {ctx, sdk} = setup(row(0, 'PLANT'));
     const msg = await checkWordle(ctx);
     expect(msg).toBe('Read: PLANT.');
-    expect(tilesMade(sdk)).toEqual(['clear-light 0-0', 'clear-dark 0-1']);
-    expect(ctx.lines().join('\n')).toMatch(/3 of 3 found after/);
-    // Two tiles and the white hairline, inserted together.
+    expect(tilesMade(sdk)).toEqual([
+      'solid-light 0-0',
+      'solid-dark 0-1',
+      'key P present',
+      'key L correct',
+      'key A absent',
+      'key N absent',
+      'key T absent',
+    ]);
+    expect(ctx.lines().join('\n')).toMatch(/8 of 8 found after/);
+    // Tiles, keys and the white hairline, inserted together.
     const [[inserted]] = (sdk.insertPageElements as jest.Mock).mock.calls;
-    expect(inserted).toHaveLength(3);
+    expect(inserted).toHaveLength(8);
     expect(sdk.recognize).toHaveBeenCalledTimes(1);
     expect((await ctx.store.load(`wordle-${DATE}`, NOTE)).checks).toBe(1);
     expectQuietLog(ctx.lines(), ['PLANT']);
@@ -343,7 +372,7 @@ describe('Wordle CHECK', () => {
     const msg = await checkWordle(ctx);
     expect(msg).toMatch(/^Solved in 2!/);
     expect(msg).not.toContain(ANSWER);
-    expect(tilesMade(sdk).filter(t => t.startsWith('clear-dark'))).toHaveLength(
+    expect(tilesMade(sdk).filter(t => t.startsWith('solid-dark'))).toHaveLength(
       6,
     );
     expect((await ctx.store.load(`wordle-${DATE}`, NOTE)).solvedAt).not.toBe(
@@ -388,7 +417,7 @@ describe('Wordle CHECK', () => {
   });
 
   it('replaces our tiles from the last CHECK, and leaves other pictures alone', async () => {
-    const old = tileEl('0-1', 'clear-dark', 50);
+    const old = tileEl('0-1', 'solid-dark', 50);
     const theirs: ElementLike = {
       uuid: 'theirs',
       type: 200,
@@ -404,28 +433,39 @@ describe('Wordle CHECK', () => {
     const [[nums, created]] = (sdk.batchUpdatePageElements as jest.Mock).mock
       .calls;
     expect(nums).toEqual([50]);
-    expect(created).toHaveLength(3);
+    expect(created).toHaveLength(8);
   });
 
-  it('adds no tiles when pictures on the squares are not recognised as ours', async () => {
-    // As if the note reported another path for our earlier tiles.
-    const copy: ElementLike = {
-      uuid: 'copy',
-      type: 200,
-      layerNum: 0,
-      numInPage: 51,
-      picture: {
-        picturePath: '/notes/cache/img1.png',
-        rect: layout.tileRects['0-1'],
-      },
-    };
-    const {ctx, sdk} = setup([...row(0, 'PLANT'), copy]);
-    expect(await checkWordle(ctx)).toMatch(
-      /wasn't recognised, so none was added/,
+  it('finds its earlier marks by position though the note reports another path', async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'));
+    await checkWordle(ctx);
+    const first = (sdk.insertPageElements as jest.Mock).mock.calls[0][0].length;
+    await checkWordle(ctx);
+    const [[nums, created]] = (sdk.batchUpdatePageElements as jest.Mock).mock
+      .calls;
+    // Every mark from the first CHECK is replaced: nothing piles up.
+    expect(nums).toHaveLength(first);
+    expect(created).toHaveLength(first);
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(/"ours":7,"examplePath":"\/note\/cache\/img\d+\.png"/);
+  });
+
+  it('still checks a page made before the keyboard (version 1)', async () => {
+    const v1 = wordleLayout(DATE, 'x', undefined, 1);
+    const strokes = [...'PLANT'].map((l, c) =>
+      strokeIn(v1.cellRects[0][c], {tag: l}),
     );
-    expect(sdk.insertPageElements).not.toHaveBeenCalled();
-    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
-    expect(ctx.lines().join('\n')).toMatch(/\/notes\/cache\/img1\.png/);
+    const {ctx, sdk} = setup(strokes, {
+      getNotePageTemplate: async () =>
+        ok({name: `user_wordle-${DATE}-0123456789`, md5: 'x'}),
+    });
+    expect(await checkWordle(ctx)).toBe('Read: PLANT.');
+    // Tiles only: a version 1 page has no keyboard.
+    expect(
+      (sdk.createPictureElement as jest.Mock).mock.calls.map(([p]) =>
+        /wtile-/.test(p),
+      ),
+    ).toEqual([true, true]);
   });
 
   it('says so when the tiles did not all land', async () => {
@@ -510,7 +550,7 @@ describe('Wordle REVEAL', () => {
     expectQuietLog(ctx.lines(), []);
   });
 
-  it('tidies the REVEAL tap mark and redraws the tiles that are there', async () => {
+  it('tidies the REVEAL tap mark and leaves the tiles and keys alone', async () => {
     const reveal = layout.page.zones.find(z => z.id === 'REVEAL')!.rect;
     const dot = strokeIn({
       left: reveal.left + 100,
@@ -520,17 +560,19 @@ describe('Wordle REVEAL', () => {
     });
     const {ctx, sdk} = setup([
       dot,
-      tileEl('0-1', 'clear-dark', 50),
-      tileEl('0-0', 'clear-light', 52),
+      tileEl('0-1', 'solid-dark', 50),
+      tileEl('0-0', 'solid-light', 52),
     ]);
     expect(await tidyWordleTapMarks(ctx, NOTE)).toBe('Tidied the tap marks.');
-    expect(tilesMade(sdk)).toEqual(['clear-dark 0-1', 'clear-light 0-0']);
-    const [[nums]] = (sdk.batchUpdatePageElements as jest.Mock).mock.calls;
-    expect([...nums].sort()).toEqual([50, 52, dot.numInPage].sort());
+    expect(sdk.createPictureElement).not.toHaveBeenCalled();
+    const [[nums, created]] = (sdk.batchUpdatePageElements as jest.Mock).mock
+      .calls;
+    expect(nums).toEqual([dot.numInPage]);
+    expect(created).toHaveLength(1); // the hairline
   });
 
   it('leaves the page alone with no tap mark, or when another note is open', async () => {
-    const {ctx, sdk} = setup([tileEl('0-1', 'clear-dark', 50)]);
+    const {ctx, sdk} = setup([tileEl('0-1', 'solid-dark', 50)]);
     expect(await tidyWordleTapMarks(ctx, NOTE)).toBe('No tap marks to tidy.');
     expect(await tidyWordleTapMarks(ctx, `${ROOT}/Note/Other.note`)).toMatch(
       /different note/,
@@ -540,28 +582,33 @@ describe('Wordle REVEAL', () => {
   });
 });
 
-describe('tiles on the page', () => {
-  it('finds our tiles by square and shade, once each', async () => {
+describe('our pictures', () => {
+  it('are the ones exactly on a tile square or a key, whatever their path', async () => {
     const {ctx} = setup();
     const w = (await currentWordlePage(ctx)) as WordlePage;
-    const info = (el: ElementLike) => ({
+    const pic = (rect: {
+      left: number;
+      top: number;
+      right: number;
+      bottom: number;
+    }) => ({
       index: 0,
-      type: el.type,
+      type: 200,
       layer: 0,
-      numInPage: el.numInPage,
+      numInPage: 9,
       nPoints: 0,
-      bounds: el.picture!.rect ?? null,
-      picturePath: el.picture!.picturePath,
+      bounds: rect,
+      picturePath: '/anything.png',
     });
+    const k = layout.keyRects.Q;
     expect(
-      tilesOnPage(w, [
-        info(tileEl('2-3', 'solid-dark', 1)),
-        info(tileEl('2-3', 'solid-dark', 2)),
-        info(tileEl('5-4', 'clear-light', 3)),
-      ]),
-    ).toEqual([
-      {key: cellKey({row: 2, col: 3}), dark: true},
-      {key: cellKey({row: 5, col: 4}), dark: false},
-    ]);
+      isOurPicture(w, pic(layout.tileRects[cellKey({row: 2, col: 3})])),
+    ).toBe(true);
+    expect(isOurPicture(w, pic(k))).toBe(true);
+    expect(isOurPicture(w, pic({...k, left: k.left + 1}))).toBe(true);
+    expect(isOurPicture(w, pic({...k, left: k.left + 6}))).toBe(false);
+    expect(
+      isOurPicture(w, pic({left: 100, top: 100, right: 300, bottom: 300})),
+    ).toBe(false);
   });
 });

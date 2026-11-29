@@ -1,9 +1,4 @@
-import {
-  judgeWordle,
-  scoreGuess,
-  wordleSummary,
-  type RowReading,
-} from '../../src/games/wordle';
+import {judgeWordle, scoreGuess, wordleSummary, type RowReading, keyStates} from '../../src/games/wordle';
 
 const S = (g: string, a: string) =>
   scoreGuess(g, a)
@@ -76,5 +71,41 @@ describe('judgeWordle', () => {
     expect(
       wordleSummary(judgeWordle(Array(6).fill(empty), 'CRANE', 1)),
     ).toMatch(/Nothing written yet/);
+  });
+});
+
+describe('keyStates (invented words)', () => {
+  it('keeps the best result per letter over the scored rows', () => {
+    // Answer ROBOT. TOAST: T present, O correct, A, S absent.
+    // BOOST: B present, O correct, O present, S absent, T correct.
+    const r = judgeWordle(
+      [
+        {kind: 'word', word: 'TOAST'},
+        {kind: 'incomplete', read: 'XY?··'},
+        {kind: 'word', word: 'BOOST'},
+        {kind: 'empty'},
+      ],
+      'ROBOT',
+      0,
+    );
+    expect(keyStates(r)).toEqual({
+      T: 'correct',
+      O: 'correct',
+      A: 'absent',
+      S: 'absent',
+      B: 'present',
+    });
+  });
+
+  it('ignores rows after the solving row', () => {
+    const r = judgeWordle(
+      [
+        {kind: 'word', word: 'ROBOT'},
+        {kind: 'word', word: 'ZZZZZ'},
+      ],
+      'ROBOT',
+      0,
+    );
+    expect(Object.keys(keyStates(r)).sort()).toEqual(['B', 'O', 'R', 'T']);
   });
 });
