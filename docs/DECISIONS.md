@@ -5,6 +5,33 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-29 — M3.1: Today's Wordle
+
+- **Decision:** Puzzles → Play → **Today's Wordle** fetches
+  `/svc/wordle/v2/<local date>.json` without the token, keeps it in the
+  plugin's private folder (the first good copy per date wins; a damaged
+  copy is replaced), draws the page on the device and opens
+  "Wordle - YYYY-MM-DD". A feed for another day is refused. Offline, a kept
+  copy for today is used.
+- **Decision:** CHECK reads each written row as a word, then reads any
+  square the word didn't settle on its own. Letters are taken at face value;
+  only clear look-alikes become letters (`0`→O, `6`→G…). An unclear one
+  (`1` could be I, L or Y) leaves the row unscored, and the dialog asks for
+  a fix. Unlike the Mini there's no answer to match a look-alike against.
+- **Decision:** Tiles are picture elements (222 px) over the square's
+  inside: dark for right place, light for in the word. Rows after the
+  solving row aren't scored. The page is the source of truth: tidying a
+  REVEAL tap mark redraws the tiles found on the page.
+  The tile style is see-through until P10 says otherwise.
+- **Decision:** REVEAL shows the answer on a finger-only screen after a
+  confirm, never on the page. State remembers that it was shown.
+- **Decision:** The log holds counts only for Wordle: per row, how many
+  squares were inked and read, and correct+present counts. The dialog text
+  (it shows the guesses) is no longer logged by the runner for Wordle CHECK
+  or the menu's CHECK (`RunOptions.logSummary`).
+- **Rejected:** Matching a look-alike against the answer (the answer would
+  decide what was read); showing the answer on the page.
+
 ## 2026-11-29 — M3 starts: Wordle feedback and guesses
 
 - **Decision (owner):** Wordle feedback fills the squares with grey: dark

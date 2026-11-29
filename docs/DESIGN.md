@@ -180,7 +180,7 @@ Requires firmware Chauvet **3.30.45 or later**; developed on 3.31.45.
 | Game | Template shows | You do | CHECK does | Phase |
 |---|---|---|---|---|
 | Mini / Midi | Grid, clues | Write letters | Reads squares; ✓/✗ per word; REVEAL square/word/all | M1–M2 |
-| Wordle | 6 rows × 5 boxes, an ENTER button per row | Write a guess, tap ENTER | Reads the row, checks it's a word, shades tiles with images | M3 |
+| Wordle | 6 rows × 5 squares, CHECK, REVEAL | Write a guess per row, tap CHECK | Reads each row, scores it (no word list), shades squares with grey tiles; REVEAL shows the answer on screen | M3 |
 | Crossword | Grid page + clues page | Same as Mini | Same | M4 |
 | Minute Cryptic | Clue + letter boxes + HINT | Write the answer | Check; hints one step at a time | data source to be decided |
 | Spelling Bee | Hive + ruled lines | One word per line | Reads lines, scores, rank | M5 |
@@ -211,7 +211,7 @@ fineliner pen type before recognising helps single letters.
   send back. Throwaway code, but it sets up the repo, CI and wrappers.
 - **M1 — Offline Mini.** A bundled sample Mini as a template note; write; CHECK and REVEAL.
 - **M2 — Live Mini.** NYT fetch (NYT-S cookie entered once, stored privately).
-- **M3 — Wordle.**
+- **M3 — Wordle.** Today's Wordle, grey tiles, no guess refused (M3.1, in test).
 - **M4 — Full crossword**, clues on a separate page; maybe the floating clue bar.
 - **M5 — Spelling Bee, Strands, Letter Boxed, Connections.**
 - **Minute Cryptic:** data source to be decided: (a) ask the makers, (b) type the
