@@ -5,8 +5,18 @@
 import type {ProbeContext} from '../probes/context';
 import {runProbe, type RunResult} from '../probes/runner';
 import {PERMISSION} from '../sdk/types';
-import {checkPuzzle, isPuzzleNotePath, openReveal} from './mini';
-import {checkWordle, isWordleNotePath, openWordleReveal} from './wordle';
+import {
+  checkPuzzle,
+  isPuzzleNotePath,
+  openReveal,
+  puzzleIdFromTemplate,
+} from './mini';
+import {
+  checkWordle,
+  isWordleNotePath,
+  openWordleReveal,
+  wordleDateFromTemplate,
+} from './wordle';
 
 export type Game = 'mini' | 'wordle';
 
@@ -22,9 +32,36 @@ export function isGameNotePath(path: string | null | undefined): boolean {
   return gameOf(path) !== null;
 }
 
+/** The game a page template belongs to ("user_wordle-…", "user_mini-…"). */
+export function gameOfTemplate(name: unknown): Game | null {
+  return wordleDateFromTemplate(name) !== null
+    ? 'wordle'
+    : puzzleIdFromTemplate(name) !== null
+    ? 'mini'
+    : null;
+}
+
+/**
+ * The open page's game: by its template first (as each game finds its page),
+ * then by the note's name. So a Wordle page in a note named like a Mini
+ * still gets Wordle's CHECK, whose log holds counts only.
+ */
 async function currentGame(ctx: ProbeContext): Promise<Game | null> {
   const path = await ctx.sdk.getCurrentFilePath();
-  return path.ok ? gameOf(path.value) : null;
+  if (!path.ok) {
+    return null;
+  }
+  const page = await ctx.sdk.getCurrentPageNum();
+  if (page.ok) {
+    const tpl = await ctx.sdk.getNotePageTemplate(path.value, page.value);
+    const byTemplate = tpl.ok
+      ? gameOfTemplate((tpl.value as {name?: unknown} | null)?.name)
+      : null;
+    if (byTemplate) {
+      return byTemplate;
+    }
+  }
+  return gameOf(path.value);
 }
 
 /** CHECK on whichever game is open (the Mini's message if none is). */

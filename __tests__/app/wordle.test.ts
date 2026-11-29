@@ -1,4 +1,9 @@
-import {gameOf, openGameReveal, runCheck} from '../../src/app/games';
+import {
+  gameOf,
+  gameOfTemplate,
+  openGameReveal,
+  runCheck,
+} from '../../src/app/games';
 import {
   checkWordle,
   currentWordlePage,
@@ -146,6 +151,17 @@ describe('Wordle notes and pages', () => {
       null,
     );
     expect(wordleDateFromTemplate(42)).toBeNull();
+  });
+
+  it('picks Wordle by the page template even in a note named like a Mini', async () => {
+    const {ctx} = setup(row(0, 'PLANT'), {
+      getCurrentFilePath: async () => ok(MINI_NOTE),
+    });
+    const r = await runCheck(ctx);
+    expect(ctx.lines().join('\n')).toMatch(/Wordle CHECK/);
+    expect(r.summary).toMatch(/Read: PLANT/);
+    expect(gameOfTemplate('user_mini-sample-1-0123456789')).toBe('mini');
+    expect(gameOfTemplate('user_lined')).toBeNull();
   });
 
   it('knows which game a note is', () => {

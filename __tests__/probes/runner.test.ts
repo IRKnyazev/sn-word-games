@@ -24,6 +24,23 @@ describe('runProbe', () => {
     expect(log).not.toContain('QWXYZ');
   });
 
+  it('with the text kept out, logs only the name of a failure', async () => {
+    const ctx = testContext();
+    const r = await runProbe(
+      ctx,
+      'X',
+      [],
+      async () => {
+        throw new RangeError('read QWXYZ');
+      },
+      {logSummary: false},
+    );
+    expect(r.ok).toBe(false);
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(/\[X\] failed: RangeError/);
+    expect(log).not.toContain('QWXYZ');
+  });
+
   it('attaches the log file only after write permission is granted', async () => {
     const sdk = fakeSdk({
       hasPermission: async () => ok(0),

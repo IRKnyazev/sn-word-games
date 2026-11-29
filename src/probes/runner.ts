@@ -28,7 +28,9 @@ const WHY: Record<Permission, string> = {
 export interface RunOptions {
   /**
    * Log the text the run returns (default true). Off where that text holds
-   * something the log must not: a Wordle dialog shows the guesses.
+   * something the log must not: a Wordle dialog shows the guesses. Off also
+   * keeps a failure's message out of the log (its name only), in case a
+   * future error is built from what was read.
    */
   logSummary?: boolean;
 }
@@ -69,7 +71,12 @@ export async function runProbe(
     }
     return {ok: true, summary};
   } catch (e) {
-    ctx.log.error(name, `failed: ${describeError(e)}`);
+    ctx.log.error(
+      name,
+      opts.logSummary === false
+        ? `failed: ${e instanceof Error ? e.name : typeof e}`
+        : `failed: ${describeError(e)}`,
+    );
     return {ok: false, summary: `Failed: ${describeError(e)}`};
   } finally {
     ctx.state.end(token);
