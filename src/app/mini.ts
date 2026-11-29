@@ -488,6 +488,27 @@ export function isOurMark(w: PuzzlePage, i: ElementInfo): boolean {
   );
 }
 
+/**
+ * A page whose marks a game manages (Mini, Wordle): which of its geometry
+ * and picture elements are ours, and where its printed buttons are (for
+ * tidying pen-tap marks).
+ */
+export interface MarksTarget {
+  path: string;
+  page: number;
+  buttons: Rect[];
+  isOurs(i: ElementInfo): boolean;
+}
+
+export function miniTarget(w: PuzzlePage): MarksTarget {
+  return {
+    path: w.path,
+    page: w.page,
+    buttons: w.layout.page.zones.map(z => outset(z.rect, 4)),
+    isOurs: i => isOurMark(w, i),
+  };
+}
+
 interface PageMarks {
   /** Element numbers to delete: our marks and tap marks on the buttons. */
   nums: number[];
@@ -495,9 +516,26 @@ interface PageMarks {
   marks: number[];
   /** Every element number in the snapshot, sorted (to detect changes). */
   allNums: number[];
-  /** Squares that already carry a grey reveal triangle. */
-  revealed: string[];
+  /** Our marks, described (bounds, colours). */
+  ours: ElementInfo[];
   dots: number;
+}
+
+/** Mini squares that already carry a grey reveal triangle. */
+function revealedFrom(w: PuzzlePage, ours: readonly ElementInfo[]): string[] {
+  return Object.entries(w.layout.revealZones)
+    .filter(([, z]) =>
+      ours.some(
+        i =>
+          i.penColor === 0x9d &&
+          i.bounds !== null &&
+          i.bounds.left >= z.left - 4 &&
+          i.bounds.right <= z.right + 4 &&
+          i.bounds.top >= z.top - 4 &&
+          i.bounds.bottom <= z.bottom + 4,
+      ),
+    )
+    .map(([k]) => k);
 }
 
 /**
@@ -564,34 +602,22 @@ async function tapShape(
  */
 async function scanMarks(
   ctx: ProbeContext,
-  w: PuzzlePage,
+  t: MarksTarget,
   opts: {dots: boolean} = {dots: true},
 ): Promise<PageMarks | null> {
-  const elRes = await ctx.sdk.getElements(w.page, w.path);
+  const elRes = await ctx.sdk.getElements(t.page, t.path);
   if (!elRes.ok) {
     ctx.log.warn(TAG, `marks: getElements ${describe(elRes)}`);
     return null;
   }
   try {
-    const geometry = elRes.value.filter(
-      el => el.type === ELEMENT_TYPE.geometry,
+    const candidates = elRes.value.filter(
+      el =>
+        el.type === ELEMENT_TYPE.geometry || el.type === ELEMENT_TYPE.picture,
     );
-    const infos = await describeAll(geometry, 10);
-    const ours = infos.filter(i => isOurMark(w, i));
-    const revealed = Object.entries(w.layout.revealZones)
-      .filter(([, z]) =>
-        ours.some(
-          i =>
-            i.penColor === 0x9d &&
-            i.bounds !== null &&
-            i.bounds.left >= z.left - 4 &&
-            i.bounds.right <= z.right + 4 &&
-            i.bounds.top >= z.top - 4 &&
-            i.bounds.bottom <= z.bottom + 4,
-        ),
-      )
-      .map(([k]) => k);
-    const buttons = w.layout.page.zones.map(z => outset(z.rect, 4));
+    const infos = await describeAll(candidates, 10);
+    const ours = infos.filter(i => t.isOurs(i));
+    const buttons = t.buttons;
     const dots: number[] = [];
     const kept: string[] = [];
     for (const el of opts.dots ? elRes.value : []) {
@@ -625,7 +651,7 @@ async function scanMarks(
     return {
       nums: [...ours.map(i => i.numInPage as number), ...dots],
       marks: ours.map(i => i.numInPage as number),
-      revealed,
+      ours,
       dots: dots.length,
       allNums: elRes.value
         .map(el => el.numInPage ?? 0)
@@ -650,7 +676,7 @@ const sameNums = (a: readonly number[], b: readonly number[]) =>
  */
 async function scanStable(
   ctx: ProbeContext,
-  w: PuzzlePage,
+  w: MarksTarget,
 ): Promise<PageMarks | null> {
   const listNow = async () => {
     const r = await ctx.sdk.getElementNumList(w.path, w.page);
@@ -703,27 +729,48 @@ export async function replaceMarks(
   w: PuzzlePage,
   marks: MarkSpec[],
 ): Promise<boolean> {
-  return (await writeMarks(ctx, w, marks, {})) === 'done';
+  return (
+    (await writeMarks(ctx, miniTarget(w), () =>
+      createGeometry(ctx, w.page, marks),
+    )) === 'done'
+  );
 }
 
-type MarksOutcome = 'done' | 'failed' | 'no tap marks';
-
-async function writeMarks(
+/** Creates geometry elements (not yet on the page) for mark specs. */
+export async function createGeometry(
   ctx: ProbeContext,
-  w: PuzzlePage,
-  marks: MarkSpec[],
-  opts: {onlyIfTapMarks?: boolean},
-): Promise<MarksOutcome> {
+  page: number,
+  marks: readonly MarkSpec[],
+): Promise<ElementLike[]> {
   const created: ElementLike[] = [];
-  try {
-    for (const spec of marks) {
-      const el = await ctx.sdk.createGeometryElement(spec, w.page);
-      if (el.ok) {
-        created.push(el.value);
-      } else {
-        ctx.log.warn(TAG, `createElement ${describe(el)}`);
-      }
+  for (const spec of marks) {
+    const el = await ctx.sdk.createGeometryElement(spec, page);
+    if (el.ok) {
+      created.push(el.value);
+    } else {
+      ctx.log.warn(TAG, `createElement ${describe(el)}`);
     }
+  }
+  return created;
+}
+
+export type MarksOutcome = 'done' | 'failed' | 'no tap marks';
+
+/**
+ * Replaces our marks on a page with new ones in one batch update (or an
+ * insert when there are none yet). `create` makes the new elements first;
+ * the old ones are found right before the update, only if the same note
+ * and page are still open, and only if the page isn't changing.
+ */
+export async function writeMarks(
+  ctx: ProbeContext,
+  w: MarksTarget,
+  create: () => Promise<ElementLike[]>,
+  opts: {onlyIfTapMarks?: boolean} = {},
+): Promise<MarksOutcome> {
+  let created: ElementLike[] = [];
+  try {
+    created = await create();
     if (created.length === 0) {
       return 'failed';
     }
@@ -833,8 +880,11 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     ctx.date().getTime(),
   );
   const state = await loadState(ctx, w);
-  const onPage = await scanMarks(ctx, w, {dots: false});
-  const revealed = new Set([...state.revealed, ...(onPage?.revealed ?? [])]);
+  const onPage = await scanMarks(ctx, miniTarget(w), {dots: false});
+  const revealed = new Set([
+    ...state.revealed,
+    ...revealedFrom(w, onPage?.ours ?? []),
+  ]);
   // Log statuses; letters only where they differ from the answer (the
   // owner's own wrong ink), never the answer itself.
   for (const [k, v] of Object.entries(result.cells)) {
@@ -946,7 +996,7 @@ export async function tidyTapMarks(
   if (other) {
     return other;
   }
-  const found = await scanMarks(ctx, w);
+  const found = await scanMarks(ctx, miniTarget(w));
   if (!found || found.dots === 0) {
     return 'No tap marks to tidy.';
   }
@@ -954,11 +1004,16 @@ export async function tidyTapMarks(
   if (!state) {
     return "Couldn't load this puzzle's saved state, so nothing was tidied.";
   }
-  const revealed = new Set([...state.revealed, ...found.revealed]);
+  const revealed = new Set([...state.revealed, ...revealedFrom(w, found.ours)]);
   const outcome = await writeMarks(
     ctx,
-    w,
-    marksFor(w.puzzle, w.layout, state.lastCheck, revealed),
+    miniTarget(w),
+    () =>
+      createGeometry(
+        ctx,
+        w.page,
+        marksFor(w.puzzle, w.layout, state.lastCheck, revealed),
+      ),
     {onlyIfTapMarks: true},
   );
   return outcome === 'done'
