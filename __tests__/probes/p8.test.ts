@@ -3,6 +3,7 @@ import {
   importToken,
   miniUrl,
   probeMiniFeed,
+  probeWordleFeed,
 } from '../../src/probes/p8';
 import {tokenDropPath} from '../../src/sdk/paths';
 import type {Fetcher} from '../../src/sdk/types';
