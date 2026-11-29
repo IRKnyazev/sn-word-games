@@ -1,5 +1,6 @@
 /** The Probes menu: what each button does and the permissions it needs. */
 import {checkPuzzle, startPuzzle} from '../app/mini';
+import {startTodaysMini} from '../app/today';
 import {SAMPLE_MINI} from '../puzzles/sample';
 import {PERMISSION, type Permission} from '../sdk/types';
 import type {ProbeContext} from './context';
@@ -34,6 +35,13 @@ export interface MenuAction {
 export function menuActions(sdkVersion: string): MenuAction[] {
   const R = PERMISSION.read;
   return [
+    {
+      id: 'today',
+      section: 'Play',
+      label: "Today's Mini",
+      needs: [R, PERMISSION.write, PERMISSION.internet],
+      run: startTodaysMini,
+    },
     {
       id: 'mini',
       section: 'Play',

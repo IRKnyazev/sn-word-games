@@ -149,6 +149,30 @@ export function miniLayout(p: GridPuzzle, size: Size = MANTA_PAGE): MiniLayout {
     ['Down', 'down', 1000, 800],
   ];
   const clueBoxes: Record<string, Rect> = {};
+  // The largest clue size whose lists end above the buttons (a 7×7 Mini has
+  // more clues). The sample fits at 32. Deterministic, so CHECK computes the
+  // same layout as the printed page.
+  const CLUE_LIMIT = 2240;
+  const sizes = [
+    {size: 32, line: 42, gap: 24},
+    {size: 28, line: 37, gap: 20},
+    {size: 24, line: 32, gap: 16},
+  ];
+  const listBottom = (sz: {size: number; line: number; gap: number}) =>
+    Math.max(
+      ...columns.map(([, direction, , width]) =>
+        p.entries
+          .filter(en => en.direction === direction)
+          .reduce(
+            (y, e) =>
+              y +
+              sz.line * wrapText(e.clue, sz.size, width - 130).length +
+              sz.gap,
+            clueTop + 70,
+          ),
+      ),
+    );
+  const fit = sizes.find(sz => listBottom(sz) <= CLUE_LIMIT) ?? sizes[2];
   for (const [title, direction, x, width] of columns) {
     text(x, clueTop, title, 38, {weight: 700});
     let y = clueTop + 70;
@@ -156,10 +180,12 @@ export function miniLayout(p: GridPuzzle, size: Size = MANTA_PAGE): MiniLayout {
       const b = R(x, y - 40, 48, 48);
       box(b, 2);
       clueBoxes[e.id] = b;
-      text(x + 70, y, String(e.number), 32, {weight: 700});
-      const lines = wrapText(e.clue, 32, width - 130);
-      lines.forEach((line, i) => text(x + 120, y + i * 42, line, 32));
-      y += 42 * lines.length + 24;
+      text(x + 70, y, String(e.number), fit.size, {weight: 700});
+      const lines = wrapText(e.clue, fit.size, width - 130);
+      lines.forEach((line, i) =>
+        text(x + 120, y + i * fit.line, line, fit.size),
+      );
+      y += fit.line * lines.length + fit.gap;
     }
   }
 

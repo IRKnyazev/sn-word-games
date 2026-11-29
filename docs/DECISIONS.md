@@ -5,6 +5,35 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-29 — M2.1: Today's Mini
+
+Evidence: the owner's "Show log" photos of build 1037 (P8 shape and P9
+timings).
+
+- **Measured:** the v6 Mini feed is `{body: [{dimensions, cells, clues,
+  clueLists, board, SVG}], publicationDate, constructors, id, …}`; cells are
+  row-major, `{}` for a block, else `{answer, clues, label?, type}`; clues are
+  `{cells, direction, label, text: [{plain}]}`. P9 on the Manta: drawing
+  1.3–1.6 s, encoding 7.2 s, base64 0.35 s, writing 0.2 s, 205 KB.
+- **Decision:** Puzzles → Play → **Today's Mini** fetches `mini.json` without
+  the token (the token only on 401/403), names the puzzle by the feed's
+  `publicationDate` (`nyt-YYYY-MM-DD`, note "Mini - nyt-YYYY-MM-DD"), keeps
+  the feed in the plugin's private folder, draws the page on the device and
+  opens a note on it. An existing note for that date is reopened. Offline
+  (or refused), the newest kept Mini is used. CHECK and REVEAL find NYT
+  puzzles through `src/puzzles/repository.ts`.
+- **Decision:** Clue text steps down 32 → 28 → 24 px until both lists end
+  above the buttons (for 7×7 Minis); the sample still fits at 32, so its
+  page is unchanged.
+- **Decision:** The encoder writes rows as runs of equal grey values with
+  closed-form Adler-32 and a 32-bit bit buffer: 229 ms for the sample with
+  the JIT off (was 536), so a few seconds rather than 7 on the Manta.
+- **Decision:** "Write log now" also writes the whole session to
+  `log-latest.txt` (the owner's log.txt had lost its lines while "Show log"
+  had them).
+- **Not handled yet:** rebus squares (a clear message instead), very long
+  clue lists that don't fit even at 24 px.
+
 ## 2026-11-29 — M2 starts: token import, drawing pages on the device
 
 - **Decision (owner):** The NYT token (the `NYT-S` cookie value) arrives as

@@ -9,24 +9,15 @@
  * M2.1 can be built against it. The token and the body are never logged.
  */
 import {jsonShape} from '../nyt/shape';
-import {fileTokenStore, importMessage, type TokenStore} from '../nyt/token';
+import {hostOf, miniUrl, NYT_HOST, tokenStore} from '../nyt/feed';
+import {importMessage} from '../nyt/token';
+import {saveFeed} from '../puzzles/repository';
 import {localDate} from '../sdk/paths';
 import type {ProbeContext} from './context';
 
 const TAG = 'P8';
 
-export const NYT_HOST = 'www.nytimes.com';
-export const MINI_BASE = `https://${NYT_HOST}/svc/crosswords/v6/puzzle`;
-
-/** The host of an https URL, or null. */
-export function hostOf(url: string | undefined): string | null {
-  const m = /^https:\/\/([^/:?#]+)/i.exec(url ?? '');
-  return m ? m[1].toLowerCase() : null;
-}
-
-export function miniUrl(date?: string): string {
-  return date ? `${MINI_BASE}/mini/${date}.json` : `${MINI_BASE}/mini.json`;
-}
+export {hostOf, miniUrl, MINI_BASE, NYT_HOST} from '../nyt/feed';
 
 export interface Variant {
   name: string;
@@ -51,14 +42,6 @@ export const VARIANTS: Variant[] = [
     headers: t => ({'X-Games-Auth-Bypass': 'true', 'nyt-s': t ?? ''}),
   },
 ];
-
-/** The token store, in the plugin's private folder. */
-export function tokenStore(ctx: ProbeContext): TokenStore {
-  return fileTokenStore(ctx.files, async () => {
-    const r = await ctx.sdk.getPluginDirPath();
-    return r.ok ? r.value ?? null : null;
-  });
-}
 
 export async function importToken(ctx: ProbeContext): Promise<string> {
   const r = await tokenStore(ctx).importFromDrop();
@@ -182,7 +165,7 @@ export async function probeMiniFeed(ctx: ProbeContext): Promise<string> {
       jsonShape(best.json),
     );
     lines.push(`Shape of the answer written to the log (${best.variant}).`);
-    const saved = await savePrivately(ctx, date, best.json);
+    const saved = await saveFeed(ctx, date, best.json);
     lines.push(
       saved ? 'Kept privately for M2.1.' : "Couldn't keep it privately.",
     );
@@ -191,28 +174,4 @@ export async function probeMiniFeed(ctx: ProbeContext): Promise<string> {
   }
   ctx.log.info(TAG, 'summary', lines);
   return lines.join('\n');
-}
-
-async function savePrivately(
-  ctx: ProbeContext,
-  date: string,
-  json: unknown,
-): Promise<boolean> {
-  try {
-    const r = await ctx.sdk.getPluginDirPath();
-    if (!r.ok || !r.value) {
-      return false;
-    }
-    const dir = `${r.value}/nyt`;
-    await ctx.files.mkdir(dir);
-    // Holds the answers: plugin-private only, never logged or shared.
-    await ctx.files.writeUtf8(`${dir}/mini-${date}.json`, JSON.stringify(json));
-    return true;
-  } catch (e) {
-    ctx.log.warn(
-      TAG,
-      `couldn't keep the puzzle: ${e instanceof Error ? e.name : 'error'}`,
-    );
-    return false;
-  }
 }

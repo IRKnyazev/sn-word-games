@@ -1,0 +1,232 @@
+import {
+  checkPuzzle,
+  currentPuzzlePage,
+  puzzleIdFromTemplate,
+} from '../../src/app/mini';
+import {startTodaysMini} from '../../src/app/today';
+import {miniLayout} from '../../src/layout/mini';
+import {buildGridPuzzle, type GridPuzzleDef} from '../../src/model/grid';
+import {parseMiniFeed} from '../../src/nyt/mini';
+import {clearPuzzleCache, loadPuzzle} from '../../src/puzzles/repository';
+import type {ElementLike, Fetcher} from '../../src/sdk/types';
+import {fail, fakeSdk, ok, strokeIn, testContext} from '../helpers/fakes';
+import {feedFrom} from '../helpers/feed';
+
+// An invented puzzle (our own words), served as if it were the NYT feed.
+const DEF: GridPuzzleDef = {
+  id: 'x',
+  title: 'x',
+  byline: 'x',
+  rows: ['CAT#', 'ARE#', 'TENT', '#SEA'],
+  across: {
+    1: 'Purring pet',
+    4: 'Exist',
+    5: 'Camping shelter',
+    7: 'Big blue water',
+  },
+  down: {1: 'Pet that purrs', 2: 'Region', 3: 'Spelled-out 10', 6: 'Ocean'},
+};
+let DATE = '2026-11-29';
+const PRIVATE = '/data/user/0/host/files/plugins/x';
+const NOTE =
+  '/storage/emulated/0/Note/SupernotePuzzles/Mini - nyt-2026-11-29.note';
+
+function setup(
+  opts: {
+    respond?: (h: Record<string, string>) => {status: number; body: string};
+    token?: boolean;
+    offline?: boolean;
+    extra?: Record<string, (...a: any[]) => unknown>;
+  } = {},
+) {
+  const calls: Record<string, string>[] = [];
+  const fetch: Fetcher = async (url, _ms, headers = {}) => {
+    calls.push({...headers});
+    if (opts.offline) {
+      const e = new Error('request failed');
+      e.name = 'NetworkError';
+      throw e;
+    }
+    const r = opts.respond
+      ? opts.respond({...headers})
+      : {status: 200, body: JSON.stringify(feedFrom(DEF, DATE))};
+    return {
+      status: r.status,
+      contentType: 'application/json',
+      url,
+      text: async () => r.body,
+    };
+  };
+  const sdk = fakeSdk({
+    getPluginDirPath: async () => ok(PRIVATE),
+    ...opts.extra,
+  });
+  const ctx = testContext(sdk, {fetch});
+  if (opts.token) {
+    (ctx.files as any).written.set(
+      `${PRIVATE}/secrets/nyt-s`,
+      'inventedTokenValue0123456789abc',
+    );
+  }
+  return {ctx, sdk, calls, files: ctx.files as any};
+}
+
+beforeEach(() => {
+  clearPuzzleCache();
+  DATE = '2026-11-29';
+});
+
+describe("Today's Mini", () => {
+  it('fetches, keeps the feed privately, draws the page, makes the note and opens it', async () => {
+    const {ctx, sdk, files} = setup();
+    const msg = await startTodaysMini(ctx);
+    expect(msg).toBe(
+      'The Mini · Sunday, November 29, 2026: write your answers, then tap CHECK.',
+    );
+    const [[params]] = (sdk.createNote as jest.Mock).mock.calls;
+    expect(params.notePath).toBe(NOTE);
+    expect(params.template).toMatch(
+      /\/MyStyle\/SupernotePuzzles\/mini-nyt-2026-11-29-[0-9a-f]{10}\.png$/,
+    );
+    // The page name the device reports leads back to the puzzle.
+    const name = `user_${params.template
+      .split('/')
+      .pop()
+      .replace(/\.png$/, '')}`;
+    expect(puzzleIdFromTemplate(name)).toBe('nyt-2026-11-29');
+    expect(files.written.has(`${PRIVATE}/nyt/mini-2026-11-29.json`)).toBe(true);
+    expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+    expect((await ctx.store.load('nyt-2026-11-29', NOTE)).checks).toBe(0);
+  });
+
+  it('never logs clue text or answers', async () => {
+    const {ctx} = setup();
+    await startTodaysMini(ctx);
+    const log = ctx.lines().join('\n');
+    for (const t of [
+      ...Object.values(DEF.across),
+      ...Object.values(DEF.down),
+      'TENT',
+      'SEA',
+    ]) {
+      expect(log).not.toContain(t);
+    }
+    expect(log).toMatch(/page drawn/);
+  });
+
+  it('reopens the note it already made, without drawing again', async () => {
+    const {ctx, sdk, files} = setup();
+    files.written.set(NOTE, '');
+    await startTodaysMini(ctx);
+    expect(sdk.createNote).not.toHaveBeenCalled();
+    expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+  });
+
+  it('names the puzzle by the feed date, not the local date', async () => {
+    DATE = '2026-11-28';
+    const {ctx, sdk} = setup();
+    await startTodaysMini(ctx);
+    expect((sdk.createNote as jest.Mock).mock.calls[0][0].notePath).toMatch(
+      /Mini - nyt-2026-11-28\.note$/,
+    );
+  });
+
+  it('uses the token only when the NYT asks for it', async () => {
+    const respond = (h: Record<string, string>) =>
+      h.Cookie
+        ? {status: 200, body: JSON.stringify(feedFrom(DEF, DATE))}
+        : {status: 403, body: 'no'};
+    const without = setup({respond});
+    expect(await startTodaysMini(without.ctx)).toMatch(
+      /wants your subscription token/,
+    );
+    expect(without.calls).toHaveLength(1);
+    const withToken = setup({respond, token: true});
+    expect(await startTodaysMini(withToken.ctx)).toMatch(/^The Mini/);
+    expect(withToken.calls.map(c => Boolean(c.Cookie))).toEqual([false, true]);
+  });
+
+  it('works offline from the kept feed, and says when there is none', async () => {
+    const first = setup();
+    await startTodaysMini(first.ctx);
+    const feed = first.files.written.get(`${PRIVATE}/nyt/mini-2026-11-29.json`);
+    clearPuzzleCache();
+    const offline = setup({offline: true});
+    offline.files.written.set(`${PRIVATE}/nyt/mini-2026-11-29.json`, feed);
+    offline.files.written.set(`${PRIVATE}/nyt/latest.txt`, '2026-11-29');
+    expect(await startTodaysMini(offline.ctx)).toMatch(/^The Mini/);
+    const nothing = setup({offline: true});
+    expect(await startTodaysMini(nothing.ctx)).toMatch(
+      /Couldn't reach the NYT/,
+    );
+  });
+
+  it('explains a Mini it cannot play', async () => {
+    const rebus = feedFrom(DEF, DATE);
+    rebus.body[0].cells[0].answer = 'CA';
+    const {ctx, sdk} = setup({
+      respond: () => ({status: 200, body: JSON.stringify(rebus)}),
+    });
+    expect(await startTodaysMini(ctx)).toMatch(/more than one letter/);
+    expect(sdk.createNote).not.toHaveBeenCalled();
+  });
+
+  it('asks for an open note on 102', async () => {
+    const {ctx} = setup({extra: {createNote: async () => fail(102)}});
+    expect(await startTodaysMini(ctx)).toMatch(/Open any note first/);
+  });
+});
+
+describe('CHECK on an NYT Mini', () => {
+  it('finds the puzzle from the kept feed and checks it', async () => {
+    const first = setup();
+    await startTodaysMini(first.ctx);
+    const template = (first.sdk.createNote as jest.Mock).mock.calls[0][0]
+      .template;
+    const puzzle = buildGridPuzzle({
+      ...parseMiniFeed(feedFrom(DEF, DATE)),
+      id: 'nyt-2026-11-29',
+    });
+    const layout = miniLayout(puzzle);
+    const strokes: (ElementLike & {tag?: string})[] = layout.page.cells.map(c =>
+      strokeIn(c.rect, {tag: c.expected}),
+    );
+    clearPuzzleCache();
+    const sdk = fakeSdk({
+      getPluginDirPath: async () => ok(PRIVATE),
+      getCurrentFilePath: async () => ok(NOTE),
+      getNotePageTemplate: async () =>
+        ok({
+          name: `user_${template
+            .split('/')
+            .pop()
+            .replace(/\.png$/, '')}`,
+        }),
+      getElements: async () => ok(strokes),
+      recognize: async (els: (ElementLike & {tag?: string})[]) =>
+        ok(els.map(e => e.tag).join('')),
+    });
+    const ctx = testContext(sdk);
+    (ctx.files as any).written.set(
+      `${PRIVATE}/nyt/mini-2026-11-29.json`,
+      first.files.written.get(`${PRIVATE}/nyt/mini-2026-11-29.json`),
+    );
+    const w = await currentPuzzlePage(ctx);
+    expect(typeof w === 'string' ? w : w.puzzle.id).toBe('nyt-2026-11-29');
+    expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
+  });
+});
+
+describe('loadPuzzle', () => {
+  it('returns null for unknown ids and unreadable feeds, logging no content', async () => {
+    const {ctx, files} = setup();
+    expect(await loadPuzzle(ctx, 'nope')).toBeNull();
+    expect(await loadPuzzle(ctx, 'nyt-2026-11-29')).toBeNull();
+    files.written.set(`${PRIVATE}/nyt/mini-2026-11-29.json`, '{"body": [');
+    expect(await loadPuzzle(ctx, 'nyt-2026-11-29')).toBeNull();
+    expect(ctx.lines().join('\n')).toMatch(
+      /couldn't read the kept feed for nyt-2026-11-29: SyntaxError/,
+    );
+    expect((await loadPuzzle(ctx, 'sample-1'))?.id).toBe('sample-1');
+  });
+});

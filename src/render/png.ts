@@ -291,3 +291,8 @@ export function encodeGreyAsRgbPng(
 export function contentId(bytes: Uint8Array): string {
   return ((crc32(bytes) ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
 }
+
+/** A 10-hex-digit id for a PNG (CRC-32 and length), as template names use. */
+export function contentId10(bytes: Uint8Array): string {
+  return contentId(bytes) + (bytes.length % 256).toString(16).padStart(2, '0');
+}

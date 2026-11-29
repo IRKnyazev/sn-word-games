@@ -9,6 +9,7 @@ import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {recordReveal, revealSquares, tidyTapMarks} from '../app/mini';
 import type {ProbeContext} from '../probes/context';
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
+import {loadPuzzle} from '../puzzles/repository';
 import {PUZZLES} from '../puzzles/sample';
 import {runProbe} from '../probes/runner';
 import {setRoute} from './route';
@@ -88,7 +89,22 @@ export function RevealScreen({
   puzzleId,
   notePath,
 }: Props): React.JSX.Element {
-  const puzzle = PUZZLES[puzzleId];
+  // undefined while loading; null if it can't be found.
+  const [puzzle, setPuzzle] = useState<GridPuzzle | null | undefined>(
+    PUZZLES[puzzleId],
+  );
+  useEffect(() => {
+    if (puzzle !== undefined || !ctx) {
+      return;
+    }
+    let live = true;
+    loadPuzzle(ctx, puzzleId)
+      .then(p => live && setPuzzle(p))
+      .catch(() => live && setPuzzle(null));
+    return () => {
+      live = false;
+    };
+  }, [ctx, puzzle, puzzleId]);
   const [wrong, setWrong] = useState<string[]>([]);
   const [pick, setPick] = useState<Pick | null>(null);
   const [shown, setShown] = useState<string | null>(null);
@@ -149,6 +165,14 @@ export function RevealScreen({
     }
     setShown(answerText(puzzle!, p, keys));
   };
+
+  if (puzzle === undefined) {
+    return (
+      <View style={styles.root}>
+        <Text style={styles.body}>Loading…</Text>
+      </View>
+    );
+  }
 
   if (!puzzle) {
     return (

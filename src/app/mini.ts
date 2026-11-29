@@ -38,6 +38,7 @@ import {
   type EndIndex,
 } from '../ink/relayout';
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
+import {loadPuzzle} from '../puzzles/repository';
 import {PUZZLES} from '../puzzles/sample';
 import {setRoute} from '../ui/route';
 import {
@@ -62,7 +63,10 @@ import {emptyState, type PuzzleState} from '../state/store';
 
 const TAG = 'mini';
 
-export function puzzleNotePath(p: GridPuzzle, root: string): string {
+export function puzzleNotePath(
+  p: Pick<GridPuzzle, 'id'>,
+  root: string,
+): string {
   return `${noteDir(root)}/Mini - ${p.id}.note`;
 }
 
@@ -159,7 +163,7 @@ export async function currentPuzzlePage(
     puzzleIdFromTemplate(
       tpl.ok ? (tpl.value as {name?: unknown} | null)?.name : undefined,
     ) ?? puzzleIdFromPath(path);
-  const puzzle = id ? PUZZLES[id] : undefined;
+  const puzzle = id ? await loadPuzzle(ctx, id) : null;
   if (!puzzle) {
     return 'This page is not a puzzle.';
   }
@@ -778,6 +782,15 @@ async function loadStateOrNull(
     ctx.log.warn(TAG, `state: load failed: ${String(e)}`);
     return null;
   }
+}
+
+/** A fresh state for a new note (no checks or reveals yet). */
+export async function resetState(
+  ctx: ProbeContext,
+  puzzleId: string,
+  notePath: string,
+): Promise<void> {
+  await saveState(ctx, emptyState(puzzleId, notePath));
 }
 
 async function saveState(ctx: ProbeContext, state: PuzzleState) {
