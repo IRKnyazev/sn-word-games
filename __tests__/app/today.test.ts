@@ -131,19 +131,67 @@ describe("Today's Mini", () => {
     );
   });
 
-  it('uses the token only when the NYT asks for it', async () => {
-    const respond = (h: Record<string, string>) =>
-      h.Cookie
-        ? {status: 200, body: JSON.stringify(feedFrom(DEF, DATE))}
-        : {status: 403, body: 'no'};
-    const without = setup({respond});
-    expect(await startTodaysMini(without.ctx)).toMatch(
-      /wants your subscription token/,
+  it('never sends the token, even if one is stored and the NYT refuses', async () => {
+    const respond = () => ({status: 403, body: 'no'});
+    const {ctx, calls} = setup({respond, token: true});
+    expect(await startTodaysMini(ctx)).toMatch(/can't send it safely yet/);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual({'X-Games-Auth-Bypass': 'true'});
+  });
+
+  it('keeps the first feed for a date: a later, changed feed never replaces it', async () => {
+    const first = setup();
+    await startTodaysMini(first.ctx);
+    const kept = first.files.written.get(`${PRIVATE}/nyt/mini-2026-11-29.json`);
+    clearPuzzleCache();
+    const changed = feedFrom(
+      {...DEF, across: {...DEF.across, 1: 'Changed clue'}},
+      DATE,
     );
-    expect(without.calls).toHaveLength(1);
-    const withToken = setup({respond, token: true});
-    expect(await startTodaysMini(withToken.ctx)).toMatch(/^The Mini/);
-    expect(withToken.calls.map(c => Boolean(c.Cookie))).toEqual([false, true]);
+    const again = setup({
+      respond: () => ({status: 200, body: JSON.stringify(changed)}),
+    });
+    again.files.written.set(`${PRIVATE}/nyt/mini-2026-11-29.json`, kept);
+    await startTodaysMini(again.ctx);
+    expect(again.files.written.get(`${PRIVATE}/nyt/mini-2026-11-29.json`)).toBe(
+      kept,
+    );
+  });
+
+  it("makes no note if the feed can't be kept", async () => {
+    const {ctx, sdk, files} = setup();
+    (files.writeUtf8 as jest.Mock).mockImplementation(async () => {
+      throw new Error('ENOSPC');
+    });
+    expect(await startTodaysMini(ctx)).toMatch(/Couldn't keep today's Mini/);
+    expect(sdk.createNote).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Mini whose clues do not fit above the buttons', async () => {
+    const long =
+      'An invented clue long enough to need three lines even at the smallest size the page allows, which is quite long indeed';
+    const rows = [
+      'ABCDEFG',
+      'HIJKLMN',
+      'OPQRSTU',
+      'VWXYZAB',
+      'CDEFGHI',
+      'JKLMNOP',
+      'QRSTUVW',
+    ];
+    const big: GridPuzzleDef = {
+      id: 'x',
+      title: 'x',
+      byline: 'x',
+      rows,
+      across: Object.fromEntries([1, 8, 9, 10, 11, 12, 13].map(n => [n, long])),
+      down: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => [n, long])),
+    };
+    const {ctx, sdk} = setup({
+      respond: () => ({status: 200, body: JSON.stringify(feedFrom(big, DATE))}),
+    });
+    expect(await startTodaysMini(ctx)).toMatch(/more clue text than fits/);
+    expect(sdk.createNote).not.toHaveBeenCalled();
   });
 
   it('works offline from the kept feed, and says when there is none', async () => {
@@ -154,7 +202,9 @@ describe("Today's Mini", () => {
     const offline = setup({offline: true});
     offline.files.written.set(`${PRIVATE}/nyt/mini-2026-11-29.json`, feed);
     offline.files.written.set(`${PRIVATE}/nyt/latest.txt`, '2026-11-29');
-    expect(await startTodaysMini(offline.ctx)).toMatch(/^The Mini/);
+    expect(await startTodaysMini(offline.ctx)).toMatch(
+      /Couldn't reach the NYT[\s\S]*Opened the Mini from Sunday, November 29, 2026 instead\.\nThe Mini/,
+    );
     const nothing = setup({offline: true});
     expect(await startTodaysMini(nothing.ctx)).toMatch(
       /Couldn't reach the NYT/,
@@ -218,6 +268,18 @@ describe('CHECK on an NYT Mini', () => {
 });
 
 describe('loadPuzzle', () => {
+  it('never uses a feed kept under another date', async () => {
+    const {ctx, files} = setup();
+    files.written.set(
+      `${PRIVATE}/nyt/mini-2026-11-29.json`,
+      JSON.stringify(feedFrom(DEF, '2026-11-30')),
+    );
+    expect(await loadPuzzle(ctx, 'nyt-2026-11-29')).toBeNull();
+    expect(ctx.lines().join('\n')).toMatch(
+      /kept feed for nyt-2026-11-29 is nyt-2026-11-30; not used/,
+    );
+  });
+
   it('returns null for unknown ids and unreadable feeds, logging no content', async () => {
     const {ctx, files} = setup();
     expect(await loadPuzzle(ctx, 'nope')).toBeNull();

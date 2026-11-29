@@ -93,7 +93,13 @@ export async function loadPuzzle(
   }
   try {
     const json = JSON.parse(await ctx.files.readUtf8(feedFile(dir, m[1])));
-    const p = buildGridPuzzle({...parseMiniFeed(json), id});
+    const def = parseMiniFeed(json);
+    if (def.id !== id) {
+      // Kept under the wrong date: never check a page against another day.
+      ctx.log.warn('puzzles', `kept feed for ${id} is ${def.id}; not used`);
+      return null;
+    }
+    const p = buildGridPuzzle(def);
     cache.set(id, p);
     return p;
   } catch (e) {

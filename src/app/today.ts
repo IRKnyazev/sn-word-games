@@ -6,10 +6,10 @@
  * Never logs clues or answers: only sizes, timings and statuses.
  */
 import {GLYPH_SETS} from '../assets/glyphs.generated';
-import {miniLayout} from '../layout/mini';
+import {miniCluesFit, miniLayout} from '../layout/mini';
 import {buildGridPuzzle, type GridPuzzle} from '../model/grid';
 import {fetchMiniFeed} from '../nyt/feed';
-import {FeedError, parseMiniFeed} from '../nyt/mini';
+import {FeedError, longDate, parseMiniFeed} from '../nyt/mini';
 import type {ProbeContext} from '../probes/context';
 import {
   latestKeptDate,
@@ -72,16 +72,23 @@ async function drawTemplate(
   return path;
 }
 
+interface Current {
+  puzzle: GridPuzzle;
+  /** Said in the dialog when this isn't the NYT's current Mini. */
+  note?: string;
+}
+
 /**
  * The current Mini: from the NYT when online (its publication date names
- * it), else the newest one kept.
+ * it), else the newest one kept. A feed already kept for that date always
+ * wins, so a printed page and CHECK never disagree (M2.1 review).
  */
-async function currentMini(ctx: ProbeContext): Promise<GridPuzzle | string> {
+async function currentMini(ctx: ProbeContext): Promise<Current | string> {
   const got = await fetchMiniFeed(ctx);
   if (got.ok) {
-    let puzzle: GridPuzzle;
+    let fresh: GridPuzzle;
     try {
-      puzzle = buildGridPuzzle(parseMiniFeed(got.json));
+      fresh = buildGridPuzzle(parseMiniFeed(got.json));
     } catch (e) {
       ctx.log.warn(
         TAG,
@@ -95,37 +102,50 @@ async function currentMini(ctx: ProbeContext): Promise<GridPuzzle | string> {
       );
       return feedErrorMessage(e);
     }
-    const date = puzzle.id.replace(/^nyt-/, '');
-    await saveFeed(ctx, date, got.json);
-    ctx.log.info(TAG, `today's Mini is ${puzzle.id}`, {
-      grid: `${puzzle.width}×${puzzle.height}`,
-      entries: puzzle.entries.length,
-      usedToken: got.usedToken,
+    const kept = await loadPuzzle(ctx, fresh.id);
+    if (kept) {
+      ctx.log.info(TAG, `today's Mini is ${kept.id} (already kept)`);
+      return {puzzle: kept};
+    }
+    if (!(await saveFeed(ctx, fresh.id.replace(/^nyt-/, ''), got.json))) {
+      return "Couldn't keep today's Mini in the plugin's folder, so no note was made.";
+    }
+    ctx.log.info(TAG, `today's Mini is ${fresh.id}`, {
+      grid: `${fresh.width}×${fresh.height}`,
+      entries: fresh.entries.length,
     });
-    return puzzle;
+    return {puzzle: fresh};
   }
-  // Offline (or the NYT refused): the newest Mini kept, if any.
+  // Offline (or refused): the newest Mini kept, if any, saying so.
   const latest = await latestKeptDate(ctx);
   const kept = latest ? await loadPuzzle(ctx, nytId(latest)) : null;
-  if (kept) {
+  if (kept && latest) {
     ctx.log.info(TAG, `couldn't fetch; using the kept ${kept.id}`);
-    return kept;
+    return {
+      puzzle: kept,
+      note: `${got.message}\nOpened the Mini from ${longDate(latest)} instead.`,
+    };
   }
   return got.message;
 }
 
 /** Puzzles → Play → Today's Mini. Returns the text for the dialog. */
 export async function startTodaysMini(ctx: ProbeContext): Promise<string> {
-  const puzzle = await currentMini(ctx);
-  if (typeof puzzle === 'string') {
-    return puzzle;
+  const current = await currentMini(ctx);
+  if (typeof current === 'string') {
+    return current;
   }
+  const {puzzle, note} = current;
   const root = ctx.files.externalRoot;
   const notePath = puzzleNotePath(puzzle, root);
   await ctx.files.mkdir(noteDir(root));
   if (await ctx.files.exists(notePath)) {
     ctx.log.info(TAG, 'note exists, reopening');
   } else {
+    if (!miniCluesFit(puzzle)) {
+      ctx.log.warn(TAG, 'clue lists too long for the page');
+      return "Today's Mini has more clue text than fits on the page; this version can't print it yet.";
+    }
     const template = await drawTemplate(ctx, puzzle);
     const created = await ctx.sdk.createNote({
       notePath,
@@ -144,8 +164,9 @@ export async function startTodaysMini(ctx: ProbeContext): Promise<string> {
   await ctx.sdk.closePluginView();
   const opened = await ctx.sdk.openNote(notePath, 0);
   ctx.log.info(TAG, `openNote ${describe(opened)}`);
+  const lead = note ? `${note}\n` : '';
   return opened.ok
-    ? `${puzzle.title}: write your answers, then tap CHECK.`
+    ? `${lead}${puzzle.title}: write your answers, then tap CHECK.`
     : `Made "${notePath.slice(
         notePath.lastIndexOf('/') + 1,
       )}"; open it from Note/SupernotePuzzles.`;

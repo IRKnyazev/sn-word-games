@@ -25,6 +25,8 @@ export interface MiniLayout {
   revealZones: Record<string, Rect>;
   /** A small out-of-the-way area for the hairline that keeps batch updates non-empty. */
   anchorZone: Rect;
+  /** Whether the clue lists end above the buttons at the size chosen. */
+  cluesFit: boolean;
 }
 
 const TEXT_GREY = 0x60;
@@ -172,6 +174,8 @@ export function miniLayout(p: GridPuzzle, size: Size = MANTA_PAGE): MiniLayout {
           ),
       ),
     );
+  // When nothing fits, the smallest size is used; Today's Mini refuses such a
+  // puzzle first (miniCluesFit), so this only guards odd inputs.
   const fit = sizes.find(sz => listBottom(sz) <= CLUE_LIMIT) ?? sizes[2];
   for (const [title, direction, x, width] of columns) {
     text(x, clueTop, title, 38, {weight: 700});
@@ -227,5 +231,11 @@ export function miniLayout(p: GridPuzzle, size: Size = MANTA_PAGE): MiniLayout {
     wrongZones,
     revealZones,
     anchorZone: R(24, 1600, 40, 40),
+    cluesFit: listBottom(fit) <= CLUE_LIMIT,
   };
+}
+
+/** Whether a puzzle's clue lists end above the printed buttons. */
+export function miniCluesFit(p: GridPuzzle, size: Size = MANTA_PAGE): boolean {
+  return miniLayout(p, size).cluesFit;
 }

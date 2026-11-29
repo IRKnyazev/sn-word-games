@@ -20,108 +20,69 @@ const PUZZLE = {
   ],
 };
 
-function setup(
-  opts: {
-    token?: boolean;
-    respond?: (headers: Record<string, string>) => {
-      status: number;
-      body: string;
-    };
-  } = {},
-) {
+function setup(respond?: () => {status: number; body: string; url?: string}) {
   const calls: {url: string; headers: Record<string, string>}[] = [];
   const fetch: Fetcher = async (url, _ms, headers = {}) => {
     calls.push({url, headers: {...headers}});
-    const r = opts.respond
-      ? opts.respond({...headers})
-      : headers.Cookie || headers['nyt-s']
-      ? {status: 200, body: JSON.stringify(PUZZLE)}
-      : {status: 403, body: '<html>Forbidden</html>'};
+    const r = respond ? respond() : {status: 200, body: JSON.stringify(PUZZLE)};
     return {
       status: r.status,
       contentType: 'application/json',
-      url: (r as {url?: string}).url ?? url,
+      url: r.url ?? url,
       text: async () => r.body,
     };
   };
   const sdk = fakeSdk({getPluginDirPath: async () => ok(PRIVATE)});
   const ctx = testContext(sdk, {fetch});
-  if (opts.token) {
-    (ctx.files as any).written.set(`${PRIVATE}/secrets/nyt-s`, TOKEN);
-  }
+  (ctx.files as any).written.set(`${PRIVATE}/secrets/nyt-s`, TOKEN);
   return {ctx, calls, files: ctx.files as any};
 }
 
 describe('P8: NYT Mini feed', () => {
-  it('with no token tries only the plain request and says so', async () => {
-    const {ctx, calls} = setup();
+  it('asks for today and by date without the token, logs the shape, keeps nothing', async () => {
+    const {ctx, calls, files} = setup();
     const msg = await probeMiniFeed(ctx);
-    expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe(miniUrl());
-    expect(calls[0].headers).toEqual({'X-Games-Auth-Bypass': 'true'});
-    expect(msg).toMatch(/today \/ no token: HTTP 403/);
-    expect(msg).toMatch(/No NYT token stored/);
-    expect(msg).toMatch(/No JSON puzzle came back/);
-  });
-
-  it('tries the cookie and the header, logs the shape, keeps the JSON privately', async () => {
-    const {ctx, calls, files} = setup({token: true});
-    const msg = await probeMiniFeed(ctx);
-    expect(calls.map(c => Object.keys(c.headers).sort().join(','))).toEqual([
-      'X-Games-Auth-Bypass',
-      'Cookie,X-Games-Auth-Bypass',
-      'X-Games-Auth-Bypass,nyt-s',
-      'Cookie,X-Games-Auth-Bypass', // by date, with the first variant that worked
+    expect(calls.map(c => c.url)).toEqual([
+      miniUrl(),
+      expect.stringMatching(/\/mini\/\d{4}-\d{2}-\d{2}\.json$/),
     ]);
-    expect(calls[1].headers.Cookie).toBe(`NYT-S=${TOKEN}`);
-    expect(calls[2].headers['nyt-s']).toBe(TOKEN);
-    expect(calls[3].url).toMatch(/\/mini\/\d{4}-\d{2}-\d{2}\.json$/);
-    expect(msg).toMatch(/NYT-S cookie: HTTP 200, JSON/);
-    expect(msg).toMatch(/Kept privately/);
-    const saved = [...files.written.keys()].find((k: string) =>
-      k.startsWith(`${PRIVATE}/nyt/mini-`),
-    );
-    expect(saved).toBeDefined();
-    const log = ctx.lines().join('\n');
-    expect(log).toMatch(
+    for (const c of calls) {
+      expect(c.headers).toEqual({'X-Games-Auth-Bypass': 'true'});
+    }
+    expect(msg).toMatch(/today: HTTP 200, JSON/);
+    expect(ctx.lines().join('\n')).toMatch(
       /\$\.body\[\]\.cells\[\]\.answer: string \(2\), letter×2/,
     );
+    expect(
+      [...files.written.keys()].some((k: string) => k.includes('/nyt/')),
+    ).toBe(false);
   });
 
   it('never logs the token, the body or the clue text', async () => {
-    const {ctx} = setup({token: true});
-    const msg = await probeMiniFeed(ctx);
-    const all = `${ctx.lines().join('\n')}\n${msg}`;
+    const {ctx} = setup();
+    const all = `${ctx.lines().join('\n')}\n${await probeMiniFeed(ctx)}`;
     expect(all).not.toContain(TOKEN);
     expect(all).not.toContain('Invented clue');
-    expect(all).not.toContain('Forbidden');
     expect(all).not.toMatch(/\b[QZ]\b/);
   });
 
-  it('never sends the token after a redirect off www.nytimes.com', async () => {
-    const {ctx, calls} = setup({
-      token: true,
-      respond: () => ({
-        status: 200,
-        body: '<html>login</html>',
-        url: 'https://login.example.com/x',
-      }),
-    });
+  it('ignores an answer that came from another host', async () => {
+    const {ctx} = setup(() => ({
+      status: 200,
+      body: JSON.stringify(PUZZLE),
+      url: 'https://login.example.com/x',
+    }));
     const msg = await probeMiniFeed(ctx);
-    expect(calls).toHaveLength(1);
-    expect(calls[0].headers).toEqual({'X-Games-Auth-Bypass': 'true'});
     expect(msg).toMatch(/from login\.example\.com \(redirected\)/);
-    expect(msg).toMatch(/the token wasn't sent anywhere/);
+    expect(msg).toMatch(/No JSON puzzle came back/);
   });
 
   it('logs a failed request by error name only', async () => {
-    const {ctx} = setup({
-      respond: () => {
-        throw new TypeError(`Network request failed ${TOKEN}`);
-      },
+    const {ctx} = setup(() => {
+      throw new TypeError(`Network request failed ${TOKEN}`);
     });
     const msg = await probeMiniFeed(ctx);
-    expect(msg).toMatch(/no token: failed \(TypeError\)/);
+    expect(msg).toMatch(/today: failed \(TypeError\)/);
     expect(`${ctx.lines().join('\n')}${msg}`).not.toContain(TOKEN);
   });
 });

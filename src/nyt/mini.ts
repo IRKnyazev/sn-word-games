@@ -12,7 +12,11 @@
  * Every check throws a FeedError whose message never contains clue text or
  * answers, so errors can be logged.
  */
-import type {GridPuzzleDef} from '../model/grid';
+import {
+  buildGridPuzzle,
+  type GridPuzzle,
+  type GridPuzzleDef,
+} from '../model/grid';
 
 export type FeedProblem =
   | 'shape' // not the JSON we know
@@ -151,6 +155,16 @@ export function parseMiniFeed(json: unknown): GridPuzzleDef {
       const cell = cells[r * width + c];
       const answer = isObject(cell) ? cell.answer : undefined;
       if (answer === undefined) {
+        if (
+          isObject(cell) &&
+          (cell.label !== undefined || cell.clues !== undefined)
+        ) {
+          // A numbered or clued square with no letter isn't a block.
+          throw new FeedError(
+            'shape',
+            `square ${r + 1},${c + 1} has no answer`,
+          );
+        }
         row += '#';
       } else if (typeof answer === 'string' && /^[A-Za-z]$/.test(answer)) {
         row += answer.toUpperCase();
@@ -168,6 +182,7 @@ export function parseMiniFeed(json: unknown): GridPuzzleDef {
   }
   const across: Record<number, string> = {};
   const down: Record<number, string> = {};
+  const clueCells = new Map<string, number[]>();
   for (const [i, clue] of clues.entries()) {
     if (!isObject(clue)) {
       throw new FeedError('shape', `clue ${i}`);
@@ -187,13 +202,42 @@ export function parseMiniFeed(json: unknown): GridPuzzleDef {
       throw new FeedError('numbering', `clue ${number}${dir[0].toUpperCase()}`);
     }
     const text = clueText(clue.text);
+    const id = `${number}${dir[0].toUpperCase()}`;
     if (!text) {
-      throw new FeedError(
-        'shape',
-        `clue ${number}${dir[0].toUpperCase()}: no text`,
-      );
+      throw new FeedError('shape', `clue ${id}: no text`);
     }
-    (dir === 'across' ? across : down)[number] = text;
+    const list = dir === 'across' ? across : down;
+    if (list[number] !== undefined) {
+      throw new FeedError('shape', `clue ${id} appears twice`);
+    }
+    list[number] = text;
+    clueCells.set(
+      id,
+      idx.filter((x): x is number => typeof x === 'number'),
+    );
+  }
+
+  // The feed's own squares for each clue must be the grid's entry, so a
+  // transposed or unusual feed is refused rather than printed wrongly.
+  let built: GridPuzzle;
+  try {
+    built = buildGridPuzzle({
+      id: 'check',
+      title: '',
+      byline: '',
+      rows,
+      across,
+      down,
+    });
+  } catch {
+    throw new FeedError('numbering', 'clues and grid disagree');
+  }
+  for (const e of built.entries) {
+    const want = e.cells.map(c => c.row * width + c.col);
+    const got = clueCells.get(e.id) ?? [];
+    if (want.length !== got.length || want.some((v, k) => v !== got[k])) {
+      throw new FeedError('numbering', `clue ${e.id}: squares differ`);
+    }
   }
 
   const constructors = Array.isArray(json.constructors)

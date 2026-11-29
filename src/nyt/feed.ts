@@ -1,11 +1,13 @@
 /**
  * Getting the NYT Mini feed (M2). Facts from P8 on the owner's Manta
  * (2026-11-29): `…/v6/puzzle/mini.json` and `…/mini/YYYY-MM-DD.json`
- * answer 200 with `X-Games-Auth-Bypass: true` even without a token; the
- * token (as `Cookie: NYT-S=…`) is kept for when the NYT asks for it.
+ * answer 200 with `X-Games-Auth-Bypass: true` without a token.
  *
- * The token is only ever sent to www.nytimes.com, never after a redirect
- * elsewhere, and never logged. Logs carry statuses and sizes only.
+ * The token is never sent (M2.1 review): React Native's HTTP stack follows
+ * redirects, including to other hosts and to http, and re-sends a Cookie
+ * header, so the token could leak before we could refuse the answer. It
+ * stays imported for a later native request that refuses redirects.
+ * Logs carry statuses and sizes only.
  */
 import type {ProbeContext} from '../probes/context';
 import {fileTokenStore, type TokenStore} from './token';
@@ -38,32 +40,30 @@ export function tokenStore(ctx: ProbeContext): TokenStore {
 }
 
 export type FeedResult =
-  | {ok: true; json: unknown; usedToken: boolean}
+  | {ok: true; json: unknown}
   | {ok: false; message: string};
 
 const TAG = 'nyt';
 
-/**
- * GETs one feed URL. The token goes only to www.nytimes.com; an answer that
- * came from another host (a redirect) is never accepted.
- */
-async function get(
+export interface Fetched {
+  /** null when the request failed. */
+  status: number | null;
+  /** Parsed JSON for a 200 from www.nytimes.com itself, else null. */
+  json: unknown;
+  offSite: boolean;
+  /** One line for logs and dialogs: status, size, time (no content). */
+  summary: string;
+}
+
+/** GETs the Mini feed without the token. Never accepts an off-site answer. */
+export async function fetchJson(
   ctx: ProbeContext,
-  url: string,
-  token: string | null,
-): Promise<
-  | {status: number; json: unknown; offSite: boolean}
-  | {status: null; error: string}
-> {
-  if (token !== null && hostOf(url) !== NYT_HOST) {
-    throw new Error('the token is only ever sent to www.nytimes.com');
-  }
-  const headers = token
-    ? {...BASE_HEADERS, Cookie: `NYT-S=${token}`}
-    : BASE_HEADERS;
+  date: string | undefined,
+): Promise<Fetched> {
+  const url = miniUrl(date);
   const t0 = ctx.now();
   try {
-    const res = await ctx.fetch(url, 20000, headers);
+    const res = await ctx.fetch(url, 20000, BASE_HEADERS);
     const offSite = res.url !== undefined && hostOf(res.url) !== hostOf(url);
     const body = await res.text();
     let json: unknown = null;
@@ -74,77 +74,56 @@ async function get(
         json = null;
       }
     }
-    ctx.log.info(
-      TAG,
-      `GET ${token ? 'with' : 'without'} token: HTTP ${res.status}${
-        offSite ? ` from ${hostOf(res.url) ?? 'elsewhere'} (redirected)` : ''
-      }${json !== null ? ', JSON' : ''}, ${body.length} chars, ${
-        ctx.now() - t0
-      } ms`,
-    );
-    return {status: res.status, json, offSite};
+    const summary = `HTTP ${res.status}${
+      offSite ? ` from ${hostOf(res.url) ?? 'elsewhere'} (redirected)` : ''
+    }${json !== null ? ', JSON' : ''}, ${body.length} chars, ${
+      ctx.now() - t0
+    } ms`;
+    ctx.log.info(TAG, `GET ${date ?? 'today'}: ${summary}`, {
+      contentType: res.contentType,
+    });
+    return {status: res.status, json, offSite, summary};
   } catch (e) {
     const name = e instanceof Error ? e.name : 'error';
-    ctx.log.warn(TAG, `GET failed: ${name}, ${ctx.now() - t0} ms`);
-    return {status: null, error: name};
+    const summary = `failed (${name}), ${ctx.now() - t0} ms`;
+    ctx.log.warn(TAG, `GET ${date ?? 'today'}: ${summary}`);
+    return {status: null, json: null, offSite: false, summary};
   }
 }
 
-/**
- * The Mini feed (today's, or a date's): without the token first; with it
- * only if the NYT asks (401/403) and one is stored.
- */
+/** The Mini feed (today's, or a date's), without the token. */
 export async function fetchMiniFeed(
   ctx: ProbeContext,
   date?: string,
 ): Promise<FeedResult> {
-  const url = miniUrl(date);
-  const plain = await get(ctx, url, null);
-  if (plain.status === null) {
+  const r = await fetchJson(ctx, date);
+  if (r.status === null) {
     return {
       ok: false,
       message: "Couldn't reach the NYT. Check Wi-Fi and try again.",
     };
   }
-  if (plain.offSite) {
+  if (r.offSite) {
     return {
       ok: false,
       message: 'The NYT sent the request somewhere else, so nothing was used.',
     };
   }
-  if (plain.json !== null) {
-    return {ok: true, json: plain.json, usedToken: false};
+  if (r.json !== null) {
+    return {ok: true, json: r.json};
   }
-  if (plain.status === 401 || plain.status === 403) {
-    const token = await tokenStore(ctx).load();
-    if (!token) {
-      return {
-        ok: false,
-        message:
-          'The NYT wants your subscription token for this. Put it in nyt-s.txt and use Puzzles → NYT → Import NYT token.',
-      };
-    }
-    const withToken = await get(ctx, url, token);
-    if (
-      withToken.status !== null &&
-      !withToken.offSite &&
-      withToken.json !== null
-    ) {
-      return {ok: true, json: withToken.json, usedToken: true};
-    }
+  if (r.status === 401 || r.status === 403) {
     return {
       ok: false,
       message:
-        withToken.status === 401 || withToken.status === 403
-          ? "The NYT didn't accept your token; it may have expired. Import a fresh one."
-          : "Couldn't get the puzzle from the NYT. Try again later.",
+        "The NYT now asks for your subscription token. This version can't send it safely yet, so the Mini couldn't be fetched.",
     };
   }
   return {
     ok: false,
     message:
-      plain.status === 200
+      r.status === 200
         ? "The NYT's answer wasn't a puzzle."
-        : `The NYT answered ${plain.status}. Try again later.`,
+        : `The NYT answered ${r.status}. Try again later.`,
   };
 }

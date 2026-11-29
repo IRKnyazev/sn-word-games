@@ -16,11 +16,11 @@ timings).
   `{cells, direction, label, text: [{plain}]}`. P9 on the Manta: drawing
   1.3–1.6 s, encoding 7.2 s, base64 0.35 s, writing 0.2 s, 205 KB.
 - **Decision:** Puzzles → Play → **Today's Mini** fetches `mini.json` without
-  the token (the token only on 401/403), names the puzzle by the feed's
+  the token, names the puzzle by the feed's
   `publicationDate` (`nyt-YYYY-MM-DD`, note "Mini - nyt-YYYY-MM-DD"), keeps
   the feed in the plugin's private folder, draws the page on the device and
   opens a note on it. An existing note for that date is reopened. Offline
-  (or refused), the newest kept Mini is used. CHECK and REVEAL find NYT
+  (or refused), the newest kept Mini is opened, saying which day it is. CHECK and REVEAL find NYT
   puzzles through `src/puzzles/repository.ts`.
 - **Decision:** Clue text steps down 32 → 28 → 24 px until both lists end
   above the buttons (for 7×7 Minis); the sample still fits at 32, so its
@@ -31,8 +31,22 @@ timings).
 - **Decision:** "Write log now" also writes the whole session to
   `log-latest.txt` (the owner's log.txt had lost its lines while "Show log"
   had them).
-- **Not handled yet:** rebus squares (a clear message instead), very long
-  clue lists that don't fit even at 24 px.
+- **Review (M2.1):** The token is **not sent at all** for now. React
+  Native's HTTP stack (OkHttp) follows redirects, including to other hosts
+  and to http, and re-sends a Cookie header, so a redirect could carry the
+  token away before the plugin could refuse the answer. The feed works
+  without it (P8); a 401/403 now says the token can't be sent safely yet.
+  It stays importable for a later native request that refuses redirects.
+  P8 no longer sends it either, and keeps nothing.
+- **Review (M2.1):** The first feed kept for a date is never replaced (a
+  printed page and CHECK must use the same puzzle); a feed kept under the
+  wrong date is not used; if the feed can't be kept, no note is made; a
+  Mini whose clues don't fit above the buttons even at 24 px is refused;
+  the parser also refuses a numbered square without a letter, a repeated
+  clue, and clue squares that differ from the grid's entries.
+- **Not handled yet:** rebus squares (a clear message instead); a note
+  whose kept feed was lost (plugin data cleared) can't be checked until
+  that day's Mini is fetched again.
 
 ## 2026-11-29 — M2 starts: token import, drawing pages on the device
 

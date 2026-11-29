@@ -94,7 +94,11 @@ export function RevealScreen({
     PUZZLES[puzzleId],
   );
   useEffect(() => {
-    if (puzzle !== undefined || !ctx) {
+    if (puzzle !== undefined) {
+      return;
+    }
+    if (!ctx) {
+      setPuzzle(null);
       return;
     }
     let live = true;
@@ -170,6 +174,7 @@ export function RevealScreen({
     return (
       <View style={styles.root}>
         <Text style={styles.body}>Loading…</Text>
+        <Button label="Close" onPress={() => close(false)} />
       </View>
     );
   }

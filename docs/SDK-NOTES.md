@@ -36,6 +36,9 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   on Android uses the host app's shared cookie store (OkHttp then replaces a
   `Cookie` header we set). Requests with secrets use `XMLHttpRequest` with
   `withCredentials = false` and `timeout` (native) — `src/sdk/xhr.ts`.
+  OkHttp still follows redirects (to other hosts and to http) and re-sends
+  custom headers and a Cookie header; only `Authorization` is dropped. So
+  no secret is sent through it (the NYT token stays unsent; M2.1 review).
 - `ElementDataAccessor.setRange(start, end, values)` on a stroke's `points`
   takes an **inclusive** `end` (learnt on scratch strokes, P7). Moving the
   sample points of private copies changes what `recognizeElements` reads;
