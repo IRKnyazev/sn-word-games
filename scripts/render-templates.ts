@@ -18,6 +18,7 @@ import {Resvg} from '@resvg/resvg-js';
 import {PNG} from 'pngjs';
 import {probePages, MANTA_PAGE} from '../src/layout/probe';
 import {miniLayout} from '../src/layout/mini';
+import {WORDLE_TILE} from '../src/layout/wordle';
 import {
   TILE_GREY,
   TILE_KINDS,
@@ -121,6 +122,7 @@ interface Rendered {
 function renderAll(): {
   tileTestPage: Rendered;
   tileTest: Record<string, Rendered>;
+  wordleTiles: Record<string, Rendered>;
   puzzles: Rendered[];
   pages: Rendered[];
   tiles: Record<string, Rendered>;
@@ -168,9 +170,7 @@ function renderAll(): {
     const png = reencode(rasterise(layoutToSvg(layout)), 2);
     return {id: layout.id, width: 1920, height: 2560, sha: sha(png), png};
   })();
-  const side = TILE_SQUARE - 2 * TILE_BORDER;
-  const tileTest: Record<string, Rendered> = {};
-  for (const kind of TILE_KINDS) {
+  const makeTile = (kind: string, side: number, idPrefix: string): Rendered => {
     const grey = kind.endsWith('dark') ? TILE_GREY.dark : TILE_GREY.light;
     const img = new PNG({width: side, height: side});
     for (let i = 0; i < side * side; i++) {
@@ -193,15 +193,22 @@ function renderAll(): {
       inputHasAlpha: true,
       deflateLevel: 9,
     });
-    tileTest[kind] = {
-      id: `tile-${kind}`,
+    return {
+      id: `${idPrefix}-${kind}`,
       width: side,
       height: side,
       sha: sha(png),
       png,
     };
+  };
+  const tileTest: Record<string, Rendered> = {};
+  const wordleTiles: Record<string, Rendered> = {};
+  for (const kind of TILE_KINDS) {
+    tileTest[kind] = makeTile(kind, TILE_SQUARE - 2 * TILE_BORDER, 'tile');
+    // Wordle (M3): the same four kinds at the size of a square's inside.
+    wordleTiles[kind] = makeTile(kind, WORDLE_TILE, 'wtile');
   }
-  return {pages, tiles, icon, puzzles, tileTestPage, tileTest};
+  return {pages, tiles, icon, puzzles, tileTestPage, tileTest, wordleTiles};
 }
 
 function generatedSource(
@@ -210,6 +217,7 @@ function generatedSource(
   puzzles: Rendered[],
   tileTestPage: Rendered,
   tileTest: Record<string, Rendered>,
+  wordleTiles: Record<string, Rendered>,
 ): string {
   const entry = (r: Rendered) =>
     `  {id: '${r.id}', width: ${r.width}, height: ${r.height}, sha: '${
@@ -254,6 +262,13 @@ ${Object.entries(tileTest)
   .join('\n')}
   } as Record<string, EmbeddedPng>,
 };
+
+/** Wordle (M3): feedback tiles sized to a square's inside. */
+export const WORDLE_TILES: Record<string, EmbeddedPng> = {
+${Object.entries(wordleTiles)
+  .map(([k, r]) => `  '${k}': ${entry(r).trim()},`)
+  .join('\n')}
+};
 `;
 }
 
@@ -275,8 +290,16 @@ function glyphAtlasSource(): string {
 
 function main(): void {
   const check = process.argv.includes('--check');
-  const {pages, tiles, icon, puzzles, tileTestPage, tileTest} = renderAll();
-  const source = generatedSource(pages, tiles, puzzles, tileTestPage, tileTest);
+  const {pages, tiles, icon, puzzles, tileTestPage, tileTest, wordleTiles} =
+    renderAll();
+  const source = generatedSource(
+    pages,
+    tiles,
+    puzzles,
+    tileTestPage,
+    tileTest,
+    wordleTiles,
+  );
   const glyphs = glyphAtlasSource();
 
   if (check) {
