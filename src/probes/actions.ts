@@ -11,7 +11,8 @@ import {armP2, reportP2} from './p2';
 import {armP4} from './p4';
 import {runNetworkProbe} from './p5';
 import {runDownAsRows} from './p7';
-import {forgetToken, importToken, probeMiniFeed} from './p8';
+import {forgetToken, importToken, probeMiniFeed, probeWordleFeed} from './p8';
+import {makeTileTestPage, shadeTileTest} from './p10';
 import {drawSampleOnDevice} from './p9';
 import {
   insertMarks,
@@ -73,10 +74,32 @@ export function menuActions(sdkVersion: string): MenuAction[] {
     },
     {
       id: 'p8',
-      section: 'P8 NYT Mini feed (M2.0)',
+      section: 'P8 NYT feeds',
       label: "Fetch today's Mini (shape only)",
       needs: [PERMISSION.internet],
       run: probeMiniFeed,
+    },
+    {
+      id: 'p10make',
+      section: 'P10 Tiles over ink (M3.0)',
+      label: 'Make the tile test page',
+      needs: [R, PERMISSION.write],
+      run: makeTileTestPage,
+    },
+    {
+      id: 'p10shade',
+      section: 'P10 Tiles over ink (M3.0)',
+      label: 'Shade the squares',
+      closesView: true,
+      needs: [R, PERMISSION.write],
+      run: shadeTileTest,
+    },
+    {
+      id: 'p8wordle',
+      section: 'P8 NYT feeds',
+      label: "Fetch today's Wordle (shape only)",
+      needs: [PERMISSION.internet],
+      run: probeWordleFeed,
     },
     {
       id: 'p9',

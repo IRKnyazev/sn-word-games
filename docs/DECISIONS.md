@@ -5,6 +5,21 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-29 — M3 starts: Wordle feedback and guesses
+
+- **Decision (owner):** Wordle feedback fills the squares with grey: dark
+  grey (`#9d9d9d`, P6's dark tile) for the right letter in the right spot,
+  light grey (`#c9c9c9`) for a right letter in another spot.
+- **Pending P10:** whether a tile hides ink written before it; solid tiles
+  versus see-through ones (black with alpha `255 − grey`).
+- **Decision (owner):** No guess is refused. The NYT checks guesses inside
+  the web game against its own word lists; there is no endpoint to submit
+  a guess to, and a bundled list could deny words the NYT accepts. Every
+  written row is scored, and the dialog shows what was read.
+- **Rejected:** Capturing the web game's traffic (it would carry the
+  owner's login cookies and shows no per-guess request); a bundled word
+  list.
+
 ## 2026-11-29 — M2.1 device results: M2 done
 
 Evidence: the owner's `log-latest.txt` (build 1042, 19:24–19:27) and a

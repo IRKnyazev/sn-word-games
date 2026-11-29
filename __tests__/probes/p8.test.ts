@@ -101,3 +101,30 @@ describe('importing and forgetting the token', () => {
     expect(ctx.lines().join('\n')).not.toContain(TOKEN);
   });
 });
+
+describe('P8: Wordle feed', () => {
+  it('logs only the shape of the Wordle feed', async () => {
+    // Invented values; not NYT data.
+    const feed = {
+      id: 1,
+      solution: 'qwert',
+      print_date: '2026-11-29',
+      days_since_launch: 9,
+      editor: 'Invented Editor',
+    };
+    const sdk = fakeSdk();
+    const ctx = testContext(sdk, {
+      fetch: async (url: string) => ({
+        status: 200,
+        contentType: 'application/json',
+        url,
+        text: async () => JSON.stringify(feed),
+      }),
+    });
+    const msg = await probeWordleFeed(ctx);
+    expect(msg).toMatch(/wordle \d{4}-\d{2}-\d{2}: HTTP 200, JSON/);
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(/\$\.solution: string, letters×1, length 5/);
+    expect(log).not.toMatch(/qwert|Invented Editor/);
+  });
+});

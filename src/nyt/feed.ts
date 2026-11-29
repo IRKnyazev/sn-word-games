@@ -55,12 +55,25 @@ export interface Fetched {
   summary: string;
 }
 
+export function wordleUrl(date: string): string {
+  return `https://${NYT_HOST}/svc/wordle/v2/${date}.json`;
+}
+
 /** GETs the Mini feed without the token. Never accepts an off-site answer. */
 export async function fetchJson(
   ctx: ProbeContext,
   date: string | undefined,
 ): Promise<Fetched> {
-  const url = miniUrl(date);
+  return fetchUrl(ctx, miniUrl(date), date ?? 'today');
+}
+
+/** GETs a feed URL without the token. Never accepts an off-site answer. */
+export async function fetchUrl(
+  ctx: ProbeContext,
+  url: string,
+  label: string,
+): Promise<Fetched> {
+  const date = label;
   const t0 = ctx.now();
   try {
     const res = await ctx.fetch(url, 20000, BASE_HEADERS);
@@ -79,14 +92,14 @@ export async function fetchJson(
     }${json !== null ? ', JSON' : ''}, ${body.length} chars, ${
       ctx.now() - t0
     } ms`;
-    ctx.log.info(TAG, `GET ${date ?? 'today'}: ${summary}`, {
+    ctx.log.info(TAG, `GET ${date}: ${summary}`, {
       contentType: res.contentType,
     });
     return {status: res.status, json, offSite, summary};
   } catch (e) {
     const name = e instanceof Error ? e.name : 'error';
     const summary = `failed (${name}), ${ctx.now() - t0} ms`;
-    ctx.log.warn(TAG, `GET ${date ?? 'today'}: ${summary}`);
+    ctx.log.warn(TAG, `GET ${date}: ${summary}`);
     return {status: null, json: null, offSite: false, summary};
   }
 }
