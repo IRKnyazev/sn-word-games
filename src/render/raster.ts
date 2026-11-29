@@ -1,0 +1,154 @@
+/**
+ * Layout → pixels, on the device (M2): the same shapes src/render/svg.ts
+ * turns into SVG for the development-time templates, drawn into an 8-bit
+ * grey buffer. Lines and boxes follow the SVG renderer's pixel snapping;
+ * text comes from the glyph atlas.
+ */
+import type {Rect} from '../layout/geometry';
+import type {Grey, PageLayout, Shape} from '../layout/types';
+import type {GlyphLibrary} from './glyphs';
+
+export class GreyCanvas {
+  readonly pixels: Uint8Array;
+  constructor(readonly width: number, readonly height: number) {
+    this.pixels = new Uint8Array(width * height).fill(255);
+  }
+
+  /** Fills [x0, x1) × [y0, y1), clipped. */
+  fill(x0: number, y0: number, x1: number, y1: number, grey: Grey): void {
+    const l = Math.max(0, Math.round(x0));
+    const t = Math.max(0, Math.round(y0));
+    const r = Math.min(this.width, Math.round(x1));
+    const b = Math.min(this.height, Math.round(y1));
+    const g = clampGrey(grey);
+    for (let y = t; y < b; y++) {
+      this.pixels.fill(g, y * this.width + l, y * this.width + r);
+    }
+  }
+
+  /** Blends `grey` over a pixel with coverage a (0..1). */
+  blend(x: number, y: number, grey: Grey, a: number): void {
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height || a <= 0) {
+      return;
+    }
+    const i = y * this.width + x;
+    this.pixels[i] = Math.round(this.pixels[i] * (1 - a) + grey * a);
+  }
+}
+
+const clampGrey = (g: Grey) => Math.max(0, Math.min(255, Math.round(g)));
+
+/** A box with its stroke drawn inside the rect (as the SVG renderer does). */
+function drawRect(
+  c: GreyCanvas,
+  r: Rect,
+  strokeWidth: number,
+  stroke: Grey | undefined,
+  fill: Grey | undefined,
+): void {
+  if (strokeWidth > 0 && stroke !== undefined) {
+    const w = strokeWidth;
+    if (fill !== undefined) {
+      c.fill(r.left + w, r.top + w, r.right - w, r.bottom - w, fill);
+    }
+    c.fill(r.left, r.top, r.right, r.top + w, stroke);
+    c.fill(r.left, r.bottom - w, r.right, r.bottom, stroke);
+    c.fill(r.left, r.top, r.left + w, r.bottom, stroke);
+    c.fill(r.right - w, r.top, r.right, r.bottom, stroke);
+    return;
+  }
+  c.fill(r.left, r.top, r.right, r.bottom, fill ?? 0);
+}
+
+function drawLine(c: GreyCanvas, s: Extract<Shape, {kind: 'line'}>): void {
+  const w = s.width;
+  const g = clampGrey(s.grey ?? 0);
+  const {from, to} = s;
+  if (from.y === to.y) {
+    const top = w % 2 === 1 ? Math.floor(from.y) - (w - 1) / 2 : from.y - w / 2;
+    c.fill(Math.min(from.x, to.x), top, Math.max(from.x, to.x), top + w, g);
+    return;
+  }
+  if (from.x === to.x) {
+    const left =
+      w % 2 === 1 ? Math.floor(from.x) - (w - 1) / 2 : from.x - w / 2;
+    c.fill(left, Math.min(from.y, to.y), left + w, Math.max(from.y, to.y), g);
+    return;
+  }
+  // Diagonal (rare in templates): square dabs along the line.
+  const len = Math.hypot(to.x - from.x, to.y - from.y);
+  const steps = Math.ceil(len);
+  for (let i = 0; i <= steps; i++) {
+    const x = from.x + ((to.x - from.x) * i) / steps;
+    const y = from.y + ((to.y - from.y) * i) / steps;
+    c.fill(x - w / 2, y - w / 2, x + w / 2, y + w / 2, g);
+  }
+}
+
+function drawText(
+  c: GreyCanvas,
+  s: Extract<Shape, {kind: 'text'}>,
+  glyphs: GlyphLibrary,
+): void {
+  const set = glyphs.get(s.weight ?? 400, s.size);
+  const width = set.measure(s.text);
+  let x =
+    s.anchor === 'middle'
+      ? s.at.x - width / 2
+      : s.anchor === 'end'
+      ? s.at.x - width
+      : s.at.x;
+  const baseline = Math.round(s.at.y);
+  const grey = clampGrey(s.grey ?? 0);
+  const {pixels, width: W, height: H} = c;
+  for (const ch of s.text) {
+    const g = ch === ' ' ? null : set.glyph(ch) ?? set.glyph('?');
+    if (g) {
+      const gx = Math.round(x) + g.dx;
+      const gy = baseline + g.dy;
+      // Inlined blend (hot loop on the device's interpreter).
+      for (let y = 0; y < g.h; y++) {
+        const py = gy + y;
+        if (py < 0 || py >= H) {
+          continue;
+        }
+        const row = py * W;
+        const crow = y * g.w;
+        for (let xx = 0; xx < g.w; xx++) {
+          const a = g.coverage[crow + xx];
+          const px = gx + xx;
+          if (a === 0 || px < 0 || px >= W) {
+            continue;
+          }
+          const i = row + px;
+          pixels[i] = Math.round((pixels[i] * (15 - a) + grey * a) / 15);
+        }
+      }
+    }
+    x += set.advance(ch);
+  }
+}
+
+export function drawShape(c: GreyCanvas, s: Shape, glyphs: GlyphLibrary): void {
+  switch (s.kind) {
+    case 'rect':
+      drawRect(c, s.rect, s.strokeWidth ?? 0, s.stroke, s.fill);
+      return;
+    case 'line':
+      drawLine(c, s);
+      return;
+    case 'text':
+      drawText(c, s, glyphs);
+  }
+}
+
+export function renderLayout(
+  layout: PageLayout,
+  glyphs: GlyphLibrary,
+): GreyCanvas {
+  const c = new GreyCanvas(layout.size.width, layout.size.height);
+  for (const s of layout.shapes) {
+    drawShape(c, s, glyphs);
+  }
+  return c;
+}

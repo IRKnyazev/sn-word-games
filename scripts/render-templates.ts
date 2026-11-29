@@ -20,10 +20,12 @@ import {probePages, MANTA_PAGE} from '../src/layout/probe';
 import {miniLayout} from '../src/layout/mini';
 import {PUZZLES} from '../src/puzzles/sample';
 import {layoutToSvg, TEMPLATE_FONT_FAMILY} from '../src/render/svg';
+import {GLYPH_SETS, glyphsSource, renderGlyphSet} from './glyphs';
 
 const ROOT = resolve(__dirname, '..');
 const FONT_DIR = join(ROOT, 'scripts', 'fonts');
 const OUT_FILE = join(ROOT, 'src', 'assets', 'templates.generated.ts');
+const GLYPH_FILE = join(ROOT, 'src', 'assets', 'glyphs.generated.ts');
 const ICON_FILE = join(ROOT, 'assets', 'icon.png');
 const PREVIEW_DIR = join(ROOT, 'previews');
 
@@ -195,15 +197,33 @@ export const TILE_PNGS: {dark: EmbeddedPng; light: EmbeddedPng} = {
 `;
 }
 
+/** The glyph atlas for drawing pages on the device (M2). */
+function glyphAtlasSource(): string {
+  const fontFor = (weight: number) =>
+    FONT_FILES[weight >= 700 ? 2 : weight >= 600 ? 1 : 0];
+  return glyphsSource(
+    GLYPH_SETS.map(spec =>
+      renderGlyphSet(
+        spec,
+        fontFor(spec.weight),
+        FONT_FILES,
+        TEMPLATE_FONT_FAMILY,
+      ),
+    ),
+  );
+}
+
 function main(): void {
   const check = process.argv.includes('--check');
   const {pages, tiles, icon, puzzles} = renderAll();
   const source = generatedSource(pages, tiles, puzzles);
+  const glyphs = glyphAtlasSource();
 
   if (check) {
     const current = readFileSync(OUT_FILE, 'utf8');
     const iconNow = readFileSync(ICON_FILE);
-    if (current !== source || !iconNow.equals(icon)) {
+    const glyphsNow = readFileSync(GLYPH_FILE, 'utf8');
+    if (current !== source || !iconNow.equals(icon) || glyphsNow !== glyphs) {
       console.error(
         'Templates are stale: run `npm run render-templates` and commit the result.',
       );
@@ -215,6 +235,7 @@ function main(): void {
 
   mkdirSync(join(ROOT, 'src', 'assets'), {recursive: true});
   writeFileSync(OUT_FILE, source);
+  writeFileSync(GLYPH_FILE, glyphs);
   writeFileSync(ICON_FILE, icon);
   mkdirSync(PREVIEW_DIR, {recursive: true});
   for (const p of [...pages, ...puzzles]) {
@@ -231,6 +252,9 @@ function main(): void {
       )} KB, sha ${p.sha}`,
     );
   }
+  console.log(
+    `Glyph atlas: ${(glyphs.length / 1024).toFixed(0)} KB in ${GLYPH_FILE}`,
+  );
   console.log(`Wrote ${OUT_FILE} and previews in ${PREVIEW_DIR}`);
 }
 

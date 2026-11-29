@@ -1,5 +1,6 @@
 /** The Probes menu: what each button does and the permissions it needs. */
 import {checkPuzzle, startPuzzle} from '../app/mini';
+import {startTodaysMini} from '../app/today';
 import {SAMPLE_MINI} from '../puzzles/sample';
 import {PERMISSION, type Permission} from '../sdk/types';
 import type {ProbeContext} from './context';
@@ -10,6 +11,8 @@ import {armP2, reportP2} from './p2';
 import {armP4} from './p4';
 import {runNetworkProbe} from './p5';
 import {runDownAsRows} from './p7';
+import {forgetToken, importToken, probeMiniFeed} from './p8';
+import {drawSampleOnDevice} from './p9';
 import {
   insertMarks,
   p6Status,
@@ -33,6 +36,13 @@ export function menuActions(sdkVersion: string): MenuAction[] {
   const R = PERMISSION.read;
   return [
     {
+      id: 'today',
+      section: 'Play',
+      label: "Today's Mini",
+      needs: [R, PERMISSION.write, PERMISSION.internet],
+      run: startTodaysMini,
+    },
+    {
       id: 'mini',
       section: 'Play',
       label: 'Start sample Mini',
@@ -46,6 +56,34 @@ export function menuActions(sdkVersion: string): MenuAction[] {
       closesView: true,
       needs: [R],
       run: checkPuzzle,
+    },
+    {
+      id: 'nytimport',
+      section: 'NYT',
+      label: 'Import NYT token (nyt-s.txt)',
+      needs: [R, PERMISSION.write],
+      run: importToken,
+    },
+    {
+      id: 'nytforget',
+      section: 'NYT',
+      label: 'Forget NYT token',
+      needs: [],
+      run: forgetToken,
+    },
+    {
+      id: 'p8',
+      section: 'P8 NYT Mini feed (M2.0)',
+      label: "Fetch today's Mini (shape only)",
+      needs: [PERMISSION.internet],
+      run: probeMiniFeed,
+    },
+    {
+      id: 'p9',
+      section: 'P9 Draw a page on the device (M2.0)',
+      label: 'Draw the sample Mini here',
+      needs: [R, PERMISSION.write],
+      run: drawSampleOnDevice,
     },
     {
       id: 'p7',

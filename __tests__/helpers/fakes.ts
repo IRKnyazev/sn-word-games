@@ -230,6 +230,9 @@ export function fakeFiles(
       written.set(b, written.get(a) ?? '');
       written.delete(a);
     }),
+    remove: jest.fn(async (p: string) => {
+      written.delete(p);
+    }),
   };
 }
 

@@ -1,3 +1,4 @@
+import {buildGridPuzzle} from '../../src/model/grid';
 import {
   centre,
   contains,
@@ -374,5 +375,54 @@ describe('wrapText', () => {
 
   it('allows at least 8 characters a line however narrow the column', () => {
     expect(wrapText('abcd efg hij', 32, 1)).toEqual(['abcd efg', 'hij']);
+  });
+});
+
+describe('clue lists fit above the buttons', () => {
+  it('shrinks the clue text for a 7×7 with long clues, never past the buttons', () => {
+    const long =
+      'A deliberately long invented clue that needs two or three lines to fit';
+    const rows = [
+      'ABCDEFG',
+      'HIJKLMN',
+      'OPQRSTU',
+      'VWXYZAB',
+      'CDEFGHI',
+      'JKLMNOP',
+      'QRSTUVW',
+    ];
+    const across: Record<number, string> = {};
+    const down: Record<number, string> = {};
+    for (const n of [1, 8, 9, 10, 11, 12, 13]) {
+      across[n] = long;
+    }
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+      down[n] = long;
+    }
+    const big = buildGridPuzzle({
+      id: 'big',
+      title: 'Big',
+      byline: 'Test',
+      rows,
+      across,
+      down,
+    });
+    const layout = miniLayout(big);
+    const clueTexts = layout.page.shapes.filter(
+      shape =>
+        shape.kind === 'text' &&
+        shape.weight !== 700 &&
+        shape.at.y > layout.page.zones[0].rect.top - 1000 &&
+        shape.at.y < layout.page.zones[0].rect.top,
+    );
+    expect(clueTexts.length).toBeGreaterThan(0);
+    const sizes = new Set(
+      clueTexts.map(shape => (shape.kind === 'text' ? shape.size : 0)),
+    );
+    expect([...sizes].every(sz => sz < 32)).toBe(true);
+    const lowest = Math.max(
+      ...Object.values(layout.clueBoxes).map(b => b.bottom),
+    );
+    expect(lowest).toBeLessThan(2280);
   });
 });

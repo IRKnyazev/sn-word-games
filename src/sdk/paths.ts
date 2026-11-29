@@ -20,6 +20,11 @@ export function logFile(root = EXTERNAL_ROOT): string {
   return `${logDir(root)}/log.txt`;
 }
 
+/** This session's whole log, rewritten by "Write log now". */
+export function logSnapshotFile(root = EXTERNAL_ROOT): string {
+  return `${logDir(root)}/log-latest.txt`;
+}
+
 export function templatePath(
   id: string,
   sha: string,
@@ -50,4 +55,9 @@ export function isProbeNotePath(path: string | null | undefined): boolean {
 /** Local date as YYYY-MM-DD (puzzle feeds are keyed by the solver's date). */
 export function localDate(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Where the owner drops the NYT token file (shared storage, deleted on import). */
+export function tokenDropPath(root = EXTERNAL_ROOT): string {
+  return `${templateDir(root)}/nyt-s.txt`;
 }

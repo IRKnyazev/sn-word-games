@@ -114,7 +114,7 @@ export class Logger {
     this.sink = opts.sink ?? null;
     this.now = opts.now ?? (() => new Date());
     this.echo = opts.echo === undefined ? line => console.log(line) : opts.echo;
-    this.memoryLines = opts.memoryLines ?? 400;
+    this.memoryLines = opts.memoryLines ?? 3000;
     this.pendingLines = opts.pendingLines ?? 2000;
     this.maxDataChars = opts.maxDataChars ?? 4000;
   }
@@ -142,6 +142,23 @@ export class Logger {
   /** A visible divider, e.g. at the start of each probe run. */
   section(title: string): void {
     this.raw(`\n===== ${title} — ${timestamp(this.now())} =====`);
+  }
+
+  /** Why the last write to the log file failed, if it did. */
+  lastWriteError: string | null = null;
+
+  /** A line for the on-screen log only (never written to the file). */
+  private note(line: string): void {
+    this.memory.push(line);
+    if (this.memory.length > this.memoryLines) {
+      this.memory.splice(0, this.memory.length - this.memoryLines);
+    }
+    this.echoLine(line);
+  }
+
+  /** Everything kept in memory this session (for "Write log now"). */
+  allLines(): string[] {
+    return [...this.memory];
   }
 
   /** The most recent lines, oldest first. */
@@ -185,11 +202,14 @@ export class Logger {
     try {
       await this.sink.append(text);
       this.dropped -= reported;
+      this.lastWriteError = null;
       return true;
     } catch (e) {
       this.pending = batch.concat(this.pending);
       this.trimPending();
-      this.echoLine(`[log] write failed: ${describeError(e)}`);
+      this.lastWriteError = describeError(e);
+      // Shown by "Show log" (memory only, so it can't loop through the file).
+      this.note(`[log] write failed: ${this.lastWriteError}`);
       return false;
     }
   }

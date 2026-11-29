@@ -1,4 +1,4 @@
-import {runProbe} from '../../src/probes/runner';
+import {runProbe, writeLogSnapshot} from '../../src/probes/runner';
 import {PERMISSION} from '../../src/sdk/types';
 import {fakeSdk, ok, testContext} from '../helpers/fakes';
 
@@ -71,5 +71,24 @@ describe('runProbe', () => {
     });
     expect(r).toEqual({ok: false, summary: 'Failed: Error: kaput'});
     expect(ctx.state.busy).toBeNull();
+  });
+});
+
+describe('writeLogSnapshot', () => {
+  it("writes the whole session's log to log-latest.txt, replacing it", async () => {
+    const ctx = testContext();
+    ctx.log.info('t', 'first line');
+    ctx.log.info('t', 'second line');
+    const path = await writeLogSnapshot(ctx);
+    expect(path).toBe(
+      '/storage/emulated/0/Document/SupernotePuzzles/log-latest.txt',
+    );
+    const text = (ctx.files as any).written.get(path) as string;
+    expect(text).toMatch(/first line[\s\S]*second line/);
+    ctx.log.info('t', 'third line');
+    await writeLogSnapshot(ctx);
+    const again = (ctx.files as any).written.get(path) as string;
+    expect(again.match(/first line/g)).toHaveLength(1);
+    expect(again).toMatch(/third line/);
   });
 });

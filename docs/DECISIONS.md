@@ -5,6 +5,107 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-29 — M2.1 device results: M2 done
+
+Evidence: the owner's `log-latest.txt` (build 1042, 19:24–19:27) and a
+photo of the solved Mini. The owner: "everything is good, the speed is
+acceptable".
+
+- **Result:** Today's Mini fetched the feed (11.4 s on the first request of
+  the session, 58 ms after), drew the 5×5 page in 0.9 s, encoded it in
+  2.8 s (was 7.2 s), wrote it in 0.4 s, created and opened the note. CHECK
+  read every Down entry as a row and solved it; REVEAL's triangles landed
+  on the revealed squares; a second Today's Mini reopened the same note
+  without fetching a new copy of the puzzle. No clue text or answers in
+  the log.
+- **Decision:** M2 (live Mini) is done. The token stays unsent (not needed).
+
+## 2026-11-29 — M2.1: Today's Mini
+
+Evidence: the owner's "Show log" photos of build 1037 (P8 shape and P9
+timings).
+
+- **Measured:** the v6 Mini feed is `{body: [{dimensions, cells, clues,
+  clueLists, board, SVG}], publicationDate, constructors, id, …}`; cells are
+  row-major, `{}` for a block, else `{answer, clues, label?, type}`; clues are
+  `{cells, direction, label, text: [{plain}]}`. P9 on the Manta: drawing
+  1.3–1.6 s, encoding 7.2 s, base64 0.35 s, writing 0.2 s, 205 KB.
+- **Decision:** Puzzles → Play → **Today's Mini** fetches `mini.json` without
+  the token, names the puzzle by the feed's
+  `publicationDate` (`nyt-YYYY-MM-DD`, note "Mini - nyt-YYYY-MM-DD"), keeps
+  the feed in the plugin's private folder, draws the page on the device and
+  opens a note on it. An existing note for that date is reopened. Offline
+  (or refused), the newest kept Mini is opened, saying which day it is. CHECK and REVEAL find NYT
+  puzzles through `src/puzzles/repository.ts`.
+- **Decision:** Clue text steps down 32 → 28 → 24 px until both lists end
+  above the buttons (for 7×7 Minis); the sample still fits at 32, so its
+  page is unchanged.
+- **Decision:** The encoder writes rows as runs of equal grey values with
+  closed-form Adler-32 and a 32-bit bit buffer: 229 ms for the sample with
+  the JIT off (was 536), so a few seconds rather than 7 on the Manta.
+- **Decision:** "Write log now" also writes the whole session to
+  `log-latest.txt` (the owner's log.txt had lost its lines while "Show log"
+  had them).
+- **Review (M2.1):** The token is **not sent at all** for now. React
+  Native's HTTP stack (OkHttp) follows redirects, including to other hosts
+  and to http, and re-sends a Cookie header, so a redirect could carry the
+  token away before the plugin could refuse the answer. The feed works
+  without it (P8); a 401/403 now says the token can't be sent safely yet.
+  It stays importable for a later native request that refuses redirects.
+  P8 no longer sends it either, and keeps nothing.
+- **Review (M2.1):** The first feed kept for a date is never replaced (a
+  printed page and CHECK must use the same puzzle); a feed kept under the
+  wrong date is not used; if the feed can't be kept, no note is made; a
+  Mini whose clues don't fit above the buttons even at 24 px is refused;
+  the parser also refuses a numbered square without a letter, a repeated
+  clue, and clue squares that differ from the grid's entries.
+- **Not handled yet:** rebus squares (a clear message instead); a note
+  whose kept feed was lost (plugin data cleared) can't be checked until
+  that day's Mini is fetched again.
+
+## 2026-11-29 — M2 starts: token import, drawing pages on the device
+
+- **Decision (owner):** The NYT token (the `NYT-S` cookie value) arrives as
+  `MyStyle/SupernotePuzzles/nyt-s.txt`, copied over USB. "Import NYT token"
+  cleans it (space, quotes, a leading `NYT-S=`), accepts only a cookie
+  value, stores it in the plugin's private folder and deletes the shared
+  file. Never logged, not even its length; "Forget NYT token" deletes it.
+- **Rejected:** Typing it on the device (long, easy to mistype).
+
+- **Decision:** Live puzzles are drawn on the device by a pure TypeScript
+  renderer: the layout's shapes go into an 8-bit grey buffer (boxes and
+  lines snapped like the SVG renderer; text from a 4-bit glyph atlas of
+  Libre Franklin rendered by resvg at development time, ~500 KB) and are
+  encoded as an 8-bit RGB PNG with a small built-in deflate (fixed Huffman,
+  runs at distance 1 or 3, "Up" row filter).
+- **Why:** No new native module; the same layout code and font look as the
+  M1 templates; testable in Jest. The sample Mini drawn this way differs
+  from resvg's by 0.75/255 on average (text has no kerning); it takes
+  ~50 ms to draw and ~0.4 s to encode in Node, 205 KB as PNG.
+- **Rejected for now:** `react-native-view-shot` (native, off-screen
+  rendering in the plugin host unknown), a Kotlin canvas module, and
+  rasterising font outlines on the device.
+- **Review (M2.0):** HTTP goes through `XMLHttpRequest` with
+  `withCredentials = false` (React Native otherwise uses the host app's
+  shared cookie store: it could save an NYT-S cookie outside the plugin or
+  replace our Cookie header) and a native timeout instead of a JS timer.
+  The token is only ever sent to www.nytimes.com and not after a redirect
+  elsewhere. The shape log folds data-like keys (all capitals, ids, maps
+  with many keys). Rows equal to the row above are encoded as one run:
+  ~0.5 s for a page with the JIT off (was ~3.3 s).
+- **First device results (build 1037, 2026-11-29, from the owner's
+  screenshots; the log file came back without them):** P8 got HTTP 200 and
+  the same 21,492-character JSON three times (no token, the cookie, the
+  header; 50–73 ms), and by date too: with `X-Games-Auth-Bypass: true` the
+  Mini needs no token today. P9 drew the sample Mini on the Manta and it
+  looks the same as the M1 page. The token import couldn't delete
+  `nyt-s.txt` (another app's file in shared storage): deletion now falls
+  back to the SDK's `FileUtils.deleteFile`, and the owner deletes it by
+  hand otherwise.
+- **Pending:** the JSON shape and P9's timings (in the log); why the log
+  file stopped after start-up ("Write log now" now re-indexes the file for
+  USB and shows any write error).
+
 ## 2026-11-28 — M1.3 device results; Undo limit accepted
 
 Evidence: the owner's `log.txt` of 2026-11-28 22:15–22:25 (build 1030),

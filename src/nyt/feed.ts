@@ -1,0 +1,129 @@
+/**
+ * Getting the NYT Mini feed (M2). Facts from P8 on the owner's Manta
+ * (2026-11-29): `…/v6/puzzle/mini.json` and `…/mini/YYYY-MM-DD.json`
+ * answer 200 with `X-Games-Auth-Bypass: true` without a token.
+ *
+ * The token is never sent (M2.1 review): React Native's HTTP stack follows
+ * redirects, including to other hosts and to http, and re-sends a Cookie
+ * header, so the token could leak before we could refuse the answer. It
+ * stays imported for a later native request that refuses redirects.
+ * Logs carry statuses and sizes only.
+ */
+import type {ProbeContext} from '../probes/context';
+import {fileTokenStore, type TokenStore} from './token';
+
+export const NYT_HOST = 'www.nytimes.com';
+export const MINI_BASE = `https://${NYT_HOST}/svc/crosswords/v6/puzzle`;
+
+/** The host of an https URL, or null. */
+export function hostOf(url: string | undefined): string | null {
+  const m = /^https:\/\/([^/:?#]+)/i.exec(url ?? '');
+  return m ? m[1].toLowerCase() : null;
+}
+
+export function miniUrl(date?: string): string {
+  return date ? `${MINI_BASE}/mini/${date}.json` : `${MINI_BASE}/mini.json`;
+}
+
+export const BASE_HEADERS: Readonly<Record<string, string>> = {
+  'X-Games-Auth-Bypass': 'true',
+};
+
+export async function privateDir(ctx: ProbeContext): Promise<string | null> {
+  const r = await ctx.sdk.getPluginDirPath();
+  return r.ok ? r.value ?? null : null;
+}
+
+/** The token store, in the plugin's private folder. */
+export function tokenStore(ctx: ProbeContext): TokenStore {
+  return fileTokenStore(ctx.files, () => privateDir(ctx));
+}
+
+export type FeedResult =
+  | {ok: true; json: unknown}
+  | {ok: false; message: string};
+
+const TAG = 'nyt';
+
+export interface Fetched {
+  /** null when the request failed. */
+  status: number | null;
+  /** Parsed JSON for a 200 from www.nytimes.com itself, else null. */
+  json: unknown;
+  offSite: boolean;
+  /** One line for logs and dialogs: status, size, time (no content). */
+  summary: string;
+}
+
+/** GETs the Mini feed without the token. Never accepts an off-site answer. */
+export async function fetchJson(
+  ctx: ProbeContext,
+  date: string | undefined,
+): Promise<Fetched> {
+  const url = miniUrl(date);
+  const t0 = ctx.now();
+  try {
+    const res = await ctx.fetch(url, 20000, BASE_HEADERS);
+    const offSite = res.url !== undefined && hostOf(res.url) !== hostOf(url);
+    const body = await res.text();
+    let json: unknown = null;
+    if (res.status === 200 && !offSite) {
+      try {
+        json = JSON.parse(body);
+      } catch {
+        json = null;
+      }
+    }
+    const summary = `HTTP ${res.status}${
+      offSite ? ` from ${hostOf(res.url) ?? 'elsewhere'} (redirected)` : ''
+    }${json !== null ? ', JSON' : ''}, ${body.length} chars, ${
+      ctx.now() - t0
+    } ms`;
+    ctx.log.info(TAG, `GET ${date ?? 'today'}: ${summary}`, {
+      contentType: res.contentType,
+    });
+    return {status: res.status, json, offSite, summary};
+  } catch (e) {
+    const name = e instanceof Error ? e.name : 'error';
+    const summary = `failed (${name}), ${ctx.now() - t0} ms`;
+    ctx.log.warn(TAG, `GET ${date ?? 'today'}: ${summary}`);
+    return {status: null, json: null, offSite: false, summary};
+  }
+}
+
+/** The Mini feed (today's, or a date's), without the token. */
+export async function fetchMiniFeed(
+  ctx: ProbeContext,
+  date?: string,
+): Promise<FeedResult> {
+  const r = await fetchJson(ctx, date);
+  if (r.status === null) {
+    return {
+      ok: false,
+      message: "Couldn't reach the NYT. Check Wi-Fi and try again.",
+    };
+  }
+  if (r.offSite) {
+    return {
+      ok: false,
+      message: 'The NYT sent the request somewhere else, so nothing was used.',
+    };
+  }
+  if (r.json !== null) {
+    return {ok: true, json: r.json};
+  }
+  if (r.status === 401 || r.status === 403) {
+    return {
+      ok: false,
+      message:
+        "The NYT now asks for your subscription token. This version can't send it safely yet, so the Mini couldn't be fetched.",
+    };
+  }
+  return {
+    ok: false,
+    message:
+      r.status === 200
+        ? "The NYT's answer wasn't a puzzle."
+        : `The NYT answered ${r.status}. Try again later.`,
+  };
+}
