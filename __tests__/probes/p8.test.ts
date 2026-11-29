@@ -40,6 +40,7 @@ function setup(
     return {
       status: r.status,
       contentType: 'application/json',
+      url: (r as {url?: string}).url ?? url,
       text: async () => r.body,
     };
   };
@@ -95,6 +96,22 @@ describe('P8: NYT Mini feed', () => {
     expect(all).not.toContain('Invented clue');
     expect(all).not.toContain('Forbidden');
     expect(all).not.toMatch(/\b[QZ]\b/);
+  });
+
+  it('never sends the token after a redirect off www.nytimes.com', async () => {
+    const {ctx, calls} = setup({
+      token: true,
+      respond: () => ({
+        status: 200,
+        body: '<html>login</html>',
+        url: 'https://login.example.com/x',
+      }),
+    });
+    const msg = await probeMiniFeed(ctx);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].headers).toEqual({'X-Games-Auth-Bypass': 'true'});
+    expect(msg).toMatch(/from login\.example\.com \(redirected\)/);
+    expect(msg).toMatch(/the token wasn't sent anywhere/);
   });
 
   it('logs a failed request by error name only', async () => {

@@ -32,6 +32,22 @@ describe('encodeGreyAsRgbPng', () => {
     roundTrip(runs, 400, 5);
   });
 
+  it('round-trips repeated rows at every width from 1 to 300 (all run lengths)', () => {
+    for (let w = 1; w <= 300; w++) {
+      const px = new Uint8Array(w * 4).fill(200);
+      px[0] = 10; // first row differs from the rest
+      px.fill(30, w * 3, w * 3 + Math.ceil(w / 2)); // last row half dark
+      const img = decode(encodeGreyAsRgbPng(px, w, 4));
+      for (let i = 0; i < w * 4; i++) {
+        if (img.data[4 * i] !== px[i]) {
+          throw new Error(
+            `width ${w}: pixel ${i} is ${img.data[4 * i]}, not ${px[i]}`,
+          );
+        }
+      }
+    }
+  });
+
   it('keeps a blank page small', () => {
     const png = encodeGreyAsRgbPng(
       new Uint8Array(1920 * 2560).fill(255),

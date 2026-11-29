@@ -98,7 +98,10 @@ const LEN_EXTRA = [
 /** Fixed-Huffman deflate with run matches at distance 1 and 3. */
 class RunDeflater {
   private readonly w: BitWriter;
-  private hist = [-1, -1, -1]; // last three bytes, most recent last
+  // The last three bytes written (h2 most recent); -1 before any.
+  private h0 = -1;
+  private h1 = -1;
+  private h2 = -1;
   private a = 1;
   private b = 0;
   constructor(sink: ByteSink) {
@@ -129,44 +132,103 @@ class RunDeflater {
     this.w.code(distance === 1 ? 0 : 2, 5); // distance codes 0 and 2, no extra bits
   }
 
+  /** Emits `count` copies of the previous byte (at distance 1). */
+  private repeat(count: number): void {
+    let left = count;
+    while (left >= 3) {
+      const m = Math.min(258, left);
+      this.match(m, 1);
+      left -= m;
+    }
+    for (let k = 0; k < left; k++) {
+      this.literalOrLength(this.h2);
+    }
+  }
+
+  /** One byte, then `zeros` zero bytes: a PNG row equal to the row above. */
+  writeFilteredZeroRow(filter: number, zeros: number): void {
+    this.a = (this.a + filter) % 65521;
+    this.b = (this.b + this.a) % 65521;
+    this.b = (this.b + (((zeros % 65521) * this.a) % 65521)) % 65521;
+    this.literalOrLength(filter);
+    if (zeros === 0) {
+      this.h0 = this.h1;
+      this.h1 = this.h2;
+      this.h2 = filter;
+      return;
+    }
+    this.literalOrLength(0);
+    // Last three bytes so far: (previous last), filter, 0.
+    this.h0 = this.h2;
+    this.h1 = filter;
+    this.h2 = 0;
+    this.repeat(zeros - 1);
+    if (zeros >= 2) {
+      this.h0 = zeros >= 3 ? 0 : filter;
+      this.h1 = 0;
+    }
+  }
+
   /** Compresses one chunk; matches may reach back into earlier chunks. */
   write(data: Uint8Array): void {
-    for (let i = 0; i < data.length; i++) {
-      this.a = (this.a + data[i]) % 65521;
-      this.b = (this.b + this.a) % 65521;
+    const n = data.length;
+    let a = this.a;
+    let b = this.b;
+    for (let i = 0; i < n; ) {
+      const end = Math.min(i + 5552, n);
+      for (; i < end; i++) {
+        a += data[i];
+        b += a;
+      }
+      a %= 65521;
+      b %= 65521;
     }
-    const at = (j: number) => (j >= 0 ? data[j] : this.hist[3 + j]);
-    let i = 0;
-    while (i < data.length) {
+    this.a = a;
+    this.b = b;
+
+    const h0 = this.h0;
+    const h1 = this.h1;
+    const h2 = this.h2;
+    let p = 0;
+    while (p < n) {
       let best = 0;
       let dist: 1 | 3 = 1;
-      for (const d of [1, 3] as const) {
-        if (at(i - d) < 0) {
-          continue;
+      const prev1 = p >= 1 ? data[p - 1] : h2;
+      if (prev1 >= 0 && data[p] === prev1) {
+        let m = 1;
+        while (m < 258 && p + m < n && data[p + m] === data[p + m - 1]) {
+          m++;
         }
-        let n = 0;
-        while (
-          n < 258 &&
-          i + n < data.length &&
-          data[i + n] === at(i + n - d)
-        ) {
-          n++;
+        best = m;
+      }
+      if (best < 258) {
+        let m = 0;
+        while (m < 258 && p + m < n) {
+          const k = p + m - 3;
+          const ref = k >= 0 ? data[k] : k === -3 ? h0 : k === -2 ? h1 : h2;
+          if (ref < 0 || data[p + m] !== ref) {
+            break;
+          }
+          m++;
         }
-        if (n > best) {
-          best = n;
-          dist = d;
+        if (m > best) {
+          best = m;
+          dist = 3;
         }
       }
       if (best >= 3) {
         this.match(best, dist);
-        i += best;
+        p += best;
       } else {
-        this.literalOrLength(data[i]);
-        i++;
+        this.literalOrLength(data[p]);
+        p++;
       }
     }
-    const tail = [...this.hist, ...data.subarray(Math.max(0, data.length - 3))];
-    this.hist = tail.slice(tail.length - 3);
+    const at = (k: number) =>
+      k >= 0 ? data[k] : k === -3 ? h0 : k === -2 ? h1 : h2;
+    this.h0 = at(n - 3);
+    this.h1 = at(n - 2);
+    this.h2 = at(n - 1);
   }
 
   finish(): number {
@@ -196,6 +258,15 @@ function chunk(out: ByteSink, type: string, data: Uint8Array): void {
   u32(out, (crc32(head) ^ 0xffffffff) >>> 0);
 }
 
+function sameRow(px: Uint8Array, a: number, b: number, width: number): boolean {
+  for (let x = 0; x < width; x++) {
+    if (px[a + x] !== px[b + x]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Encodes width×height grey pixels (0 black … 255 white) as an RGB PNG. */
 export function encodeGreyAsRgbPng(
   pixels: Uint8Array,
@@ -210,6 +281,11 @@ export function encodeGreyAsRgbPng(
   const row = new Uint8Array(rowLen);
   for (let y = 0; y < height; y++) {
     const off = y * width;
+    if (y > 0 && sameRow(pixels, off - width, off, width)) {
+      // Up filter of an identical row: all zeros.
+      d.writeFilteredZeroRow(2, rowLen - 1);
+      continue;
+    }
     if (y === 0) {
       row[0] = 0; // None
       for (let x = 0; x < width; x++) {
@@ -245,4 +321,9 @@ export function encodeGreyAsRgbPng(
   chunk(out, 'IDAT', z.bytes());
   chunk(out, 'IEND', new Uint8Array(0));
   return out.bytes();
+}
+
+/** A short id for a PNG's bytes (CRC-32, 8 hex digits), for file names. */
+export function contentId(bytes: Uint8Array): string {
+  return ((crc32(bytes) ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
 }

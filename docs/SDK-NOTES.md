@@ -32,6 +32,10 @@ From the M0 probe (`docs/M0-RESULTS.md`):
 - Custom page templates report their name as `user_<file name>`.
 - `recognizeElements` reads a column of letters as one-letter lines
   ("S\nT\nt\nT") with little word context; rows read as words (M1.1).
+- React Native's `fetch`/`XMLHttpRequest` default to `withCredentials`, which
+  on Android uses the host app's shared cookie store (OkHttp then replaces a
+  `Cookie` header we set). Requests with secrets use `XMLHttpRequest` with
+  `withCredentials = false` and `timeout` (native) — `src/sdk/xhr.ts`.
 - `ElementDataAccessor.setRange(start, end, values)` on a stroke's `points`
   takes an **inclusive** `end` (learnt on scratch strokes, P7). Moving the
   sample points of private copies changes what `recognizeElements` reads;

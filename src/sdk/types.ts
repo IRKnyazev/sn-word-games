@@ -186,6 +186,8 @@ export interface Files {
 export interface HttpResponse {
   status: number;
   contentType: string | null;
+  /** The final URL after redirects, if known. */
+  url?: string;
   text(): Promise<string>;
 }
 

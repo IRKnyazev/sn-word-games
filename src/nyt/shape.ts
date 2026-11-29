@@ -44,6 +44,18 @@ export function stringKind(s: string): Kind {
   return 'text';
 }
 
+/** Objects with more keys than this are maps: their keys are never logged. */
+const MAP_KEYS = 20;
+
+/**
+ * Keys that look like data rather than field names are logged as "*": ids,
+ * dates and numbers (not starting with a letter), all-capital words (an
+ * answer like "CRANE" used as a key) and anything long or unusual.
+ */
+export function isDataKey(k: string): boolean {
+  return !/^[a-z_][A-Za-z0-9_]{0,40}$/.test(k) || /^[A-Z0-9_]+$/.test(k);
+}
+
 interface Stats {
   count: number;
   types: Map<string, number>;
@@ -93,9 +105,10 @@ function collect(
     }
   } else if (t === 'object') {
     const entries = Object.entries(v as Record<string, unknown>);
+    // A map with many keys is data keyed by data: fold every key.
+    const foldAll = entries.length > MAP_KEYS;
     for (const [k, child] of entries.slice(0, limits.maxKeys)) {
-      // Keys that look like data (ids, dates, letters) are folded into "{*}".
-      const key = /^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(k) ? k : '*';
+      const key = foldAll || isDataKey(k) ? '*' : k;
       s.keys.set(key, (s.keys.get(key) ?? 0) + 1);
       collect(child, `${path}.${key}`, depth + 1, out, limits);
     }
@@ -118,12 +131,19 @@ function collect(
   }
 }
 
-const range = (xs: number[]) =>
-  xs.length === 0
-    ? ''
-    : Math.min(...xs) === Math.max(...xs)
-    ? `${Math.min(...xs)}`
-    : `${Math.min(...xs)}–${Math.max(...xs)}`;
+/** "a–b" (or "a"); a loop, since spreading a huge array overflows the stack. */
+function range(xs: readonly number[]): string {
+  if (xs.length === 0) {
+    return '';
+  }
+  let lo = xs[0];
+  let hi = xs[0];
+  for (const x of xs) {
+    lo = x < lo ? x : lo;
+    hi = x > hi ? x : hi;
+  }
+  return lo === hi ? `${lo}` : `${lo}–${hi}`;
+}
 
 function describeStats(s: Stats): string {
   const parts: string[] = [];

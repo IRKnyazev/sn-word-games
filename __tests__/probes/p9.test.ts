@@ -12,7 +12,7 @@ describe('P9: draw the sample Mini on the device', () => {
       /\/Note\/SupernotePuzzles\/Render test \d{8}-\d{6}\.note$/,
     );
     expect(params.template).toMatch(
-      /\/MyStyle\/SupernotePuzzles\/render-test-\d{8}-\d{6}\.png$/,
+      /\/MyStyle\/SupernotePuzzles\/render-test-[0-9a-f]{8}\.png$/,
     );
     const b64 = (ctx.files as any).written.get(params.template) as string;
     const img = PNG.sync.read(Buffer.from(b64, 'base64'));

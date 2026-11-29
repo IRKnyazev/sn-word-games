@@ -9,7 +9,7 @@ import {miniLayout} from '../layout/mini';
 import {SAMPLE_MINI} from '../puzzles/sample';
 import {encodeBase64} from '../render/base64';
 import {GlyphLibrary} from '../render/glyphs';
-import {encodeGreyAsRgbPng} from '../render/png';
+import {contentId, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
 import {noteDir, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
@@ -35,9 +35,12 @@ export async function drawSampleOnDevice(ctx: ProbeContext): Promise<string> {
   const base64 = encodeBase64(png);
   const t3 = ctx.now();
   const root = ctx.files.externalRoot;
-  const template = `${templateDir(root)}/render-test-${stamp}.png`;
+  // Named by content, so running P9 again reuses the same template file.
+  const template = `${templateDir(root)}/render-test-${contentId(png)}.png`;
   await ctx.files.mkdir(templateDir(root));
-  await ctx.files.writeBase64(template, base64);
+  if (!(await ctx.files.exists(template))) {
+    await ctx.files.writeBase64(template, base64);
+  }
   const t4 = ctx.now();
   const timings = {
     drawMs: t1 - t0,

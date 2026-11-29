@@ -77,14 +77,35 @@ describe('jsonShape', () => {
     expect(text).not.toMatch(/\b[QZX]\b/);
   });
 
-  it('folds data-like keys and caps the output', () => {
+  it('folds data-like keys: ids, dates, all-capital words, and big maps', () => {
     const byDate = {'2026-11-29': {a: 1}, '2026-11-30': {a: 2}};
     expect(jsonShape(byDate).join('\n')).toMatch(/\$\.\*: object \(2\)/);
+    const answerKeyed = {wordList: {CRANE: true, SLATE: true}};
+    const keyed = jsonShape(answerKeyed).join('\n');
+    expect(keyed).not.toMatch(/CRANE|SLATE/);
+    expect(keyed).toMatch(/\$\.wordList\.\*: boolean \(2\)/);
+    const big = Object.fromEntries(
+      Array.from({length: 30}, (_, i) => [`field${i}`, i]),
+    );
+    expect(jsonShape(big).join('\n')).not.toMatch(/field\d/);
+  });
+
+  it('caps the output', () => {
     const wide = Object.fromEntries(
-      Array.from({length: 300}, (_, i) => [`k${i}`, i]),
+      Array.from({length: 15}, (_, i) => [
+        `group${i}`,
+        Object.fromEntries(
+          Array.from({length: 15}, (__, j) => [`item${j}`, j]),
+        ),
+      ]),
     );
     const out = jsonShape(wide, {maxLines: 10});
     expect(out).toHaveLength(11);
     expect(out[10]).toMatch(/more paths/);
+  });
+
+  it('copes with very large arrays', () => {
+    const many = Array.from({length: 300000}, (_, i) => i);
+    expect(jsonShape({many}).join('\n')).toMatch(/range 0–299999/);
   });
 });

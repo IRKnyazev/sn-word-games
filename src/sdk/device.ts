@@ -29,6 +29,7 @@ import type {
 } from './types';
 import {ELEMENT_TYPE} from './types';
 import {EXTERNAL_ROOT} from './paths';
+import {xhrFetcher, type XhrLike} from './xhr';
 
 const SHORT = 5000;
 const NORMAL = 15000;
@@ -255,25 +256,10 @@ export const deviceFiles: Files = {
   },
 };
 
-export const deviceFetch: Fetcher = async (url, timeoutMs, headers = {}) => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {Accept: 'application/json', ...headers},
-    });
-    // Read the body while the abort timer still runs.
-    const body = await res.text();
-    return {
-      status: res.status,
-      contentType: res.headers.get('content-type'),
-      text: async () => body,
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-};
+// No cookie store, native timeout, final URL: see ./xhr.ts.
+export const deviceFetch: Fetcher = xhrFetcher(
+  () => new XMLHttpRequest() as unknown as XhrLike,
+);
 
 /** Toolbar icon URI for registerButton. */
 export function iconUri(): string {

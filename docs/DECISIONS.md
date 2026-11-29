@@ -27,6 +27,14 @@ are recorded in the first entry below.
 - **Rejected for now:** `react-native-view-shot` (native, off-screen
   rendering in the plugin host unknown), a Kotlin canvas module, and
   rasterising font outlines on the device.
+- **Review (M2.0):** HTTP goes through `XMLHttpRequest` with
+  `withCredentials = false` (React Native otherwise uses the host app's
+  shared cookie store: it could save an NYT-S cookie outside the plugin or
+  replace our Cookie header) and a native timeout instead of a JS timer.
+  The token is only ever sent to www.nytimes.com and not after a redirect
+  elsewhere. The shape log folds data-like keys (all capitals, ids, maps
+  with many keys). Rows equal to the row above are encoded as one run:
+  ~0.5 s for a page with the JIT off (was ~3.3 s).
 - **Pending P8/P9:** the NYT feed's auth and JSON shape; the renderer's
   speed and look on the Manta.
 

@@ -38,7 +38,9 @@ export type ImportResult =
   | {status: 'no-file'}
   /** The file doesn't hold something that looks like a token; left as is. */
   | {status: 'invalid'}
-  | {status: 'no-private-folder'};
+  | {status: 'no-private-folder'}
+  /** Couldn't write it into the private folder; the shared file is kept. */
+  | {status: 'write-failed'};
 
 export interface TokenStore {
   /** The stored token, or null. */
@@ -82,9 +84,15 @@ export function fileTokenStore(
       if (!p) {
         return {status: 'no-private-folder'};
       }
-      await files.mkdir(p.dir);
-      await files.writeUtf8(`${p.file}.tmp`, token);
-      await files.move(`${p.file}.tmp`, p.file);
+      try {
+        await files.mkdir(p.dir);
+        await files.writeUtf8(`${p.file}.tmp`, token);
+        await files.move(`${p.file}.tmp`, p.file);
+      } catch {
+        // Never leave a copy of the token behind in a temporary file.
+        await files.remove(`${p.file}.tmp`).catch(() => undefined);
+        return {status: 'write-failed'};
+      }
       try {
         await files.remove(drop);
       } catch {
@@ -96,7 +104,11 @@ export function fileTokenStore(
     },
     async forget() {
       const p = await secretPath();
-      if (!p || !(await files.exists(p.file))) {
+      if (!p) {
+        return false;
+      }
+      await files.remove(`${p.file}.tmp`).catch(() => undefined);
+      if (!(await files.exists(p.file))) {
         return false;
       }
       await files.remove(p.file);
@@ -118,5 +130,7 @@ export function importMessage(r: ImportResult): string {
       return "nyt-s.txt doesn't look like an NYT-S value (one line, no spaces). The file was left in place.";
     case 'no-private-folder':
       return "The plugin's private folder isn't available, so the token wasn't imported.";
+    case 'write-failed':
+      return "Couldn't save the token in the plugin's folder; nyt-s.txt was left in place. Try again.";
   }
 }

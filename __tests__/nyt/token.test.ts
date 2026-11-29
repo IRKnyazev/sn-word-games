@@ -75,6 +75,23 @@ describe('fileTokenStore', () => {
     expect(files.written.has(DROP)).toBe(true);
   });
 
+  it('leaves no temporary copy when the private write fails', async () => {
+    const {files, store} = setup(TOKEN);
+    (files.move as jest.Mock).mockImplementation(async () => {
+      throw new Error('ENOSPC');
+    });
+    expect(await store.importFromDrop()).toEqual({status: 'write-failed'});
+    expect(files.written.has(`${SECRET}.tmp`)).toBe(false);
+    expect(files.written.has(DROP)).toBe(true);
+  });
+
+  it('forget also removes a stray temporary copy', async () => {
+    const {files, store} = setup();
+    files.written.set(`${SECRET}.tmp`, TOKEN);
+    await store.forget();
+    expect(files.written.has(`${SECRET}.tmp`)).toBe(false);
+  });
+
   it('forgets the token', async () => {
     const {store} = setup(TOKEN);
     await store.importFromDrop();
@@ -90,6 +107,7 @@ describe('fileTokenStore', () => {
       'no-file',
       'invalid',
       'no-private-folder',
+      'write-failed',
     ] as const) {
       expect(importMessage({status})).not.toContain(TOKEN);
     }

@@ -15,7 +15,14 @@ import type {ProbeContext} from './context';
 
 const TAG = 'P8';
 
-export const MINI_BASE = 'https://www.nytimes.com/svc/crosswords/v6/puzzle';
+export const NYT_HOST = 'www.nytimes.com';
+export const MINI_BASE = `https://${NYT_HOST}/svc/crosswords/v6/puzzle`;
+
+/** The host of an https URL, or null. */
+export function hostOf(url: string | undefined): string | null {
+  const m = /^https:\/\/([^/:?#]+)/i.exec(url ?? '');
+  return m ? m[1].toLowerCase() : null;
+}
 
 export function miniUrl(date?: string): string {
   return date ? `${MINI_BASE}/mini/${date}.json` : `${MINI_BASE}/mini.json`;
@@ -68,6 +75,8 @@ export async function forgetToken(ctx: ProbeContext): Promise<string> {
 interface Attempt {
   variant: string;
   url: 'today' | 'by date';
+  /** Set when the answer came from another host (redirect). */
+  redirectedTo?: string;
   status: number | null;
   contentType: string | null;
   chars: number;
@@ -85,15 +94,20 @@ async function attempt(
 ): Promise<Attempt> {
   const t0 = ctx.now();
   const base = {variant: variant.name, url: which};
+  const url = miniUrl(which === 'today' ? undefined : date);
+  if (variant.needsToken && hostOf(url) !== NYT_HOST) {
+    throw new Error('the token is only ever sent to www.nytimes.com');
+  }
   try {
-    const res = await ctx.fetch(
-      miniUrl(which === 'today' ? undefined : date),
-      20000,
-      variant.headers(token),
-    );
+    const res = await ctx.fetch(url, 20000, variant.headers(token));
+    const finalHost = hostOf(res.url ?? url);
+    const redirectedTo =
+      res.url !== undefined && finalHost !== NYT_HOST
+        ? finalHost ?? 'not https'
+        : undefined;
     const body = await res.text();
     let json: unknown = null;
-    if (res.status === 200) {
+    if (res.status === 200 && !redirectedTo) {
       try {
         json = JSON.parse(body);
       } catch {
@@ -102,6 +116,7 @@ async function attempt(
     }
     return {
       ...base,
+      redirectedTo,
       status: res.status,
       contentType: res.contentType,
       chars: body.length,
@@ -125,7 +140,9 @@ async function attempt(
 const describeAttempt = (a: Attempt) =>
   `${a.url} / ${a.variant}: ${
     a.status === null ? `failed (${a.error})` : `HTTP ${a.status}`
-  }${a.json !== null ? ', JSON' : ''}, ${a.chars} chars, ${a.ms} ms`;
+  }${a.redirectedTo ? ` from ${a.redirectedTo} (redirected)` : ''}${
+    a.json !== null ? ', JSON' : ''
+  }, ${a.chars} chars, ${a.ms} ms`;
 
 /** P8: fetch today's Mini three ways and log the JSON's shape. */
 export async function probeMiniFeed(ctx: ProbeContext): Promise<string> {
@@ -134,18 +151,25 @@ export async function probeMiniFeed(ctx: ProbeContext): Promise<string> {
   ctx.log.info(TAG, `token stored: ${token !== null}`);
   const date = localDate(ctx.date());
   const attempts: Attempt[] = [];
+  let offSite: string | null = null;
   for (const v of VARIANTS) {
-    if (v.needsToken && !token) {
+    if (v.needsToken && (!token || offSite)) {
       continue;
     }
     const a = await attempt(ctx, v, token, 'today', date);
     ctx.log.info(TAG, describeAttempt(a), {contentType: a.contentType});
     attempts.push(a);
+    // A redirect off www.nytimes.com: never send the token after it.
+    offSite ??= a.redirectedTo ?? null;
   }
   const best = attempts.find(a => a.json !== null) ?? null;
   const lines = attempts.map(describeAttempt);
   if (!token) {
     lines.push('No NYT token stored: only the no-token request was tried.');
+  } else if (offSite) {
+    lines.push(
+      `The NYT redirected to ${offSite}, so the token wasn't sent anywhere.`,
+    );
   }
   if (best) {
     const variant = VARIANTS.find(v => v.name === best.variant)!;
