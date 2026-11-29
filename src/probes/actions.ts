@@ -11,6 +11,7 @@ import {armP4} from './p4';
 import {runNetworkProbe} from './p5';
 import {runDownAsRows} from './p7';
 import {forgetToken, importToken, probeMiniFeed} from './p8';
+import {drawSampleOnDevice} from './p9';
 import {
   insertMarks,
   p6Status,
@@ -68,6 +69,13 @@ export function menuActions(sdkVersion: string): MenuAction[] {
       label: "Fetch today's Mini (shape only)",
       needs: [PERMISSION.internet],
       run: probeMiniFeed,
+    },
+    {
+      id: 'p9',
+      section: 'P9 Draw a page on the device (M2.0)',
+      label: 'Draw the sample Mini here',
+      needs: [R, PERMISSION.write],
+      run: drawSampleOnDevice,
     },
     {
       id: 'p7',

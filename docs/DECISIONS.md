@@ -5,6 +5,31 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-29 — M2 starts: token import, drawing pages on the device
+
+- **Decision (owner):** The NYT token (the `NYT-S` cookie value) arrives as
+  `MyStyle/SupernotePuzzles/nyt-s.txt`, copied over USB. "Import NYT token"
+  cleans it (space, quotes, a leading `NYT-S=`), accepts only a cookie
+  value, stores it in the plugin's private folder and deletes the shared
+  file. Never logged, not even its length; "Forget NYT token" deletes it.
+- **Rejected:** Typing it on the device (long, easy to mistype).
+
+- **Decision:** Live puzzles are drawn on the device by a pure TypeScript
+  renderer: the layout's shapes go into an 8-bit grey buffer (boxes and
+  lines snapped like the SVG renderer; text from a 4-bit glyph atlas of
+  Libre Franklin rendered by resvg at development time, ~500 KB) and are
+  encoded as an 8-bit RGB PNG with a small built-in deflate (fixed Huffman,
+  runs at distance 1 or 3, "Up" row filter).
+- **Why:** No new native module; the same layout code and font look as the
+  M1 templates; testable in Jest. The sample Mini drawn this way differs
+  from resvg's by 0.75/255 on average (text has no kerning); it takes
+  ~50 ms to draw and ~0.4 s to encode in Node, 205 KB as PNG.
+- **Rejected for now:** `react-native-view-shot` (native, off-screen
+  rendering in the plugin host unknown), a Kotlin canvas module, and
+  rasterising font outlines on the device.
+- **Pending P8/P9:** the NYT feed's auth and JSON shape; the renderer's
+  speed and look on the Manta.
+
 ## 2026-11-28 — M1.3 device results; Undo limit accepted
 
 Evidence: the owner's `log.txt` of 2026-11-28 22:15–22:25 (build 1030),

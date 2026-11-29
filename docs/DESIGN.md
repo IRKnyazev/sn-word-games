@@ -105,7 +105,7 @@ evidence are in `docs/DECISIONS.md`. v0.4 added the M0 device results
 | Need | Approach | Evidence |
 |---|---|---|
 | Show the puzzle | Make a PNG of the puzzle → `MyStyle/SupernotePuzzles/` (react-native-fs) → `createNote({notePath, template, mode: 0, isPortrait: true})` with absolute paths / `insertNotePage({notePath, page, template})` | Ink2Task does this on Manta; SDK source |
-| Make the PNG | M0: at development time (resvg). Live puzzles: decided in M1/M2 (view-shot or Kotlin Canvas) | DECISIONS.md |
+| Make the PNG | Bundled pages: at development time (resvg). Live puzzles: on the device, pure TS renderer + glyph atlas + built-in PNG encoder (M2) | DECISIONS.md (2026-11-29), pending P9 |
 | Read your writing | `getElements(page, path)` → strokes (`type 0`, `layerNum 0`) → points in page px → square they fall in | **Measured** (M0); needs `FILE:READ` |
 | Turn ink into text | `recognizeElements(strokes of one entry, getPageSize(path, page))` → letters mapped back to squares; Down entries laid out as a row on private copies first; single squares only where they could change the verdict; split on 117 | **Measured** (M0, M1): words right, single letters 75–82%, Down as rows 21/23 vs columns 16/23 |
 | Page buttons | `PluginManager.registerMotionListener(1, {onMsg})`: `action` 0 down / 1 up, `toolType` 1 finger / 2 pen; down and up inside the area, moved ≤ 50 px; open file is a puzzle note **and** `canHandwrite()` answers `true`; the owner keeps the floating toolbar off the buttons | **Measured** (M0, M1) |
