@@ -7,7 +7,7 @@ import React, {useCallback, useMemo, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import type {ProbeContext} from '../probes/context';
 import {menuActions, runAction, type MenuAction} from '../probes/actions';
-import {ensureLogFile} from '../probes/runner';
+import {ensureLogFile, writeLogSnapshot} from '../probes/runner';
 import {BUSY_STALE_MS} from '../probes/state';
 import {logFile} from '../sdk/paths';
 
@@ -57,13 +57,19 @@ export function ProbeMenu({ctx, sdkVersion, header}: Props): React.JSX.Element {
     const granted = await ensureLogFile(ctx);
     const ok = granted && (await ctx.log.flush());
     const path = logFile(ctx.files.externalRoot);
+    const snapshot = granted ? await writeLogSnapshot(ctx) : null;
     if (ok) {
       // So a computer over USB sees the whole file, not an old size.
       await ctx.files.scan?.(path);
     }
     setResult(
-      ok
-        ? `Log written to ${path} (${ctx.log.pendingCount()} lines waiting).`
+      ok || snapshot
+        ? [
+            ok ? `Log appended to ${path}.` : null,
+            snapshot ? `This session's whole log: ${snapshot}` : null,
+          ]
+            .filter(Boolean)
+            .join('\n')
         : granted
         ? `Could not write the log file (${
             ctx.log.lastWriteError ?? 'unknown error'

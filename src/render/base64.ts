@@ -1,51 +1,72 @@
 /* eslint-disable no-bitwise -- byte-level codec code */
-/** Base64 without Buffer/atob/btoa (not reliably present on the device). */
+/**
+ * Base64 without Buffer/atob/btoa (not reliably present on the device).
+ * Written for an interpreter: no per-character allocations or string
+ * concatenation in the loops.
+ */
 const ALPHABET =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const LOOKUP = new Int16Array(128).fill(-1);
-for (let i = 0; i < ALPHABET.length; i++) {
-  LOOKUP[ALPHABET.charCodeAt(i)] = i;
+const ENC = new Uint8Array(64);
+const DEC = new Int16Array(128).fill(-1);
+for (let i = 0; i < 64; i++) {
+  ENC[i] = ALPHABET.charCodeAt(i);
+  DEC[ALPHABET.charCodeAt(i)] = i;
 }
+const PAD = 61; // '='
 
-export function encodeBase64(bytes: Uint8Array): string {
+/** Turns ASCII codes into a string a chunk at a time (argument limits). */
+function asciiToString(codes: Uint8Array): string {
   const parts: string[] = [];
-  let chunk = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i];
-    const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
-    const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
-    const n = (a << 16) | (b << 8) | c;
-    chunk +=
-      ALPHABET[(n >> 18) & 63] +
-      ALPHABET[(n >> 12) & 63] +
-      (i + 1 < bytes.length ? ALPHABET[(n >> 6) & 63] : '=') +
-      (i + 2 < bytes.length ? ALPHABET[n & 63] : '=');
-    if (chunk.length >= 8192) {
-      parts.push(chunk);
-      chunk = '';
-    }
+  for (let i = 0; i < codes.length; i += 8192) {
+    parts.push(
+      String.fromCharCode.apply(
+        null,
+        codes.subarray(i, i + 8192) as unknown as number[],
+      ),
+    );
   }
-  parts.push(chunk);
   return parts.join('');
 }
 
-export function decodeBase64(text: string): Uint8Array {
-  const clean = text.replace(/[^A-Za-z0-9+/]/g, '');
-  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+export function encodeBase64(bytes: Uint8Array): string {
+  const n = bytes.length;
+  const out = new Uint8Array(Math.ceil(n / 3) * 4);
   let o = 0;
-  for (let i = 0; i < clean.length; i += 4) {
-    const v = [0, 1, 2, 3].map(k =>
-      i + k < clean.length ? LOOKUP[clean.charCodeAt(i + k)] : 0,
-    );
-    const n = (v[0] << 18) | (v[1] << 12) | (v[2] << 6) | v[3];
-    if (o < out.length) {
-      out[o++] = (n >> 16) & 255;
+  let i = 0;
+  for (; i + 2 < n; i += 3) {
+    const v = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+    out[o++] = ENC[(v >> 18) & 63];
+    out[o++] = ENC[(v >> 12) & 63];
+    out[o++] = ENC[(v >> 6) & 63];
+    out[o++] = ENC[v & 63];
+  }
+  if (i < n) {
+    const b1 = i + 1 < n ? bytes[i + 1] : 0;
+    const v = (bytes[i] << 16) | (b1 << 8);
+    out[o++] = ENC[(v >> 18) & 63];
+    out[o++] = ENC[(v >> 12) & 63];
+    out[o++] = i + 1 < n ? ENC[(v >> 6) & 63] : PAD;
+    out[o++] = PAD;
+  }
+  return asciiToString(out);
+}
+
+export function decodeBase64(text: string): Uint8Array {
+  const out = new Uint8Array(Math.floor((text.length * 3) / 4));
+  let o = 0;
+  let acc = 0;
+  let bits = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    const v = c < 128 ? DEC[c] : -1;
+    if (v < 0) {
+      continue; // padding, whitespace or anything else
     }
-    if (o < out.length && i + 2 < clean.length) {
-      out[o++] = (n >> 8) & 255;
-    }
-    if (o < out.length && i + 3 < clean.length) {
-      out[o++] = n & 255;
+    acc = ((acc << 6) | v) & 0xffffff;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[o++] = (acc >> bits) & 255;
     }
   }
   return out.subarray(0, o);

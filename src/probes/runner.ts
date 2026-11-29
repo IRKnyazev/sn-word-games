@@ -7,7 +7,7 @@ import {
 } from '../layout/probe';
 import type {Size} from '../layout/geometry';
 import type {PageLayout} from '../layout/types';
-import {isProbeNotePath} from '../sdk/paths';
+import {isProbeNotePath, logDir, logSnapshotFile} from '../sdk/paths';
 import {ensurePermission} from '../sdk/permissions';
 import {describe} from '../sdk/result';
 import {PERMISSION, type Permission} from '../sdk/types';
@@ -67,6 +67,26 @@ export async function runProbe(
         'could not write the log file yet; lines kept in memory',
       );
     }
+  }
+}
+
+/**
+ * Writes this session's whole in-memory log to log-latest.txt (replacing
+ * it), so "Write log now" always gives a complete file even if log.txt was
+ * deleted or a computer sees a stale copy of it. Returns the path, or null.
+ */
+export async function writeLogSnapshot(
+  ctx: ProbeContext,
+): Promise<string | null> {
+  const path = logSnapshotFile(ctx.files.externalRoot);
+  try {
+    await ctx.files.mkdir(logDir(ctx.files.externalRoot));
+    await ctx.files.writeUtf8(path, `${ctx.log.allLines().join('\n')}\n`);
+    await ctx.files.scan?.(path);
+    return path;
+  } catch (e) {
+    ctx.log.warn('log', `couldn't write ${path}: ${describeError(e)}`);
+    return null;
   }
 }
 

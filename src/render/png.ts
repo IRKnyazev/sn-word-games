@@ -4,10 +4,11 @@
  * as a page template), in pure TypeScript for the device.
  *
  * Each row uses PNG's "Up" filter, so a row like the one above becomes
- * zeros. The zlib stream is one deflate block with the fixed Huffman codes,
- * and matches only at distance 1 or 3 (a run of one byte, or of one RGB
- * pixel): small and fast for pages that are mostly white. Rows are encoded
- * one at a time, so memory stays near the size of the output.
+ * zeros. The zlib stream is one deflate block with the fixed Huffman codes;
+ * a row is written as runs of equal grey values (each a literal and repeats
+ * at distance 1), with Adler-32 in closed form, so the work is per run, not
+ * per byte: fast on the device's interpreter for pages that are mostly
+ * white. Memory stays near the size of the output.
  */
 
 const CRC_TABLE = (() => {
@@ -57,33 +58,47 @@ class ByteSink {
 }
 
 class BitWriter {
-  private bit = 0;
   private acc = 0;
+  private n = 0;
   constructor(readonly sink: ByteSink) {}
-  /** Writes `count` bits of `value`, least significant first. */
+  /** Writes `count` (at most 24) bits of `value`, least significant first. */
   bits(value: number, count: number): void {
-    for (let i = 0; i < count; i++) {
-      this.acc |= ((value >>> i) & 1) << this.bit;
-      if (++this.bit === 8) {
-        this.sink.push(this.acc);
-        this.acc = 0;
-        this.bit = 0;
-      }
-    }
-  }
-  /** Writes a Huffman code, most significant bit first. */
-  code(code: number, length: number): void {
-    for (let i = length - 1; i >= 0; i--) {
-      this.bits((code >>> i) & 1, 1);
+    this.acc |= value << this.n;
+    this.n += count;
+    while (this.n >= 8) {
+      this.sink.push(this.acc & 255);
+      this.acc >>>= 8;
+      this.n -= 8;
     }
   }
   flush(): void {
-    if (this.bit > 0) {
-      this.sink.push(this.acc);
+    if (this.n > 0) {
+      this.sink.push(this.acc & 255);
       this.acc = 0;
-      this.bit = 0;
+      this.n = 0;
     }
   }
+}
+
+/** Fixed Huffman literal/length codes, bit-reversed for LSB-first writing. */
+const FIXED_CODE = new Uint16Array(288);
+const FIXED_LEN = new Uint8Array(288);
+for (let sym = 0; sym < 288; sym++) {
+  const code =
+    sym <= 143
+      ? 0x30 + sym
+      : sym <= 255
+      ? 0x190 + sym - 144
+      : sym <= 279
+      ? sym - 256
+      : 0xc0 + sym - 280;
+  const len = sym <= 143 ? 8 : sym <= 255 ? 9 : sym <= 279 ? 7 : 8;
+  let r = 0;
+  for (let k = 0; k < len; k++) {
+    r = (r << 1) | ((code >>> k) & 1);
+  }
+  FIXED_CODE[sym] = r;
+  FIXED_LEN[sym] = len;
 }
 
 const LEN_BASE = [
@@ -95,12 +110,10 @@ const LEN_EXTRA = [
   5, 5, 0,
 ];
 
-/** Fixed-Huffman deflate with run matches at distance 1 and 3. */
+/** Fixed-Huffman deflate of byte runs (matches at distance 1 only). */
 class RunDeflater {
   private readonly w: BitWriter;
-  // The last three bytes written (h2 most recent); -1 before any.
-  private h0 = -1;
-  private h1 = -1;
+  // The last byte written; -1 before any.
   private h2 = -1;
   private a = 1;
   private b = 0;
@@ -111,25 +124,17 @@ class RunDeflater {
   }
 
   private literalOrLength(sym: number): void {
-    if (sym <= 143) {
-      this.w.code(0x30 + sym, 8);
-    } else if (sym <= 255) {
-      this.w.code(0x190 + sym - 144, 9);
-    } else if (sym <= 279) {
-      this.w.code(sym - 256, 7);
-    } else {
-      this.w.code(0xc0 + sym - 280, 8);
-    }
+    this.w.bits(FIXED_CODE[sym], FIXED_LEN[sym]);
   }
 
-  private match(length: number, distance: 1 | 3): void {
+  private match(length: number): void {
     let i = LEN_BASE.length - 1;
     while (LEN_BASE[i] > length) {
       i--;
     }
     this.literalOrLength(257 + i);
     this.w.bits(length - LEN_BASE[i], LEN_EXTRA[i]);
-    this.w.code(distance === 1 ? 0 : 2, 5); // distance codes 0 and 2, no extra bits
+    this.w.bits(0, 5); // distance code 0: distance 1, no extra bits
   }
 
   /** Emits `count` copies of the previous byte (at distance 1). */
@@ -137,7 +142,7 @@ class RunDeflater {
     let left = count;
     while (left >= 3) {
       const m = Math.min(258, left);
-      this.match(m, 1);
+      this.match(m);
       left -= m;
     }
     for (let k = 0; k < left; k++) {
@@ -145,90 +150,25 @@ class RunDeflater {
     }
   }
 
-  /** One byte, then `zeros` zero bytes: a PNG row equal to the row above. */
-  writeFilteredZeroRow(filter: number, zeros: number): void {
-    this.a = (this.a + filter) % 65521;
-    this.b = (this.b + this.a) % 65521;
-    this.b = (this.b + (((zeros % 65521) * this.a) % 65521)) % 65521;
-    this.literalOrLength(filter);
-    if (zeros === 0) {
-      this.h0 = this.h1;
-      this.h1 = this.h2;
-      this.h2 = filter;
+  /**
+   * Writes `count` bytes of `value`: one literal (unless the previous byte
+   * already is `value`) and then repeats at distance 1. Adler-32 is updated
+   * in closed form (exact in doubles at these sizes).
+   */
+  writeRun(value: number, count: number): void {
+    if (count <= 0) {
       return;
     }
-    this.literalOrLength(0);
-    // Last three bytes so far: (previous last), filter, 0.
-    this.h0 = this.h2;
-    this.h1 = filter;
-    this.h2 = 0;
-    this.repeat(zeros - 1);
-    if (zeros >= 2) {
-      this.h0 = zeros >= 3 ? 0 : filter;
-      this.h1 = 0;
+    this.b =
+      (this.b + count * this.a + (value * count * (count + 1)) / 2) % 65521;
+    this.a = (this.a + count * value) % 65521;
+    let left = count;
+    if (this.h2 !== value) {
+      this.literalOrLength(value);
+      this.h2 = value;
+      left--;
     }
-  }
-
-  /** Compresses one chunk; matches may reach back into earlier chunks. */
-  write(data: Uint8Array): void {
-    const n = data.length;
-    let a = this.a;
-    let b = this.b;
-    for (let i = 0; i < n; ) {
-      const end = Math.min(i + 5552, n);
-      for (; i < end; i++) {
-        a += data[i];
-        b += a;
-      }
-      a %= 65521;
-      b %= 65521;
-    }
-    this.a = a;
-    this.b = b;
-
-    const h0 = this.h0;
-    const h1 = this.h1;
-    const h2 = this.h2;
-    let p = 0;
-    while (p < n) {
-      let best = 0;
-      let dist: 1 | 3 = 1;
-      const prev1 = p >= 1 ? data[p - 1] : h2;
-      if (prev1 >= 0 && data[p] === prev1) {
-        let m = 1;
-        while (m < 258 && p + m < n && data[p + m] === data[p + m - 1]) {
-          m++;
-        }
-        best = m;
-      }
-      if (best < 258) {
-        let m = 0;
-        while (m < 258 && p + m < n) {
-          const k = p + m - 3;
-          const ref = k >= 0 ? data[k] : k === -3 ? h0 : k === -2 ? h1 : h2;
-          if (ref < 0 || data[p + m] !== ref) {
-            break;
-          }
-          m++;
-        }
-        if (m > best) {
-          best = m;
-          dist = 3;
-        }
-      }
-      if (best >= 3) {
-        this.match(best, dist);
-        p += best;
-      } else {
-        this.literalOrLength(data[p]);
-        p++;
-      }
-    }
-    const at = (k: number) =>
-      k >= 0 ? data[k] : k === -3 ? h0 : k === -2 ? h1 : h2;
-    this.h0 = at(n - 3);
-    this.h1 = at(n - 2);
-    this.h2 = at(n - 1);
+    this.repeat(left);
   }
 
   finish(): number {
@@ -258,7 +198,25 @@ function chunk(out: ByteSink, type: string, data: Uint8Array): void {
   u32(out, (crc32(head) ^ 0xffffffff) >>> 0);
 }
 
-function sameRow(px: Uint8Array, a: number, b: number, width: number): boolean {
+/** Compares two rows, four pixels at a time when they are aligned. */
+function sameRow(
+  px: Uint8Array,
+  words: Uint32Array | null,
+  a: number,
+  b: number,
+  width: number,
+): boolean {
+  if (words) {
+    const wa = a >> 2;
+    const wb = b >> 2;
+    const n = width >> 2;
+    for (let x = 0; x < n; x++) {
+      if (words[wa + x] !== words[wb + x]) {
+        return false;
+      }
+    }
+    return true;
+  }
   for (let x = 0; x < width; x++) {
     if (px[a + x] !== px[b + x]) {
       return false;
@@ -277,33 +235,39 @@ export function encodeGreyAsRgbPng(
   z.push(0x78);
   z.push(0x01);
   const d = new RunDeflater(z);
-  const rowLen = 1 + width * 3;
-  const row = new Uint8Array(rowLen);
+  const words =
+    width % 4 === 0 && pixels.byteOffset % 4 === 0
+      ? new Uint32Array(pixels.buffer, pixels.byteOffset, (width * height) >> 2)
+      : null;
   for (let y = 0; y < height; y++) {
     const off = y * width;
-    if (y > 0 && sameRow(pixels, off - width, off, width)) {
-      // Up filter of an identical row: all zeros.
-      d.writeFilteredZeroRow(2, rowLen - 1);
+    if (y > 0 && sameRow(pixels, words, off - width, off, width)) {
+      // Up filter of an identical row: the filter byte, then all zeros.
+      d.writeRun(2, 1);
+      d.writeRun(0, width * 3);
       continue;
     }
-    if (y === 0) {
-      row[0] = 0; // None
-      for (let x = 0; x < width; x++) {
-        const g = pixels[off + x];
-        row[1 + 3 * x] = g;
-        row[2 + 3 * x] = g;
-        row[3 + 3 * x] = g;
+    // Filter byte, then the row as runs of equal grey values; each grey
+    // pixel is three equal RGB bytes, so a run of k pixels is 3k bytes.
+    const up = y > 0;
+    d.writeRun(up ? 2 : 0, 1);
+    let x = 0;
+    while (x < width) {
+      const v = up
+        ? (pixels[off + x] - pixels[off - width + x]) & 255
+        : pixels[off + x];
+      let k = 1;
+      while (
+        x + k < width &&
+        (up
+          ? (pixels[off + x + k] - pixels[off - width + x + k]) & 255
+          : pixels[off + x + k]) === v
+      ) {
+        k++;
       }
-    } else {
-      row[0] = 2; // Up
-      for (let x = 0; x < width; x++) {
-        const v = (pixels[off + x] - pixels[off - width + x]) & 255;
-        row[1 + 3 * x] = v;
-        row[2 + 3 * x] = v;
-        row[3 + 3 * x] = v;
-      }
+      d.writeRun(v, 3 * k);
+      x += k;
     }
-    d.write(row);
   }
   u32(z, d.finish());
 

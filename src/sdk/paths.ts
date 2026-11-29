@@ -20,6 +20,11 @@ export function logFile(root = EXTERNAL_ROOT): string {
   return `${logDir(root)}/log.txt`;
 }
 
+/** This session's whole log, rewritten by "Write log now". */
+export function logSnapshotFile(root = EXTERNAL_ROOT): string {
+  return `${logDir(root)}/log-latest.txt`;
+}
+
 export function templatePath(
   id: string,
   sha: string,

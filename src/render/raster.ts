@@ -100,17 +100,28 @@ function drawText(
       : s.at.x;
   const baseline = Math.round(s.at.y);
   const grey = clampGrey(s.grey ?? 0);
+  const {pixels, width: W, height: H} = c;
   for (const ch of s.text) {
     const g = ch === ' ' ? null : set.glyph(ch) ?? set.glyph('?');
     if (g) {
       const gx = Math.round(x) + g.dx;
       const gy = baseline + g.dy;
+      // Inlined blend (hot loop on the device's interpreter).
       for (let y = 0; y < g.h; y++) {
+        const py = gy + y;
+        if (py < 0 || py >= H) {
+          continue;
+        }
+        const row = py * W;
+        const crow = y * g.w;
         for (let xx = 0; xx < g.w; xx++) {
-          const a = g.coverage[y * g.w + xx];
-          if (a > 0) {
-            c.blend(gx + xx, gy + y, grey, a / 15);
+          const a = g.coverage[crow + xx];
+          const px = gx + xx;
+          if (a === 0 || px < 0 || px >= W) {
+            continue;
           }
+          const i = row + px;
+          pixels[i] = Math.round((pixels[i] * (15 - a) + grey * a) / 15);
         }
       }
     }
