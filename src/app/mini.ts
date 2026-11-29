@@ -509,7 +509,7 @@ export function miniTarget(w: PuzzlePage): MarksTarget {
   };
 }
 
-interface PageMarks {
+export interface PageMarks {
   /** Element numbers to delete: our marks and tap marks on the buttons. */
   nums: number[];
   /** Our marks only (no dots). */
@@ -600,7 +600,7 @@ async function tapShape(
  * stroke; of strokes that don't start on a button only the first point is
  * read.
  */
-async function scanMarks(
+export async function scanMarks(
   ctx: ProbeContext,
   t: MarksTarget,
   opts: {dots: boolean} = {dots: true},

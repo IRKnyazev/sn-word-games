@@ -1,6 +1,8 @@
 /** The Probes menu: what each button does and the permissions it needs. */
-import {checkPuzzle, startPuzzle} from '../app/mini';
+import {checkGame} from '../app/games';
+import {startPuzzle} from '../app/mini';
 import {startTodaysMini} from '../app/today';
+import {startTodaysWordle} from '../app/wordle';
 import {SAMPLE_MINI} from '../puzzles/sample';
 import {PERMISSION, type Permission} from '../sdk/types';
 import type {ProbeContext} from './context';
@@ -31,6 +33,8 @@ export interface MenuAction {
   closesView?: boolean;
   needs: Permission[];
   run: (ctx: ProbeContext) => Promise<string>;
+  /** Log the returned text (default true; see RunOptions). */
+  logSummary?: boolean;
 }
 
 export function menuActions(sdkVersion: string): MenuAction[] {
@@ -42,6 +46,13 @@ export function menuActions(sdkVersion: string): MenuAction[] {
       label: "Today's Mini",
       needs: [R, PERMISSION.write, PERMISSION.internet],
       run: startTodaysMini,
+    },
+    {
+      id: 'wordle',
+      section: 'Play',
+      label: "Today's Wordle",
+      needs: [R, PERMISSION.write, PERMISSION.internet],
+      run: startTodaysWordle,
     },
     {
       id: 'mini',
@@ -56,7 +67,8 @@ export function menuActions(sdkVersion: string): MenuAction[] {
       label: 'CHECK this puzzle',
       closesView: true,
       needs: [R],
-      run: checkPuzzle,
+      run: checkGame,
+      logSummary: false,
     },
     {
       id: 'nytimport',
@@ -225,6 +237,7 @@ export async function runAction(
     `${action.section}: ${action.label}`,
     action.needs,
     () => action.run(ctx),
+    {logSummary: action.logSummary},
   );
   if (action.closesView) {
     await ctx.sdk.showDialog(result.summary, result.ok);

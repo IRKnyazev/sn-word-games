@@ -13,6 +13,17 @@ describe('runProbe', () => {
     expect(ctx.state.busy).toBeNull();
   });
 
+  it('can keep the returned text out of the log', async () => {
+    const ctx = testContext();
+    const r = await runProbe(ctx, 'X', [], async () => 'Read: QWXYZ.', {
+      logSummary: false,
+    });
+    expect(r).toEqual({ok: true, summary: 'Read: QWXYZ.'});
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(/\[X\] done \(dialog text not logged\)/);
+    expect(log).not.toContain('QWXYZ');
+  });
+
   it('attaches the log file only after write permission is granted', async () => {
     const sdk = fakeSdk({
       hasPermission: async () => ok(0),

@@ -25,6 +25,14 @@ const WHY: Record<Permission, string> = {
   [PERMISSION.internet]: "Download today's puzzle.",
 };
 
+export interface RunOptions {
+  /**
+   * Log the text the run returns (default true). Off where that text holds
+   * something the log must not: a Wordle dialog shows the guesses.
+   */
+  logSummary?: boolean;
+}
+
 /**
  * Runs one probe: one at a time, with a log section, the permissions it
  * needs (write is always needed for the log), and a flush at the end.
@@ -34,6 +42,7 @@ export async function runProbe(
   name: string,
   needs: Permission[],
   fn: () => Promise<string>,
+  opts: RunOptions = {},
 ): Promise<RunResult> {
   const token = ctx.state.tryBegin(name, ctx.now());
   if (token === null) {
@@ -53,7 +62,11 @@ export async function runProbe(
       }
     }
     const summary = await fn();
-    ctx.log.info(name, 'done', {summary});
+    if (opts.logSummary === false) {
+      ctx.log.info(name, 'done (dialog text not logged)');
+    } else {
+      ctx.log.info(name, 'done', {summary});
+    }
     return {ok: true, summary};
   } catch (e) {
     ctx.log.error(name, `failed: ${describeError(e)}`);

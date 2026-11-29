@@ -7,7 +7,7 @@ import {PluginManager} from 'sn-plugin-lib';
 import {fileSink} from './diag/fileSink';
 import {Logger, describeError} from './diag/logger';
 import type {ProbeContext} from './probes/context';
-import {checkPuzzle, openReveal} from './app/mini';
+import {openGameReveal, runCheck} from './app/games';
 import {startupLine} from './probes/env';
 import {readProbePage} from './probes/p1';
 import {createMotionHandler} from './probes/p4';
@@ -102,9 +102,8 @@ export function start(): void {
       runProbe(ctx, 'P1 READ (page button)', [PERMISSION.read], () =>
         readProbePage(ctx, 'button'),
       ),
-    check: () =>
-      runProbe(ctx, 'Mini CHECK', [PERMISSION.read], () => checkPuzzle(ctx)),
-    reveal: () => openReveal(ctx),
+    check: () => runCheck(ctx),
+    reveal: () => openGameReveal(ctx),
   });
   PluginManager.registerMotionListener(1, {
     onMsg: (msg: unknown) => {

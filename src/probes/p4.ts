@@ -5,7 +5,7 @@
  * note and when canHandwrite() isn't false (taps through the top menu).
  * Silent on other notes unless P4 logging is armed.
  */
-import {isPuzzleNotePath} from '../app/mini';
+import {isGameNotePath} from '../app/games';
 import {contains} from '../layout/geometry';
 import {miniLayout} from '../layout/mini';
 import {MANTA_PAGE, probeZones} from '../layout/probe';
@@ -29,7 +29,10 @@ export interface TapActions {
   reveal: () => Promise<void>;
 }
 
-/** Buttons on puzzle pages sit where the probe pages' TAP/READ are. */
+/**
+ * Buttons on game pages sit where the probe pages' TAP/READ are; the Wordle
+ * page puts them at the Mini's spots (tested in layout/wordle).
+ */
 const PUZZLE_ZONES: Zone[] = miniLayout(SAMPLE_MINI, MANTA_PAGE).page.zones;
 
 export function armP4(ctx: ProbeContext): string {
@@ -112,7 +115,7 @@ export async function handleTap(
     ? 'none'
     : isProbeNotePath(path.value)
     ? 'probe'
-    : isPuzzleNotePath(path.value)
+    : isGameNotePath(path.value)
     ? 'puzzle'
     : 'none';
   // Which printed button this is depends on the kind of note.
