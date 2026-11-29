@@ -181,6 +181,11 @@ export interface Files {
   move(from: string, to: string): Promise<void>;
   /** Deletes a file (no error if it is already gone). */
   remove(path: string): Promise<void>;
+  /**
+   * Asks Android to re-index a file in shared storage, so a computer
+   * connected over USB sees its current size and content. Best-effort.
+   */
+  scan?(path: string): Promise<void>;
 }
 
 export interface HttpResponse {

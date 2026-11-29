@@ -56,11 +56,18 @@ export function ProbeMenu({ctx, sdkVersion, header}: Props): React.JSX.Element {
     }
     const granted = await ensureLogFile(ctx);
     const ok = granted && (await ctx.log.flush());
+    const path = logFile(ctx.files.externalRoot);
+    if (ok) {
+      // So a computer over USB sees the whole file, not an old size.
+      await ctx.files.scan?.(path);
+    }
     setResult(
       ok
-        ? `Log written to ${logFile(ctx.files.externalRoot)}`
+        ? `Log written to ${path} (${ctx.log.pendingCount()} lines waiting).`
         : granted
-        ? 'Could not write the log file. Use Show log and take a photo.'
+        ? `Could not write the log file (${
+            ctx.log.lastWriteError ?? 'unknown error'
+          }). Use Show log and take a photo.`
         : 'File permission refused, so no log file. Use Show log and take a photo.',
     );
   }, [ctx]);

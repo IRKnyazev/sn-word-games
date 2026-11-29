@@ -144,6 +144,18 @@ export class Logger {
     this.raw(`\n===== ${title} — ${timestamp(this.now())} =====`);
   }
 
+  /** Why the last write to the log file failed, if it did. */
+  lastWriteError: string | null = null;
+
+  /** A line for the on-screen log only (never written to the file). */
+  private note(line: string): void {
+    this.memory.push(line);
+    if (this.memory.length > this.memoryLines) {
+      this.memory.splice(0, this.memory.length - this.memoryLines);
+    }
+    this.echoLine(line);
+  }
+
   /** The most recent lines, oldest first. */
   tail(n = 40): string[] {
     return this.memory.slice(-n);
@@ -185,11 +197,14 @@ export class Logger {
     try {
       await this.sink.append(text);
       this.dropped -= reported;
+      this.lastWriteError = null;
       return true;
     } catch (e) {
       this.pending = batch.concat(this.pending);
       this.trimPending();
-      this.echoLine(`[log] write failed: ${describeError(e)}`);
+      this.lastWriteError = describeError(e);
+      // Shown by "Show log" (memory only, so it can't loop through the file).
+      this.note(`[log] write failed: ${this.lastWriteError}`);
       return false;
     }
   }

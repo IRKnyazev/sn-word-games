@@ -249,9 +249,27 @@ export const deviceFiles: Files = {
     }
     await RNFS.moveFile(from, to);
   },
+  // RNFS can't delete a file another app made in shared storage (M2.0: the
+  // owner's nyt-s.txt copied over USB); the host's own file API may.
   remove: async path => {
-    if (await RNFS.exists(path)) {
+    if (!(await RNFS.exists(path))) {
+      return;
+    }
+    try {
       await RNFS.unlink(path);
+    } catch {
+      // Tried below.
+    }
+    if (await RNFS.exists(path)) {
+      await FileUtils.deleteFile(path).catch(() => false);
+    }
+  },
+  // Re-index a file so a computer over USB sees its current size.
+  scan: async path => {
+    try {
+      await RNFS.scanFile(path);
+    } catch {
+      // Best-effort.
     }
   },
 };

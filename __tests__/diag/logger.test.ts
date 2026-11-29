@@ -701,3 +701,32 @@ describe('Logger', () => {
     });
   });
 });
+
+describe('log write failures are visible on screen', () => {
+  it('notes the error in the on-screen log, keeps the lines, and clears it on success', async () => {
+    let fail = true;
+    const written: string[] = [];
+    const log = new Logger({
+      echo: null,
+      sink: {
+        append: async (t: string) => {
+          if (fail) {
+            throw new Error('EACCES: permission denied');
+          }
+          written.push(t);
+        },
+      },
+    });
+    log.info('t', 'one');
+    expect(await log.flush()).toBe(false);
+    expect(log.lastWriteError).toMatch(/EACCES/);
+    expect(log.tail(5).join('\n')).toMatch(/\[log\] write failed: .*EACCES/);
+    expect(log.pendingCount()).toBe(1);
+    fail = false;
+    expect(await log.flush()).toBe(true);
+    expect(log.lastWriteError).toBeNull();
+    // The note itself never reaches the file.
+    expect(written.join('')).not.toMatch(/write failed/);
+    expect(written.join('')).toMatch(/one/);
+  });
+});

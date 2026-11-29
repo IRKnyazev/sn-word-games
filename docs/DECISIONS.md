@@ -35,8 +35,18 @@ are recorded in the first entry below.
   elsewhere. The shape log folds data-like keys (all capitals, ids, maps
   with many keys). Rows equal to the row above are encoded as one run:
   ~0.5 s for a page with the JIT off (was ~3.3 s).
-- **Pending P8/P9:** the NYT feed's auth and JSON shape; the renderer's
-  speed and look on the Manta.
+- **First device results (build 1037, 2026-11-29, from the owner's
+  screenshots; the log file came back without them):** P8 got HTTP 200 and
+  the same 21,492-character JSON three times (no token, the cookie, the
+  header; 50–73 ms), and by date too: with `X-Games-Auth-Bypass: true` the
+  Mini needs no token today. P9 drew the sample Mini on the Manta and it
+  looks the same as the M1 page. The token import couldn't delete
+  `nyt-s.txt` (another app's file in shared storage): deletion now falls
+  back to the SDK's `FileUtils.deleteFile`, and the owner deletes it by
+  hand otherwise.
+- **Pending:** the JSON shape and P9's timings (in the log); why the log
+  file stopped after start-up ("Write log now" now re-indexes the file for
+  USB and shows any write error).
 
 ## 2026-11-28 — M1.3 device results; Undo limit accepted
 
