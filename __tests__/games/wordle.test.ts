@@ -1,4 +1,10 @@
-import {judgeWordle, scoreGuess, wordleSummary, type RowReading, keyStates} from '../../src/games/wordle';
+import {
+  judgeWordle,
+  scoreGuess,
+  wordleSummary,
+  type RowReading,
+  keyStates,
+} from '../../src/games/wordle';
 
 const S = (g: string, a: string) =>
   scoreGuess(g, a)

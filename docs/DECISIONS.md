@@ -5,6 +5,31 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-29 — M3.2 device results; M3.3: surviving updates
+
+Evidence: the owner's logs (builds 1042–1052) and photos of a solved
+version 2 Wordle.
+
+- **Result:** the legend and keyboard work; keys shade by the best result
+  per letter; every CHECK replaced the last set of pictures (found by
+  position), none piled up; REVEAL → Back kept them. The note copies each
+  placed picture to `/storage/emulated/0/.data/plugin/<number>.png`. CHECK
+  took 1.3 s with one row, 3.7 s with five: "fast enough for now".
+- **Found:** installing a build empties the plugin's private folder:
+  build 1052 had neither the Mini nor the Wordle that 1042 and 1049 kept,
+  so the Mini said "not a puzzle" and the old Wordle couldn't CHECK.
+  **Decision:** when a kept feed is gone, CHECK and REVEAL fetch that
+  date's feed again (both can be fetched by date) and keep it; offline,
+  the dialog says so. (Rejected for now: keeping feeds in shared storage,
+  where the owner's file browser would show them.)
+- **Found:** an update also resets the permissions; CHECK from the page
+  then waited 2.5 minutes for a prompt that only shows with the Puzzles
+  view open. **Decision:** page buttons never prompt; they say to open
+  Puzzles, and opening Puzzles asks for missing file access.
+- **Found:** once, the read right after a write found none of the 12 new
+  marks, though the next CHECK found them all. **Decision:** read up to
+  three times before saying some shading may not have landed.
+
 ## 2026-11-29 — M3.0/M3.1 device results; M3.2: legend and keyboard
 
 Evidence: the owner's P10 photo, the Wordle log (build 1049) and a photo of

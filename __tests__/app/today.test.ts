@@ -265,6 +265,53 @@ describe('CHECK on an NYT Mini', () => {
     expect(typeof w === 'string' ? w : w.puzzle.id).toBe('nyt-2026-11-29');
     expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
   });
+
+  it('fetches the feed again by date if the kept copy is gone (after an update)', async () => {
+    const first = setup();
+    await startTodaysMini(first.ctx);
+    const template = (first.sdk.createNote as jest.Mock).mock.calls[0][0]
+      .template;
+    const puzzle = buildGridPuzzle({
+      ...parseMiniFeed(feedFrom(DEF, DATE)),
+      id: 'nyt-2026-11-29',
+    });
+    const strokes: (ElementLike & {tag?: string})[] = miniLayout(
+      puzzle,
+    ).page.cells.map(c => strokeIn(c.rect, {tag: c.expected}));
+    clearPuzzleCache();
+    const urls: string[] = [];
+    const sdk = fakeSdk({
+      getPluginDirPath: async () => ok(PRIVATE),
+      getCurrentFilePath: async () => ok(NOTE),
+      getNotePageTemplate: async () =>
+        ok({
+          name: `user_${template
+            .split('/')
+            .pop()
+            .replace(/\.png$/, '')}`,
+        }),
+      getElements: async () => ok(strokes),
+      recognize: async (els: (ElementLike & {tag?: string})[]) =>
+        ok(els.map(e => e.tag).join('')),
+    });
+    // A fresh plugin folder: nothing kept.
+    const ctx = testContext(sdk, {
+      fetch: async url => {
+        urls.push(url);
+        return {
+          status: 200,
+          contentType: 'application/json',
+          url,
+          text: async () => JSON.stringify(feedFrom(DEF, DATE)),
+        };
+      },
+    });
+    expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
+    expect(urls).toEqual([expect.stringMatching(/\/mini\/2026-11-29\.json$/)]);
+    expect(
+      (ctx.files as any).written.has(`${PRIVATE}/nyt/mini-2026-11-29.json`),
+    ).toBe(true);
+  });
 });
 
 describe('loadPuzzle', () => {

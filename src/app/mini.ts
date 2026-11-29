@@ -38,7 +38,6 @@ import {
   type EndIndex,
 } from '../ink/relayout';
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
-import {loadPuzzle} from '../puzzles/repository';
 import {PUZZLES} from '../puzzles/sample';
 import {setRoute} from '../ui/route';
 import {
@@ -58,6 +57,7 @@ import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import type {ProbeContext} from '../probes/context';
 import {describeAll, type ElementInfo} from '../probes/elements';
 import {ensurePng} from '../probes/note';
+import {loadOrRecoverMini} from '../puzzles/recover';
 import {recognisedText} from '../recognise/text';
 import {emptyState, type PuzzleState} from '../state/store';
 
@@ -166,7 +166,11 @@ export async function currentPuzzlePage(
     typeof name === 'string'
       ? puzzleIdFromTemplate(name)
       : puzzleIdFromPath(path);
-  const puzzle = id ? await loadPuzzle(ctx, id) : null;
+  // A kept copy gone (an update empties the plugin's folder) is fetched again.
+  const puzzle = id ? await loadOrRecoverMini(ctx, id) : null;
+  if (typeof puzzle === 'string') {
+    return puzzle;
+  }
   if (!puzzle) {
     return 'This page is not a puzzle.';
   }
@@ -811,10 +815,21 @@ export async function writeMarks(
       return 'failed';
     }
     if (opts.verify) {
-      // Did they land? Read the page again and count our marks.
-      const after = await scanMarks(ctx, w, {dots: false});
-      const landed = after?.marks.length ?? 0;
-      ctx.log.info(TAG, `marks: ${landed} of ${created.length} found after`);
+      // Did they land? Read the page again and count our marks. A read
+      // right after the write can come back short (M3.2 device log: 0 of
+      // 12, all there at the next CHECK), so read up to three times.
+      let landed = 0;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const after = await scanMarks(ctx, w, {dots: false});
+        landed = after?.marks.length ?? 0;
+        ctx.log.info(
+          TAG,
+          `marks: ${landed} of ${created.length} found after (read ${attempt})`,
+        );
+        if (landed >= created.length) {
+          break;
+        }
+      }
       if (landed < created.length) {
         return 'unverified';
       }

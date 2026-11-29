@@ -33,6 +33,35 @@ export interface RunOptions {
    * future error is built from what was read.
    */
   logSummary?: boolean;
+  /**
+   * Ask for missing permissions (default true). Off for page buttons: the
+   * prompt can't show while the note is in front, so the run would hang.
+   */
+  ask?: boolean;
+}
+
+/** Why a page button did nothing after an update reset the permissions. */
+export const OPEN_PUZZLES_FIRST =
+  'Puzzles needs file access again (after an update). Open Puzzles from the toolbar and allow it, then tap the button again.';
+
+/**
+ * When the Puzzles view opens: ask for the file access the page buttons
+ * need, if it's missing (an update resets it), while a prompt can show.
+ */
+export async function askFileAccess(ctx: ProbeContext): Promise<void> {
+  try {
+    if (await ensureLogFile(ctx)) {
+      await ensurePermission(
+        ctx.sdk,
+        PERMISSION.read,
+        WHY[PERMISSION.read],
+        ctx.log,
+      );
+    }
+    await ctx.log.flush();
+  } catch (e) {
+    ctx.log.warn('perm', `asking for file access: ${describeError(e)}`);
+  }
 }
 
 /**
@@ -55,12 +84,21 @@ export async function runProbe(
   }
   ctx.log.section(name);
   try {
-    if (!(await ensureLogFile(ctx))) {
-      return {ok: false, summary: `Permission refused: ${PERMISSION.write}`};
+    const ask = opts.ask ?? true;
+    if (!(await ensureLogFile(ctx, ask))) {
+      return {
+        ok: false,
+        summary: ask
+          ? `Permission refused: ${PERMISSION.write}`
+          : OPEN_PUZZLES_FIRST,
+      };
     }
     for (const p of needs.filter(n => n !== PERMISSION.write)) {
-      if (!(await ensurePermission(ctx.sdk, p, WHY[p], ctx.log))) {
-        return {ok: false, summary: `Permission refused: ${p}`};
+      if (!(await ensurePermission(ctx.sdk, p, WHY[p], ctx.log, ask))) {
+        return {
+          ok: false,
+          summary: ask ? `Permission refused: ${p}` : OPEN_PUZZLES_FIRST,
+        };
       }
     }
     const summary = await fn();
@@ -114,12 +152,16 @@ export async function writeLogSnapshot(
  * Asks for FILE:WRITE (Document/ is a gated folder) and only then attaches
  * the log file. Until then log lines wait in memory.
  */
-export async function ensureLogFile(ctx: ProbeContext): Promise<boolean> {
+export async function ensureLogFile(
+  ctx: ProbeContext,
+  ask = true,
+): Promise<boolean> {
   const granted = await ensurePermission(
     ctx.sdk,
     PERMISSION.write,
     WHY[PERMISSION.write],
     ctx.log,
+    ask,
   );
   if (granted && !ctx.log.hasSink()) {
     ctx.log.setSink(ctx.makeLogSink());

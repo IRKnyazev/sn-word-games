@@ -94,8 +94,11 @@ export async function runCheck(ctx: ProbeContext): Promise<RunResult> {
   return (await currentGame(ctx)) === 'wordle'
     ? runProbe(ctx, 'Wordle CHECK', [PERMISSION.read], () => checkWordle(ctx), {
         logSummary: false,
+        ask: false,
       })
-    : runProbe(ctx, 'Mini CHECK', [PERMISSION.read], () => checkPuzzle(ctx));
+    : runProbe(ctx, 'Mini CHECK', [PERMISSION.read], () => checkPuzzle(ctx), {
+        ask: false,
+      });
 }
 
 /** The printed REVEAL button. */

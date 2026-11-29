@@ -40,6 +40,7 @@ import {parseWordleFeed} from '../nyt/wordle';
 import type {ProbeContext} from '../probes/context';
 import {describeAll, type ElementInfo} from '../probes/elements';
 import {ensurePng} from '../probes/note';
+import {loadOrRecoverWordle} from '../puzzles/recover';
 import {keepWordleFeed, loadWordle} from '../puzzles/repository';
 import {
   displayChar,
@@ -249,9 +250,10 @@ export async function currentWordlePage(
     return 'This page is not a Wordle.';
   }
   const date = info.date;
-  const def = await loadWordle(ctx, date);
-  if (!def) {
-    return "This Wordle isn't kept on the device any more; open Today's Wordle again.";
+  // A kept copy gone (an update empties the plugin's folder) is fetched again.
+  const def = await loadOrRecoverWordle(ctx, date);
+  if (typeof def === 'string') {
+    return def;
   }
   const sizeRes = await ctx.sdk.getPageSize(pathRes.value, pageRes.value);
   const size: Size =
@@ -702,8 +704,8 @@ export async function revealWordle(
   date: string,
   notePath: string,
 ): Promise<string | null> {
-  const def = await loadWordle(ctx, date);
-  if (!def) {
+  const def = await loadOrRecoverWordle(ctx, date);
+  if (typeof def === 'string') {
     return null;
   }
   try {

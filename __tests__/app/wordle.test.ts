@@ -248,9 +248,48 @@ describe('Wordle notes and pages', () => {
       'This page is not a Wordle.',
     );
 
+    // The kept copy gone (an update empties the plugin's folder): it is
+    // fetched again by date; offline, CHECK says so.
     clearPuzzleCache();
     const gone = setup([], {}, {keep: false});
-    expect(await currentWordlePage(gone.ctx)).toMatch(/isn't kept/);
+    const back = (await currentWordlePage(gone.ctx)) as WordlePage;
+    expect(back.answer).toBe(ANSWER);
+    expect(gone.fetched).toEqual([wordleUrl(DATE)]);
+    expect(gone.files.written.has(wordleFeedFile(PRIVATE, DATE))).toBe(true);
+
+    clearPuzzleCache();
+    const offline = setup(
+      [],
+      {},
+      {
+        keep: false,
+        fetch: async () => {
+          throw new TypeError('Network request failed');
+        },
+      },
+    );
+    expect(await currentWordlePage(offline.ctx)).toMatch(
+      /saved copy is gone.*check Wi-Fi/,
+    );
+    expectQuietLog(offline.ctx.lines(), []);
+  });
+
+  it("refuses another day's feed when fetching one again", async () => {
+    clearPuzzleCache();
+    const {ctx} = setup(
+      [],
+      {},
+      {
+        keep: false,
+        fetch: async url => ({
+          status: 200,
+          contentType: 'application/json',
+          url,
+          text: async () => JSON.stringify({...FEED, print_date: '2026-11-26'}),
+        }),
+      },
+    );
+    expect(await currentWordlePage(ctx)).toMatch(/another day's Wordle/);
   });
 });
 
@@ -358,7 +397,7 @@ describe('Wordle CHECK', () => {
       'key N absent',
       'key T absent',
     ]);
-    expect(ctx.lines().join('\n')).toMatch(/8 of 8 found after/);
+    expect(ctx.lines().join('\n')).toMatch(/8 of 8 found after \(read 1\)/);
     // Tiles, keys and the white hairline, inserted together.
     const [[inserted]] = (sdk.insertPageElements as jest.Mock).mock.calls;
     expect(inserted).toHaveLength(8);
@@ -466,6 +505,31 @@ describe('Wordle CHECK', () => {
         /wtile-/.test(p),
       ),
     ).toEqual([true, true]);
+  });
+
+  it('reads the page again when the first read after writing comes back short', async () => {
+    let writes = 0;
+    let shortRead = false;
+    const page = row(0, 'PLANT');
+    const live = livePage(page);
+    const {ctx} = setup(page, {
+      insertPageElements: async (created: ElementLike[]) => {
+        writes += 1;
+        shortRead = true;
+        return live.insertPageElements(created);
+      },
+      getElements: async () => {
+        if (shortRead && writes > 0) {
+          // Only the reads after the write: the stable scan before it reads twice.
+          shortRead = false;
+          return ok([]);
+        }
+        return live.getElements();
+      },
+    });
+    expect(await checkWordle(ctx)).toBe('Read: PLANT.');
+    expect(ctx.lines().join('\n')).toMatch(/0 of 8 found after \(read 1\)/);
+    expect(ctx.lines().join('\n')).toMatch(/8 of 8 found after \(read 2\)/);
   });
 
   it('says so when the tiles did not all land', async () => {

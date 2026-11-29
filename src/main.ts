@@ -11,7 +11,7 @@ import {openGameReveal, runCheck} from './app/games';
 import {startupLine} from './probes/env';
 import {readProbePage} from './probes/p1';
 import {createMotionHandler} from './probes/p4';
-import {runProbe} from './probes/runner';
+import {askFileAccess, runProbe} from './probes/runner';
 import {ProbeState} from './probes/state';
 import type {MotionLike} from './probes/tap';
 import {deviceFetch, deviceFiles, deviceSdk, iconUri} from './sdk/device';
@@ -85,6 +85,9 @@ export function start(): void {
       log.info('button', 'press', e);
       // The toolbar button always opens the menu, never a stale screen.
       setRoute({screen: 'menu'});
+      // The view is opening: ask now for missing file access (an update
+      // resets it), so the page buttons work without a prompt.
+      askFileAccess(ctx).catch(() => undefined);
     },
   });
   PluginManager.registerPluginLifeListener({
@@ -99,8 +102,12 @@ export function start(): void {
 
   const onMotion = createMotionHandler(ctx, {
     read: () =>
-      runProbe(ctx, 'P1 READ (page button)', [PERMISSION.read], () =>
-        readProbePage(ctx, 'button'),
+      runProbe(
+        ctx,
+        'P1 READ (page button)',
+        [PERMISSION.read],
+        () => readProbePage(ctx, 'button'),
+        {ask: false},
       ),
     check: () => runCheck(ctx),
     reveal: () => openGameReveal(ctx),

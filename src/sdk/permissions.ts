@@ -16,6 +16,7 @@ export async function ensurePermission(
   permission: Permission,
   why: string,
   log: Logger,
+  ask = true,
 ): Promise<boolean> {
   const has = await sdk.hasPermission(permission);
   if (has.ok && isGranted(has.value)) {
@@ -27,6 +28,12 @@ export async function ensurePermission(
       `hasPermission(${permission}) ${describe(has)}; assuming granted`,
     );
     return true;
+  }
+  if (!ask) {
+    // From a page button the prompt can't show until the Puzzles view
+    // opens (M3.2 device log: CHECK waited 2.5 minutes after an update).
+    log.info('perm', `${permission} not granted; not asking from the page`);
+    return false;
   }
   const req = await sdk.requestPermission(permission, why);
   const granted = req.ok && isGranted(req.value);
