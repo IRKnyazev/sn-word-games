@@ -1,0 +1,211 @@
+/**
+ * The NYT Mini feed (v6 JSON) → a GridPuzzleDef. Shape measured on the
+ * device by P8 (2026-11-29), field names only:
+ *
+ *   { body: [ { dimensions: {width, height},
+ *               cells: [ {} | {answer, clues: [i, j], label?, type} ],  // row-major
+ *               clues: [ {cells: [k...], direction: "Across"|"Down",
+ *                         label: "1", text: [{plain}|{formatted}], list?} ],
+ *               clueLists: [ {name, clues: [i...]} ], board, SVG } ],
+ *     publicationDate: "YYYY-MM-DD", constructors: [..], id, ... }
+ *
+ * Every check throws a FeedError whose message never contains clue text or
+ * answers, so errors can be logged.
+ */
+import type {GridPuzzleDef} from '../model/grid';
+
+export type FeedProblem =
+  | 'shape' // not the JSON we know
+  | 'size' // dimensions we can't lay out
+  | 'rebus' // a square holds more than one letter (or not A–Z)
+  | 'numbering'; // the feed's clue numbers don't match the grid
+
+export class FeedError extends Error {
+  constructor(readonly problem: FeedProblem, message: string) {
+    super(message);
+    this.name = 'FeedError';
+  }
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const NAMED: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  rsquo: '’',
+  lsquo: '‘',
+  rdquo: '”',
+  ldquo: '“',
+  mdash: '—',
+  ndash: '–',
+  hellip: '…',
+};
+
+/** Clue text for printing: tags removed, entities decoded, spaces tidied. */
+export function cleanClue(text: string): string {
+  return text
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+      if (e[0] === '#') {
+        const code =
+          e[1] === 'x' || e[1] === 'X'
+            ? parseInt(e.slice(2), 16)
+            : parseInt(e.slice(1), 10);
+        return Number.isFinite(code) && code > 0 && code < 0x110000
+          ? String.fromCodePoint(code)
+          : m;
+      }
+      return NAMED[e.toLowerCase()] ?? m;
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function clueText(text: unknown): string {
+  const parts = Array.isArray(text) ? text : [];
+  for (const p of parts) {
+    if (isObject(p) && typeof p.plain === 'string' && p.plain.trim()) {
+      return cleanClue(p.plain);
+    }
+  }
+  for (const p of parts) {
+    if (isObject(p) && typeof p.formatted === 'string') {
+      return cleanClue(p.formatted);
+    }
+  }
+  return '';
+}
+
+/** "Sunday, November 29, 2026" from "2026-11-29" (no time-zone shifts). */
+export function longDate(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const days = [
+    'Sunday',
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+  ];
+  const months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return `${days[weekday]}, ${months[m - 1]} ${d}, ${y}`;
+}
+
+/** Turns the feed into a puzzle definition (validated again by buildGridPuzzle). */
+export function parseMiniFeed(json: unknown): GridPuzzleDef {
+  if (!isObject(json) || !Array.isArray(json.body) || !isObject(json.body[0])) {
+    throw new FeedError('shape', 'no body[0]');
+  }
+  const date = json.publicationDate;
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new FeedError('shape', 'no publicationDate');
+  }
+  const body = json.body[0];
+  const dims = body.dimensions;
+  const width = isObject(dims) ? dims.width : undefined;
+  const height = isObject(dims) ? dims.height : undefined;
+  if (
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    !Number.isInteger(width) ||
+    !Number.isInteger(height)
+  ) {
+    throw new FeedError('shape', 'no dimensions');
+  }
+  if (width < 3 || height < 3 || width > 9 || height > 9) {
+    throw new FeedError('size', `grid ${width}×${height}`);
+  }
+  const cells = body.cells;
+  if (!Array.isArray(cells) || cells.length !== width * height) {
+    throw new FeedError(
+      'shape',
+      `cells: ${Array.isArray(cells) ? cells.length : 'missing'}`,
+    );
+  }
+
+  // Rows of letters, '#' for blocks. Any square without an answer is a block.
+  const rows: string[] = [];
+  for (let r = 0; r < height; r++) {
+    let row = '';
+    for (let c = 0; c < width; c++) {
+      const cell = cells[r * width + c];
+      const answer = isObject(cell) ? cell.answer : undefined;
+      if (answer === undefined) {
+        row += '#';
+      } else if (typeof answer === 'string' && /^[A-Za-z]$/.test(answer)) {
+        row += answer.toUpperCase();
+      } else {
+        throw new FeedError('rebus', `square ${r + 1},${c + 1}`);
+      }
+    }
+    rows.push(row);
+  }
+
+  // Clues by direction and number, each checked against its cells.
+  const clues = body.clues;
+  if (!Array.isArray(clues) || clues.length === 0) {
+    throw new FeedError('shape', 'no clues');
+  }
+  const across: Record<number, string> = {};
+  const down: Record<number, string> = {};
+  for (const [i, clue] of clues.entries()) {
+    if (!isObject(clue)) {
+      throw new FeedError('shape', `clue ${i}`);
+    }
+    const dir =
+      typeof clue.direction === 'string' ? clue.direction.toLowerCase() : '';
+    const number = Number(clue.label);
+    if ((dir !== 'across' && dir !== 'down') || !Number.isInteger(number)) {
+      throw new FeedError('shape', `clue ${i}: direction or label`);
+    }
+    const idx = Array.isArray(clue.cells) ? clue.cells : [];
+    // The first cell is where the entry starts; it must carry the number.
+    const first = typeof idx[0] === 'number' ? idx[0] : -1;
+    const start = cells[first];
+    const label = isObject(start) ? Number(start.label) : NaN;
+    if (first < 0 || label !== number) {
+      throw new FeedError('numbering', `clue ${number}${dir[0].toUpperCase()}`);
+    }
+    const text = clueText(clue.text);
+    if (!text) {
+      throw new FeedError(
+        'shape',
+        `clue ${number}${dir[0].toUpperCase()}: no text`,
+      );
+    }
+    (dir === 'across' ? across : down)[number] = text;
+  }
+
+  const constructors = Array.isArray(json.constructors)
+    ? json.constructors.filter((x): x is string => typeof x === 'string')
+    : [];
+  return {
+    id: `nyt-${date}`,
+    title: `The Mini · ${longDate(date)}`,
+    byline:
+      constructors.length > 0 ? constructors.join(' & ') : 'The New York Times',
+    rows,
+    across,
+    down,
+  };
+}
