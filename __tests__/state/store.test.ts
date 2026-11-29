@@ -54,6 +54,9 @@ class MemoryFiles implements Files {
     this.files.delete(from);
     this.files.set(to, text);
   }
+  async remove(path: string): Promise<void> {
+    this.files.delete(path);
+  }
 }
 
 const PLUGIN_DIR = '/data/plugins/puzzles';

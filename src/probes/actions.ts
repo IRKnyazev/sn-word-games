@@ -10,6 +10,7 @@ import {armP2, reportP2} from './p2';
 import {armP4} from './p4';
 import {runNetworkProbe} from './p5';
 import {runDownAsRows} from './p7';
+import {forgetToken, importToken, probeMiniFeed} from './p8';
 import {
   insertMarks,
   p6Status,
@@ -46,6 +47,27 @@ export function menuActions(sdkVersion: string): MenuAction[] {
       closesView: true,
       needs: [R],
       run: checkPuzzle,
+    },
+    {
+      id: 'nytimport',
+      section: 'NYT',
+      label: 'Import NYT token (nyt-s.txt)',
+      needs: [R, PERMISSION.write],
+      run: importToken,
+    },
+    {
+      id: 'nytforget',
+      section: 'NYT',
+      label: 'Forget NYT token',
+      needs: [],
+      run: forgetToken,
+    },
+    {
+      id: 'p8',
+      section: 'P8 NYT Mini feed (M2.0)',
+      label: "Fetch today's Mini (shape only)",
+      needs: [PERMISSION.internet],
+      run: probeMiniFeed,
     },
     {
       id: 'p7',

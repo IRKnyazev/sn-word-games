@@ -179,6 +179,8 @@ export interface Files {
   readUtf8(path: string): Promise<string>;
   size(path: string): Promise<number>;
   move(from: string, to: string): Promise<void>;
+  /** Deletes a file (no error if it is already gone). */
+  remove(path: string): Promise<void>;
 }
 
 export interface HttpResponse {
@@ -187,4 +189,12 @@ export interface HttpResponse {
   text(): Promise<string>;
 }
 
-export type Fetcher = (url: string, timeoutMs: number) => Promise<HttpResponse>;
+/**
+ * HTTPS GET. `headers` may carry a secret (the NYT token): implementations
+ * must never log them.
+ */
+export type Fetcher = (
+  url: string,
+  timeoutMs: number,
+  headers?: Readonly<Record<string, string>>,
+) => Promise<HttpResponse>;

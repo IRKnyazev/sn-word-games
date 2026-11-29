@@ -248,15 +248,20 @@ export const deviceFiles: Files = {
     }
     await RNFS.moveFile(from, to);
   },
+  remove: async path => {
+    if (await RNFS.exists(path)) {
+      await RNFS.unlink(path);
+    }
+  },
 };
 
-export const deviceFetch: Fetcher = async (url, timeoutMs) => {
+export const deviceFetch: Fetcher = async (url, timeoutMs, headers = {}) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: {Accept: 'application/json'},
+      headers: {Accept: 'application/json', ...headers},
     });
     // Read the body while the abort timer still runs.
     const body = await res.text();
