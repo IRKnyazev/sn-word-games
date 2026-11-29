@@ -5,6 +5,23 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-29 — Minute Cryptic: the website's own data (owner's choice)
+
+- **Decision (owner):** Minute Cryptic puzzles come from
+  minutecryptic.com's own (unpublished) addresses, for the owner's personal
+  use. The owner accepts that they can change without notice and may be
+  against the site's terms. It comes after Wordle (one milestone at a time).
+  As with the NYT: no login cookies sent, puzzle text kept only on the
+  device, never logged, never committed.
+- **Measured (structure only, from the cloud session):** the requests the
+  owner captured (`/puzzles?view=clues`, `/puzzles` with `rsc: 1`) answer
+  200 with a Next.js server-component payload of the page layout (about
+  3 KB): no clue, hint or answer fields. The home page HTML (22 KB) has
+  none either, so the puzzle loads by another request.
+- **Next:** the owner captures the request that loads today's puzzle;
+  then a device probe logs its shape, as P8 did for the NYT.
+- **Rejected for now:** reading the site's JavaScript to guess the address.
+
 ## 2026-11-29 — M3.1: Today's Wordle
 
 - **Decision:** Puzzles → Play → **Today's Wordle** fetches
