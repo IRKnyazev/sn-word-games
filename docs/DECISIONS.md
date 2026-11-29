@@ -5,6 +5,21 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-11-29 — M2.1 device results: M2 done
+
+Evidence: the owner's `log-latest.txt` (build 1042, 19:24–19:27) and a
+photo of the solved Mini. The owner: "everything is good, the speed is
+acceptable".
+
+- **Result:** Today's Mini fetched the feed (11.4 s on the first request of
+  the session, 58 ms after), drew the 5×5 page in 0.9 s, encoded it in
+  2.8 s (was 7.2 s), wrote it in 0.4 s, created and opened the note. CHECK
+  read every Down entry as a row and solved it; REVEAL's triangles landed
+  on the revealed squares; a second Today's Mini reopened the same note
+  without fetching a new copy of the puzzle. No clue text or answers in
+  the log.
+- **Decision:** M2 (live Mini) is done. The token stays unsent (not needed).
+
 ## 2026-11-29 — M2.1: Today's Mini
 
 Evidence: the owner's "Show log" photos of build 1037 (P8 shape and P9

@@ -5,10 +5,11 @@ pen on a real note page. The puzzle is the page's template; you write with
 NOTE's own ink; the plugin reads your letters when you tap a button printed on
 the page.
 
-Status: **M1, the offline Mini** (a bundled sample puzzle with CHECK and
-REVEAL), working on the owner's Manta. See `docs/DESIGN.md` for the plan,
+Status: **M2, the live Mini**: Puzzles → Play → Today's Mini gets the
+NYT's current Mini, draws its page on the Manta and opens it as a note,
+with CHECK and REVEAL (plus the bundled sample Mini from M1). See `docs/DESIGN.md` for the plan,
 `docs/DECISIONS.md` for decisions, `docs/SDK-NOTES.md` for the SDK facts we
-rely on, and the `docs/M1*-DEVICE-CHECKLIST.md` files for the device tests.
+rely on, and the `docs/M*-DEVICE-CHECKLIST.md` files for the device tests.
 
 ### Known limitations
 
