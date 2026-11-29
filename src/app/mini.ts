@@ -159,10 +159,13 @@ export async function currentPuzzlePage(
   const path = pathRes.value;
   const page = pageRes.value;
   const tpl = await ctx.sdk.getNotePageTemplate(path, page);
+  const name = tpl.ok ? (tpl.value as {name?: unknown} | null)?.name : null;
+  // A page added to the note has another template: it isn't the puzzle.
+  // The note's name is used only when the template can't be read.
   const id =
-    puzzleIdFromTemplate(
-      tpl.ok ? (tpl.value as {name?: unknown} | null)?.name : undefined,
-    ) ?? puzzleIdFromPath(path);
+    typeof name === 'string'
+      ? puzzleIdFromTemplate(name)
+      : puzzleIdFromPath(path);
   const puzzle = id ? await loadPuzzle(ctx, id) : null;
   if (!puzzle) {
     return 'This page is not a puzzle.';
@@ -754,7 +757,8 @@ export async function createGeometry(
   return created;
 }
 
-export type MarksOutcome = 'done' | 'failed' | 'no tap marks';
+/** 'unverified': written, but a fresh read found fewer of our marks. */
+export type MarksOutcome = 'done' | 'failed' | 'no tap marks' | 'unverified';
 
 /**
  * Replaces our marks on a page with new ones in one batch update (or an
@@ -766,7 +770,7 @@ export async function writeMarks(
   ctx: ProbeContext,
   w: MarksTarget,
   create: () => Promise<ElementLike[]>,
-  opts: {onlyIfTapMarks?: boolean} = {},
+  opts: {onlyIfTapMarks?: boolean; verify?: boolean} = {},
 ): Promise<MarksOutcome> {
   let created: ElementLike[] = [];
   try {
@@ -803,7 +807,19 @@ export async function writeMarks(
         created.length
       }: ${describe(res)}`,
     );
-    return res.ok ? 'done' : 'failed';
+    if (!res.ok) {
+      return 'failed';
+    }
+    if (opts.verify) {
+      // Did they land? Read the page again and count our marks.
+      const after = await scanMarks(ctx, w, {dots: false});
+      const landed = after?.marks.length ?? 0;
+      ctx.log.info(TAG, `marks: ${landed} of ${created.length} found after`);
+      if (landed < created.length) {
+        return 'unverified';
+      }
+    }
+    return 'done';
   } finally {
     ctx.sdk.recycle(created);
   }

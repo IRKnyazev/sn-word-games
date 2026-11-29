@@ -42,6 +42,24 @@ export function gameOfTemplate(name: unknown): Game | null {
 }
 
 /**
+ * Is the open page of a game note the game's own page? A page added to the
+ * note (scratch work) has another template; there the printed buttons'
+ * spots are just page. Unknown (template not readable): yes, by the name.
+ */
+export async function onGamePage(
+  ctx: ProbeContext,
+  path: string,
+): Promise<boolean> {
+  const page = await ctx.sdk.getCurrentPageNum();
+  if (!page.ok) {
+    return true;
+  }
+  const tpl = await ctx.sdk.getNotePageTemplate(path, page.value);
+  const name = tpl.ok ? (tpl.value as {name?: unknown} | null)?.name : null;
+  return typeof name !== 'string' || gameOfTemplate(name) !== null;
+}
+
+/**
  * The open page's game: by its template first (as each game finds its page),
  * then by the note's name. So a Wordle page in a note named like a Mini
  * still gets Wordle's CHECK, whose log holds counts only.

@@ -142,9 +142,31 @@ describe('page buttons', () => {
 
 describe('page buttons on puzzle notes', () => {
   const NOTE = '/storage/emulated/0/Note/SupernotePuzzles/Mini - sample-1.note';
+  const onPuzzle = {
+    getCurrentFilePath: async () => ok(NOTE),
+    getNotePageTemplate: async () =>
+      ok({name: 'user_mini-sample-1-0123456789', md5: 'x'}),
+  };
+
+  it('are just page on another page of the note (scratch work)', async () => {
+    const sdk = fakeSdk({
+      ...onPuzzle,
+      getNotePageTemplate: async () => ok({name: 'user_lined', md5: 'x'}),
+    });
+    const ctx = testContext(sdk);
+    const actions = noActions();
+    const handler = createMotionHandler(ctx, actions);
+    tapAt(handler, centreOf('READ'));
+    tapAt(handler, centreOf('TAP'));
+    await flush();
+    await flush();
+    expect(actions.check).not.toHaveBeenCalled();
+    expect(actions.reveal).not.toHaveBeenCalled();
+    expect(ctx.lines().join('\n')).toMatch(/another page/);
+  });
 
   it('the right-hand button is CHECK and shows its summary', async () => {
-    const sdk = fakeSdk({getCurrentFilePath: async () => ok(NOTE)});
+    const sdk = fakeSdk(onPuzzle);
     const ctx = testContext(sdk);
     const actions = {
       ...noActions(),
@@ -163,7 +185,7 @@ describe('page buttons on puzzle notes', () => {
   });
 
   it('the left-hand button is REVEAL and opens the view (no dialog)', async () => {
-    const sdk = fakeSdk({getCurrentFilePath: async () => ok(NOTE)});
+    const sdk = fakeSdk(onPuzzle);
     const ctx = testContext(sdk);
     const actions = noActions();
     const handler = createMotionHandler(ctx, actions);

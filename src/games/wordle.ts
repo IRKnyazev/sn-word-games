@@ -93,7 +93,10 @@ export function judgeWordle(
 export function wordleSummary(r: WordleResult): string {
   const lines: string[] = [];
   if (r.solvedAt !== null) {
-    lines.push(`Solved in ${r.solvedAt + 1}!`);
+    const guesses = r.rows.filter(
+      row => row.scores && row.index <= (r.solvedAt as number),
+    ).length;
+    lines.push(`Solved in ${guesses}!`);
   }
   for (const row of r.rows) {
     const n = row.index + 1;

@@ -213,10 +213,13 @@ export async function currentWordlePage(
     return "Couldn't tell which note is open.";
   }
   const tpl = await ctx.sdk.getNotePageTemplate(pathRes.value, pageRes.value);
+  const name = tpl.ok ? (tpl.value as {name?: unknown} | null)?.name : null;
+  // A page added to the note has another template: it isn't the game.
+  // The note's name is used only when the template can't be read.
   const date =
-    wordleDateFromTemplate(
-      tpl.ok ? (tpl.value as {name?: unknown} | null)?.name : undefined,
-    ) ?? wordleDateFromPath(pathRes.value);
+    typeof name === 'string'
+      ? wordleDateFromTemplate(name)
+      : wordleDateFromPath(pathRes.value);
   if (!date) {
     return 'This page is not a Wordle.';
   }
@@ -242,6 +245,8 @@ export async function currentWordlePage(
 
 export interface RowsRead {
   readings: RowReading[];
+  /** Pictures sitting on a tile square: all, and those we recognise as ours. */
+  tilePictures: {onTiles: number; ours: number; example: string | null};
   strokes: number;
   calls: number;
   failures: Record<string, number>;
@@ -356,6 +361,7 @@ export async function readRows(
     }
     return {
       readings,
+      tilePictures: tilePictures(w, infos),
       strokes: strokeIdx.length,
       calls,
       failures,
@@ -367,6 +373,42 @@ export async function readRows(
 }
 
 const OUR_TILE = /\/wtile-[a-z-]+-[0-9a-f]{10}\.png$/;
+
+const onTile = (w: WordlePage, b: Rect) =>
+  Object.values(w.layout.tileRects).some(
+    t =>
+      Math.abs(b.left - t.left) <= 2 &&
+      Math.abs(b.top - t.top) <= 2 &&
+      Math.abs(b.right - t.right) <= 2 &&
+      Math.abs(b.bottom - t.bottom) <= 2,
+  );
+
+/**
+ * Pictures exactly on tile squares, and how many of them we recognise by
+ * their file. If the note reports another path for our tiles than the one
+ * we gave (not yet measured on the device), CHECK must not stack new tiles
+ * on old ones. `example` is one such path with the folder kept, for the log
+ * (our own tile files; nothing about the answer).
+ */
+export function tilePictures(
+  w: WordlePage,
+  infos: readonly ElementInfo[],
+): RowsRead['tilePictures'] {
+  const on = infos.filter(
+    i =>
+      i.type === ELEMENT_TYPE.picture &&
+      i.bounds !== null &&
+      (i.layer === undefined || i.layer === 0) &&
+      onTile(w, i.bounds),
+  );
+  const ours = on.filter(i => OUR_TILE.test(i.picturePath ?? ''));
+  const other = on.find(i => !OUR_TILE.test(i.picturePath ?? ''));
+  return {
+    onTiles: on.length,
+    ours: ours.length,
+    example: other ? String(other.picturePath ?? '(none)') : null,
+  };
+}
 
 export function wordleTarget(w: WordlePage): MarksTarget {
   const tiles = Object.values(w.layout.tileRects).map(r => outset(r, 4));
@@ -456,11 +498,13 @@ async function createTiles(
       w.layout.tileRects[t.key],
       w.page,
     );
-    if (el.ok) {
-      created.push(el.value);
-    } else {
+    if (!el.ok) {
+      // All or nothing: a lost tile would also be lost from the page.
       ctx.log.warn(TAG, `createPictureElement ${describe(el)}`);
+      ctx.sdk.recycle(created);
+      return [];
     }
+    created.push(el.value);
   }
   // The hairline keeps the batch non-empty when nothing is shaded.
   created.push(
@@ -484,6 +528,12 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     ctx.log.warn(TAG, 'every recognition call failed', read.failures);
     return recognitionFailedMessage(read.failures);
   }
+  const tp = read.tilePictures;
+  if (tp.onTiles > tp.ours) {
+    // Our earlier tiles aren't recognised: adding more would stack them.
+    ctx.log.warn(TAG, 'tiles on the page not recognised as ours', tp);
+    return "The shading from the last CHECK wasn't recognised, so none was added. Please send the log.";
+  }
   const result = judgeWordle(read.readings, w.answer, ctx.date().getTime());
   // Counts only: the guesses and the answer stay out of the log.
   ctx.log.info(TAG, 'rows scored', {
@@ -496,8 +546,11 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     ),
     solvedAt: result.solvedAt,
   });
-  const outcome = await writeMarks(ctx, wordleTarget(w), () =>
-    createTiles(ctx, w, tilesFor(result)),
+  const outcome = await writeMarks(
+    ctx,
+    wordleTarget(w),
+    () => createTiles(ctx, w, tilesFor(result)),
+    {verify: true},
   );
   try {
     const state = await ctx.store.load(w.id, w.path);
@@ -519,6 +572,8 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
   const summary = wordleSummary(result);
   return outcome === 'done'
     ? summary
+    : outcome === 'unverified'
+    ? `${summary}\n(Some shading may not have landed; tap CHECK again.)`
     : `${summary}\n(Couldn't update the shading on the page.)`;
 }
 
@@ -546,9 +601,12 @@ export async function tidyWordleTapMarks(
   const tiles = tilesOnPage(w, found.ours);
   const outcome = await writeMarks(ctx, t, () => createTiles(ctx, w, tiles), {
     onlyIfTapMarks: true,
+    verify: true,
   });
   return outcome === 'done'
     ? 'Tidied the tap marks.'
+    : outcome === 'unverified'
+    ? 'Tidied the tap marks; some shading may be missing (tap CHECK to redraw it).'
     : outcome === 'no tap marks'
     ? 'No tap marks to tidy.'
     : "Couldn't tidy the tap marks.";

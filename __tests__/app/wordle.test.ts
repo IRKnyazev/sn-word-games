@@ -73,6 +73,48 @@ function tileEl(key: string, kind: string, numInPage: number): ElementLike {
   };
 }
 
+/**
+ * A page that changes when written to, so CHECK can see that its tiles
+ * landed (as on the device, where it reads the page again).
+ */
+function livePage(initial: ElementLike[]) {
+  const els = [...initial];
+  let next = 100_000;
+  const add = (created: readonly ElementLike[]) => {
+    for (const c of created) {
+      els.push({...c, layerNum: 0, numInPage: ++next});
+    }
+  };
+  return {
+    getElements: async () => ok([...els]),
+    insertPageElements: async (created: ElementLike[]) => {
+      add(created);
+      return ok(true);
+    },
+    batchUpdatePageElements: async (nums: number[], created: ElementLike[]) => {
+      for (const n of nums) {
+        const i = els.findIndex(e => e.numInPage === n);
+        if (i >= 0) {
+          els.splice(i, 1);
+        }
+      }
+      add(created);
+      return ok(true);
+    },
+    createGeometryElement: async (spec: any) =>
+      ok({
+        uuid: 'new-geo',
+        type: 700,
+        geometry: {
+          type: spec.type,
+          points: spec.points,
+          penColor: spec.penColor,
+          penType: spec.penType,
+        },
+      }),
+  };
+}
+
 function setup(
   elements: ElementLike[] = [],
   extra: Record<string, (...a: any[]) => unknown> = {},
@@ -83,7 +125,7 @@ function setup(
     getCurrentFilePath: async () => ok(NOTE),
     getNotePageTemplate: async () =>
       ok({name: `user_wordle-${DATE}-0123456789`, md5: 'x'}),
-    getElements: async () => ok(elements),
+    ...livePage(elements),
     recognize: byTags,
     createPictureElement: async (path: string, rect: unknown) =>
       ok({uuid: 'new-pic', type: 200, picture: {picturePath: path, rect}}),
@@ -285,8 +327,9 @@ describe('Wordle CHECK', () => {
     // PLANT against GLYPH: P is in the word elsewhere, L is in place.
     const {ctx, sdk} = setup(row(0, 'PLANT'));
     const msg = await checkWordle(ctx);
-    expect(msg).toMatch(/Read: PLANT\./);
+    expect(msg).toBe('Read: PLANT.');
     expect(tilesMade(sdk)).toEqual(['clear-light 0-0', 'clear-dark 0-1']);
+    expect(ctx.lines().join('\n')).toMatch(/3 of 3 found after/);
     // Two tiles and the white hairline, inserted together.
     const [[inserted]] = (sdk.insertPageElements as jest.Mock).mock.calls;
     expect(inserted).toHaveLength(3);
@@ -351,14 +394,68 @@ describe('Wordle CHECK', () => {
       type: 200,
       layerNum: 0,
       numInPage: 51,
-      picture: {picturePath: '/x.png', rect: layout.tileRects['0-2']},
+      picture: {
+        picturePath: '/x.png',
+        rect: {left: 100, top: 2000, right: 400, bottom: 2200},
+      },
     };
     const {ctx, sdk} = setup([...row(0, 'PLANT'), old, theirs]);
-    await checkWordle(ctx);
+    expect(await checkWordle(ctx)).toBe('Read: PLANT.');
     const [[nums, created]] = (sdk.batchUpdatePageElements as jest.Mock).mock
       .calls;
     expect(nums).toEqual([50]);
     expect(created).toHaveLength(3);
+  });
+
+  it('adds no tiles when pictures on the squares are not recognised as ours', async () => {
+    // As if the note reported another path for our earlier tiles.
+    const copy: ElementLike = {
+      uuid: 'copy',
+      type: 200,
+      layerNum: 0,
+      numInPage: 51,
+      picture: {
+        picturePath: '/notes/cache/img1.png',
+        rect: layout.tileRects['0-1'],
+      },
+    };
+    const {ctx, sdk} = setup([...row(0, 'PLANT'), copy]);
+    expect(await checkWordle(ctx)).toMatch(
+      /wasn't recognised, so none was added/,
+    );
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+    expect(ctx.lines().join('\n')).toMatch(/\/notes\/cache\/img1\.png/);
+  });
+
+  it('says so when the tiles did not all land', async () => {
+    const {ctx} = setup(row(0, 'PLANT'), {
+      insertPageElements: async () => ok(true), // reports ok, adds nothing
+    });
+    expect(await checkWordle(ctx)).toMatch(
+      /may not have landed; tap CHECK again/,
+    );
+  });
+
+  it('writes nothing if a tile cannot be made', async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'), {
+      createPictureElement: async () => fail(500, 'no'),
+    });
+    expect(await checkWordle(ctx)).toMatch(/Couldn't update the shading/);
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+  });
+
+  it('counts guesses, not rows, when solved', async () => {
+    const {ctx} = setup(row(1, 'GLYPH'));
+    expect(await checkWordle(ctx)).toMatch(/^Solved in 1!/);
+  });
+
+  it('on a page added to the Wordle note, does nothing', async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'), {
+      getNotePageTemplate: async () => ok({name: 'user_lined', md5: 'x'}),
+    });
+    expect(await checkWordle(ctx)).toBe('This page is not a Wordle.');
+    expect(sdk.recognize).not.toHaveBeenCalled();
   });
 
   it('changes nothing when every recognition call fails', async () => {

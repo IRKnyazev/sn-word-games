@@ -5,7 +5,7 @@
  * note and when canHandwrite() isn't false (taps through the top menu).
  * Silent on other notes unless P4 logging is armed.
  */
-import {isGameNotePath} from '../app/games';
+import {isGameNotePath, onGamePage} from '../app/games';
 import {contains} from '../layout/geometry';
 import {miniLayout} from '../layout/mini';
 import {MANTA_PAGE, probeZones} from '../layout/probe';
@@ -125,7 +125,13 @@ export async function handleTap(
       : kind === 'puzzle'
       ? PUZZLE_ZONES
       : [];
-  const button = zones.find(z => contains(z.rect, tap.at))?.id ?? null;
+  const hit = zones.find(z => contains(z.rect, tap.at))?.id ?? null;
+  // On a game note, only the game's own page has the buttons.
+  const otherPage =
+    hit !== null && kind === 'puzzle' && path.ok
+      ? !(await onGamePage(ctx, path.value))
+      : false;
+  const button = otherPage ? null : hit;
   // The note must say it is on screen and taking handwriting. An error
   // (e.g. 118 "handwriting app not open" in the file manager, where the
   // keyboard sits over the buttons) or false (a menu over the page) blocks.
@@ -146,7 +152,7 @@ export async function handleTap(
       {
         path: path.ok ? path.value : describe(path),
         canHandwrite: hw.ok ? hw.value : describe(hw),
-        note: kind,
+        note: otherPage ? `${kind}, another page` : kind,
         debounced,
         busy,
       },

@@ -86,6 +86,10 @@ export async function shadeTileTest(ctx: ProbeContext): Promise<string> {
         const strokes = after.value.filter(e => e.type === ELEMENT_TYPE.stroke);
         ctx.log.info(TAG, 'page after shading', {
           pictures: pictures.length,
+          // Which path the note reports for our tiles (Wordle finds its
+          // tiles by this; M3.1 review).
+          paths: pictures.map(p => p.picture?.picturePath ?? '(none)'),
+          rects: pictures.map(p => p.picture?.rect ?? null),
           strokes: strokes.length,
           order: after.value
             .map(e =>

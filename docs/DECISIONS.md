@@ -46,6 +46,15 @@ are recorded in the first entry below.
   squares were inked and read, and correct+present counts. The dialog text
   (it shows the guesses) is no longer logged by the runner for Wordle CHECK
   or the menu's CHECK (`RunOptions.logSummary`).
+- **Review (M3.1):** our tiles are found by their file path, which the
+  device hasn't been seen to report back yet (P10 now logs it). Until then
+  CHECK adds no tiles if pictures sit on the squares that aren't recognised
+  as ours (no stacking), reads the page again after writing and says when
+  tiles didn't all land, and makes all tiles or none. A page added to a
+  game note (another template) is just page: its button spots don't fire,
+  for the Mini too. "Solved in N" counts guesses, not rows.
+- **Accepted:** the menu's "CHECK this puzzle" no longer logs the Mini's
+  dialog text either (the printed button still does).
 - **Rejected:** Matching a look-alike against the answer (the answer would
   decide what was read); showing the answer on the page.
 

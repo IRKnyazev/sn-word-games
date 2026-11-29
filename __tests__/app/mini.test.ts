@@ -115,15 +115,32 @@ describe('startPuzzle', () => {
 });
 
 describe('currentPuzzlePage', () => {
-  it('finds the puzzle by template name, or by file name', async () => {
+  it('finds the puzzle by template name, or by file name if the template is unreadable', async () => {
     const byTemplate = await currentPuzzlePage(testContext(fakeSdk(onPuzzle)));
     expect(typeof byTemplate === 'object' && byTemplate.puzzle.id).toBe(
       'sample-1',
     );
     const byPath = await currentPuzzlePage(
-      testContext(fakeSdk({getCurrentFilePath: async () => ok(NOTE)})),
+      testContext(
+        fakeSdk({
+          getCurrentFilePath: async () => ok(NOTE),
+          getNotePageTemplate: async () => fail(118, 'not open'),
+        }),
+      ),
     );
     expect(typeof byPath === 'object' && byPath.puzzle.id).toBe('sample-1');
+  });
+
+  it('a page added to the puzzle note (another template) is not the puzzle', async () => {
+    const added = await currentPuzzlePage(
+      testContext(
+        fakeSdk({
+          getCurrentFilePath: async () => ok(NOTE),
+          getNotePageTemplate: async () => ok({name: 'user_lined', md5: 'x'}),
+        }),
+      ),
+    );
+    expect(added).toBe('This page is not a puzzle.');
   });
 
   it('says when the page is not a puzzle', async () => {
