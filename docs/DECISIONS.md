@@ -24,10 +24,10 @@ Evidence: the owner's log (build 1066) and photo after tapping DOWN.
 - **Recognition at 153 px squares:** a full 10×9 Midi read with one square
   unread and nothing misread; solved on the second CHECK.
 
-## 2026-12-05 — Not planned: Spelling Bee, Strands
+## 2026-12-05 — Not planned: Spelling Bee, Strands, Letter Boxed
 
-- **Decision (owner):** no Spelling Bee and no Strands; the owner plays
-  them on the phone.
+- **Decision (owner):** no Spelling Bee, no Strands and no Letter Boxed;
+  the owner plays them on the phone.
 
 ## 2026-12-05 — Midi device results; one list at a time (layout 2)
 

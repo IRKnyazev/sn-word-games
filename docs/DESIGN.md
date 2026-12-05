@@ -183,7 +183,6 @@ Requires firmware Chauvet **3.30.45 or later**; developed on 3.31.45.
 | Wordle | Legend, 6 rows × 5 squares, keyboard, CHECK, REVEAL | Write a guess per row, tap CHECK | Reads each row, scores it (no word list), shades squares and tried keys with grey pictures; REVEAL shows the answer on screen | M3 |
 | Crossword | Grid page + clues page | Same as Mini | Same | M4 |
 | Minute Cryptic | Clue + letter boxes + HINT | Write the answer | Check; hints one step at a time | after M3 (website's own data) |
-| Letter Boxed | Letter square | Draw lines through letters | Maps the path → letters | M5 (needs stroke paths, not OCR) |
 | Connections | 4×4 words | Circle or tick 4 words, tap SUBMIT | Maps marks → words | M5 (or the plugin UI) |
 
 ## 5. Unknowns (answered by M0)
@@ -212,7 +211,7 @@ fineliner pen type before recognising helps single letters.
 - **M2 — Live Mini.** NYT fetch (NYT-S cookie entered once, stored privately).
 - **M3 — Wordle.** Today's Wordle, grey tiles, no guess refused (M3.1, in test).
 - **M4 — Full crossword**, clues on a separate page; maybe the floating clue bar.
-- **M5 — Letter Boxed, Connections.** (Spelling Bee and Strands: not planned, owner's choice.)
+- **M5 — Connections.** (Spelling Bee, Strands and Letter Boxed: not planned, owner's choice.)
 - **Minute Cryptic:** after M3, from the website's own data (owner's choice,
   2026-11-29; see DECISIONS). The address that loads the puzzle is still
   to be captured.
