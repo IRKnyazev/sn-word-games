@@ -9,6 +9,7 @@
  * stays imported for a later native request that refuses redirects.
  * Logs carry statuses and sizes only.
  */
+import type {GridKind} from '../model/grid';
 import type {ProbeContext} from '../probes/context';
 import {fileTokenStore, type TokenStore} from './token';
 
@@ -22,7 +23,14 @@ export function hostOf(url: string | undefined): string | null {
 }
 
 export function miniUrl(date?: string): string {
-  return date ? `${MINI_BASE}/mini/${date}.json` : `${MINI_BASE}/mini.json`;
+  return crosswordUrl('mini', date);
+}
+
+/** The Mini's or the Midi's feed: today's, or a date's (same v6 shape). */
+export function crosswordUrl(kind: GridKind, date?: string): string {
+  return date
+    ? `${MINI_BASE}/${kind}/${date}.json`
+    : `${MINI_BASE}/${kind}.json`;
 }
 
 export const BASE_HEADERS: Readonly<Record<string, string>> = {
@@ -63,8 +71,13 @@ export function wordleUrl(date: string): string {
 export async function fetchJson(
   ctx: ProbeContext,
   date: string | undefined,
+  kind: GridKind = 'mini',
 ): Promise<Fetched> {
-  return fetchUrl(ctx, miniUrl(date), date ?? 'today');
+  return fetchUrl(
+    ctx,
+    crosswordUrl(kind, date),
+    `${kind === 'mini' ? '' : `${kind} `}${date ?? 'today'}`,
+  );
 }
 
 /** GETs a feed URL without the token. Never accepts an off-site answer. */
@@ -108,8 +121,9 @@ export async function fetchUrl(
 export async function fetchMiniFeed(
   ctx: ProbeContext,
   date?: string,
+  kind: GridKind = 'mini',
 ): Promise<FeedResult> {
-  const r = await fetchJson(ctx, date);
+  const r = await fetchJson(ctx, date, kind);
   if (r.status === null) {
     return {
       ok: false,

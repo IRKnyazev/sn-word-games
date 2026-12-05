@@ -5,6 +5,20 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-05 — The Midi, on one page
+
+- **Owner's request:** the Midi before Minute Cryptic.
+- **Measured (cloud session, shape only):** `v6/puzzle/midi.json` and
+  `midi/<date>.json` answer without the token in the Mini's shape; that
+  day 10×9 with 35 clues.
+- **Decision (owner's choice, of one page or grid + clue page):** one page.
+  Squares shrink from 130 px in 5 px steps (not below 100 px) and clue text
+  from 28 to 24 px until the clues, flowing Across then Down through two
+  columns, end above the buttons. The Mini's page is unchanged (its
+  template is byte-for-byte the same). Plan: `docs/MIDI-PLAN.md`.
+- **Next (owner's idea):** explore switching the clue area between Across
+  and Down on the one page.
+
 ## 2026-12-05 — M3.5 device results: Wordle done
 
 Evidence: the owner's log (build 1058) and a photo of the Mini's prompt.

@@ -216,7 +216,8 @@ export function RevealScreen({
     );
   }
 
-  const cell = 96;
+  // The Midi is 10+ squares wide: the squares shrink to fit the screen.
+  const cell = Math.min(96, Math.floor(900 / puzzle.width));
   return (
     <View style={styles.root}>
       <View style={styles.topBar}>

@@ -1,7 +1,7 @@
 /** The Probes menu: what each button does and the permissions it needs. */
 import {checkGame} from '../app/games';
 import {startPuzzle} from '../app/mini';
-import {startTodaysMini} from '../app/today';
+import {startTodaysMidi, startTodaysMini} from '../app/today';
 import {startTodaysWordle} from '../app/wordle';
 import {SAMPLE_MINI} from '../puzzles/sample';
 import {PERMISSION, type Permission} from '../sdk/types';
@@ -46,6 +46,13 @@ export function menuActions(sdkVersion: string): MenuAction[] {
       label: "Today's Mini",
       needs: [R, PERMISSION.write, PERMISSION.internet],
       run: startTodaysMini,
+    },
+    {
+      id: 'midi',
+      section: 'Play',
+      label: "Today's Midi",
+      needs: [R, PERMISSION.write, PERMISSION.internet],
+      run: startTodaysMidi,
     },
     {
       id: 'wordle',

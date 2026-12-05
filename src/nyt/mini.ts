@@ -14,9 +14,22 @@
  */
 import {
   buildGridPuzzle,
+  type GridKind,
   type GridPuzzle,
   type GridPuzzleDef,
 } from '../model/grid';
+
+/** Largest grid side each kind may have (the Midi measured 10×9). */
+const MAX_SIDE: Record<GridKind, number> = {mini: 9, midi: 15};
+
+/** "nyt-YYYY-MM-DD" for a Mini, "nyt-midi-YYYY-MM-DD" for a Midi. */
+export function nytPuzzleId(date: string, kind: GridKind = 'mini'): string {
+  return kind === 'mini' ? `nyt-${date}` : `nyt-${kind}-${date}`;
+}
+
+export function kindName(kind: GridKind): string {
+  return kind === 'midi' ? 'Midi' : 'Mini';
+}
 
 export type FeedProblem =
   | 'shape' // not the JSON we know
@@ -116,7 +129,10 @@ export function longDate(ymd: string): string {
 }
 
 /** Turns the feed into a puzzle definition (validated again by buildGridPuzzle). */
-export function parseMiniFeed(json: unknown): GridPuzzleDef {
+export function parseMiniFeed(
+  json: unknown,
+  kind: GridKind = 'mini',
+): GridPuzzleDef {
   if (!isObject(json) || !Array.isArray(json.body) || !isObject(json.body[0])) {
     throw new FeedError('shape', 'no body[0]');
   }
@@ -136,7 +152,8 @@ export function parseMiniFeed(json: unknown): GridPuzzleDef {
   ) {
     throw new FeedError('shape', 'no dimensions');
   }
-  if (width < 3 || height < 3 || width > 9 || height > 9) {
+  const max = MAX_SIDE[kind];
+  if (width < 3 || height < 3 || width > max || height > max) {
     throw new FeedError('size', `grid ${width}×${height}`);
   }
   const cells = body.cells;
@@ -244,8 +261,9 @@ export function parseMiniFeed(json: unknown): GridPuzzleDef {
     ? json.constructors.filter((x): x is string => typeof x === 'string')
     : [];
   return {
-    id: `nyt-${date}`,
-    title: `The Mini · ${longDate(date)}`,
+    id: nytPuzzleId(date, kind),
+    kind,
+    title: `The ${kindName(kind)} · ${longDate(date)}`,
     byline:
       constructors.length > 0 ? constructors.join(' & ') : 'The New York Times',
     rows,

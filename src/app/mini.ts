@@ -67,17 +67,19 @@ import {emptyState, type PuzzleState} from '../state/store';
 const TAG = 'mini';
 
 export function puzzleNotePath(
-  p: Pick<GridPuzzle, 'id'>,
+  p: Pick<GridPuzzle, 'id'> & {kind?: GridPuzzle['kind']},
   root: string,
 ): string {
-  return `${noteDir(root)}/Mini - ${p.id}.note`;
+  return `${noteDir(root)}/${p.kind === 'midi' ? 'Midi' : 'Mini'} - ${
+    p.id
+  }.note`;
 }
 
 /** The puzzle id a note path belongs to, or null. */
 export function puzzleIdFromPath(
   path: string | null | undefined,
 ): string | null {
-  const m = /\/Note\/SupernotePuzzles\/Mini - ([A-Za-z0-9_-]+)\.note$/i.exec(
+  const m = /\/Note\/SupernotePuzzles\/Mi[nd]i - ([A-Za-z0-9_-]+)\.note$/i.exec(
     path ?? '',
   );
   return m ? m[1] : null;
@@ -88,7 +90,7 @@ export function puzzleIdFromTemplate(name: unknown): string | null {
   if (typeof name !== 'string') {
     return null;
   }
-  const m = /mini-([A-Za-z0-9_-]+?)-[0-9a-f]{10}$/.exec(name);
+  const m = /mi[nd]i-([A-Za-z0-9_-]+?)-[0-9a-f]{10}$/.exec(name);
   return m ? m[1] : null;
 }
 

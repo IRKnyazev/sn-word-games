@@ -21,9 +21,12 @@ export interface Entry {
   answer: string;
 }
 
+/** Which NYT crossword a grid puzzle is (the Midi gets its own page layout). */
+export type GridKind = 'mini' | 'midi';
+
 export interface GridPuzzle {
   id: string;
-  kind: 'mini';
+  kind: GridKind;
   title: string;
   /** Who made it (shown on the page). */
   byline: string;
@@ -38,6 +41,8 @@ export interface GridPuzzle {
 
 export interface GridPuzzleDef {
   id: string;
+  /** Default 'mini'. */
+  kind?: GridKind;
   title: string;
   byline: string;
   /** Rows of answer letters, '#' for blocks. */
@@ -117,7 +122,7 @@ export function buildGridPuzzle(def: GridPuzzleDef): GridPuzzle {
   }
   return {
     id: def.id,
-    kind: 'mini',
+    kind: def.kind ?? 'mini',
     title: def.title,
     byline: def.byline,
     width,
