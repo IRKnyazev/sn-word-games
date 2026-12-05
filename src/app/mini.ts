@@ -572,33 +572,56 @@ export function isPanelPicture(w: PuzzlePage, i: ElementInfo): boolean {
     i.bounds !== null &&
     (i.numInPage ?? 0) >= 1 &&
     (i.layer === undefined || i.layer === 0) &&
-    (sameRect(i.bounds, cp.rect) || sameRect(i.bounds, cp.tabsRect))
+    (sameRect(i.bounds, cp.rect) ||
+      (cp.version === 2
+        ? sameRect(i.bounds, cp.tabsRect)
+        : sameRect(i.bounds, cp.tabs.across.rect) ||
+          sameRect(i.bounds, cp.tabs.down.rect)))
   );
 }
 
-/** Which list a Midi page shows now: Down if its pictures are there. */
+/**
+ * Which list a Midi page shows now: on version 3 pages, the list whose tab
+ * carries the chosen tab's picture (Across if none). Version 2 pages always
+ * show Across now (their Down picture couldn't hide the printed list).
+ */
 export function shownList(
   w: PuzzlePage,
   ours: readonly ElementInfo[],
 ): 'across' | 'down' {
-  return ours.some(i => isPanelPicture(w, i)) ? 'down' : 'across';
+  const cp = w.layout.cluePanel;
+  if (!cp || cp.version === 2) {
+    return 'across';
+  }
+  return ours.some(
+    i =>
+      i.type === ELEMENT_TYPE.picture &&
+      i.bounds !== null &&
+      sameRect(i.bounds, cp.tabs.down.rect),
+  )
+    ? 'down'
+    : 'across';
 }
 
 const panelPaths = new Map<string, string>();
 
-/** The Down list's two pictures, drawn on the device once and kept. */
+/**
+ * The list on show and its chosen tab, as two pictures drawn on the device
+ * once and kept (version 3 pages; none on version 2).
+ */
 async function panelPictures(
   ctx: ProbeContext,
   w: PuzzlePage,
+  shown: 'across' | 'down',
 ): Promise<ElementLike[] | null> {
   const cp = w.layout.cluePanel;
-  if (!cp) {
+  if (!cp || cp.version === 2) {
     return [];
   }
   const out: ElementLike[] = [];
   for (const [what, shapes, rect] of [
-    ['list', cp.downShapes, cp.rect],
-    ['tabs', cp.downTabShapes, cp.tabsRect],
+    [`list-${shown}`, cp.lists[shown], cp.rect],
+    [`tab-${shown}`, cp.tabs[shown].shapes, cp.tabs[shown].rect],
   ] as const) {
     const k = `${w.puzzle.id}-${what}-${rect.top}-${rect.bottom}`;
     let path = panelPaths.get(k);
@@ -635,7 +658,7 @@ async function createPageMarks(
   marks: readonly MarkSpec[],
   shown: 'across' | 'down',
 ): Promise<ElementLike[]> {
-  const pics = shown === 'down' ? await panelPictures(ctx, w) : [];
+  const pics = await panelPictures(ctx, w, shown);
   if (pics === null) {
     return [];
   }
@@ -660,6 +683,12 @@ export async function switchClues(
     ctx.log.info(TAG, 'switch: this page shows every clue');
     return '';
   }
+  // Version 2 pages (one build only) can't switch; writing clears the Down
+  // pictures they may carry.
+  const old = w.layout.cluePanel.version === 2;
+  if (old) {
+    to = 'across';
+  }
   const found = await scanMarks(ctx, miniTarget(w), {dots: false});
   const state = await loadStateOrNull(ctx, w);
   const revealed = new Set([
@@ -679,6 +708,9 @@ export async function switchClues(
     {verify: true},
   );
   ctx.log.info(TAG, `switch to ${to}: ${outcome}`);
+  if (old) {
+    return "This Midi page was made by an earlier build and can't switch lists. Delete the note and open Today's Midi again.";
+  }
   return outcome === 'done' || outcome === 'unverified'
     ? ''
     : `Couldn't show the ${to === 'down' ? 'Down' : 'Across'} clues.`;

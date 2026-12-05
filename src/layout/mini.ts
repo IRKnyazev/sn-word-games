@@ -36,11 +36,21 @@ export interface MiniLayout {
 }
 
 export interface CluePanel {
-  /** Where the Down list's picture goes. */
+  /**
+   * 2: Across printed and Down laid over it (didn't work on the Manta: a
+   * placed picture's white is see-through, so the lists overlapped; M3.6
+   * device test). 3: the panel is printed empty and the list on show is
+   * laid into it; the chosen tab gets a dark grey picture.
+   */
+  version: number;
+  /** Where a list's picture goes. */
   rect: Rect;
-  /** Where the tabs' picture (DOWN chosen) goes. */
+  /** Each list, in page coordinates. */
+  lists: Record<'across' | 'down', Shape[]>;
+  /** The chosen look of each tab (version 3), in page coordinates. */
+  tabs: Record<'across' | 'down', {rect: Rect; shapes: Shape[]}>;
+  /** Version 2: the tabs' picture (DOWN chosen) and where it went. */
   tabsRect: Rect;
-  /** The Down list, and the tabs with DOWN chosen, in page coordinates. */
   downShapes: Shape[];
   downTabShapes: Shape[];
 }
@@ -60,7 +70,7 @@ export const MIDI_TAB_ZONES: Zone[] = [
 ];
 
 /** New Midi pages: one list at a time (owner's request, 2026-12-05). */
-export const MIDI_LAYOUT_VERSION = 2;
+export const MIDI_LAYOUT_VERSION = 3;
 
 const PANEL_STYLES = [
   {size: 32, line: 41, gap: 9},
@@ -68,6 +78,8 @@ const PANEL_STYLES = [
   {size: 24, line: 31, gap: 6},
 ] as const;
 const PANEL_LIMIT = 2240;
+/** The chosen tab's fill (the Wordle's dark grey). */
+const CHOSEN_TAB_GREY = 0x9d;
 
 type PanelStyle = (typeof PANEL_STYLES)[number];
 
@@ -484,7 +496,7 @@ export function miniLayout(
       });
       return out;
     };
-    const tabShapes = (chosen: 'ACROSS' | 'DOWN'): Shape[] =>
+    const tabShapes = (chosen: 'ACROSS' | 'DOWN' | 'NONE'): Shape[] =>
       MIDI_TAB_ZONES.flatMap(z => {
         const on = z.id === chosen;
         const r = R(
@@ -512,10 +524,51 @@ export function miniLayout(
           },
         ] as Shape[];
       });
+    const across = listShapes('across');
     const downShapes = listShapes('down');
-    shapes.push(...listShapes('across'), ...tabShapes('ACROSS'));
+    // The chosen tab (version 3): dark grey with black text, no white, as
+    // a placed picture's white is see-through.
+    const chosenTab = (id: 'ACROSS' | 'DOWN') => {
+      const z = MIDI_TAB_ZONES.find(t => t.id === id) as Zone;
+      const r = R(
+        z.rect.left,
+        z.rect.top,
+        z.rect.right - z.rect.left,
+        z.rect.bottom - z.rect.top,
+      );
+      return {
+        rect: r,
+        shapes: [
+          {
+            kind: 'rect',
+            rect: r,
+            strokeWidth: Math.max(1, u(4)),
+            stroke: 0,
+            fill: CHOSEN_TAB_GREY,
+          },
+          {
+            kind: 'text',
+            at: {x: u((z.rect.left + z.rect.right) / 2), y: u(2360)},
+            text: z.label,
+            size: u(40),
+            weight: 700,
+            anchor: 'middle',
+            grey: 0,
+          },
+        ] as Shape[],
+      };
+    };
+    if (midiVersion === 2) {
+      shapes.push(...across, ...tabShapes('ACROSS'));
+    } else {
+      // Version 3: an empty panel; both tabs printed as not chosen.
+      shapes.push(...tabShapes('NONE'));
+    }
     cluePanel = {
+      version: midiVersion,
       rect: R(100, panel.panelTop, 1720, PANEL_LIMIT + 10 - panel.panelTop),
+      lists: {across, down: downShapes},
+      tabs: {across: chosenTab('ACROSS'), down: chosenTab('DOWN')},
       tabsRect: R(640, 2280, 640, 130),
       downShapes,
       downTabShapes: tabShapes('DOWN'),

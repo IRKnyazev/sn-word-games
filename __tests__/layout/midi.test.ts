@@ -124,14 +124,19 @@ describe('Midi layout limits', () => {
   });
 });
 
-describe('the Midi with one list at a time (version 2, new pages)', () => {
+describe('the Midi with one list at a time (version 3, new pages)', () => {
   const p = buildGridPuzzle({...MIDI_DEF, id: 'nyt-midi-2026-11-29'});
   const lay = miniLayout(p);
   const panel = lay.cluePanel!;
 
   it('is what new Midi pages get, with bigger squares than version 1', () => {
-    expect(MIDI_LAYOUT_VERSION).toBe(2);
-    expect(panel).toBeDefined();
+    expect(MIDI_LAYOUT_VERSION).toBe(3);
+    expect(panel.version).toBe(3);
+    // The panel is printed empty: no clue text on the template.
+    const clueTexts = new Set(p.entries.map(e => e.clue));
+    expect(
+      lay.page.shapes.some(sh => sh.kind === 'text' && clueTexts.has(sh.text)),
+    ).toBe(false);
     const c = lay.page.cells[0].rect;
     expect(c.right - c.left).toBeGreaterThan(planMidi(p).cell);
     expect(c.right - c.left).toBeGreaterThanOrEqual(145);

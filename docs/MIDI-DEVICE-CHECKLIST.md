@@ -2,13 +2,14 @@
 
 1. Install the newest green CI build from the `midi` branch (Artifacts,
    don't unzip, Add Plugin), restart. Open Puzzles once and allow access.
-2. Today's Midi note from before keeps every clue (older layout). To see
-   the new page: delete "Midi - nyt-midi-<date>" and open Puzzles →
-   **Play → Today's Midi** again (or wait for tomorrow's). The page has a
-   bigger grid, the Across clues, and ACROSS / DOWN tabs between REVEAL and
-   CHECK. Photo, please.
-3. Tap **DOWN** (pen or finger): the Down clues replace the Across ones and
-   the DOWN tab turns black. Note how long it takes. Tap **ACROSS**: back.
+2. Delete today's "Midi - nyt-midi-<date>" note (made by an earlier
+   build) and open Puzzles → **Play → Today's Midi** again. The page has a
+   bigger grid, the Across clues laid into the panel, and ACROSS (dark grey)
+   / DOWN tabs between REVEAL and CHECK. If the panel is empty, tap ACROSS.
+   Photo, please.
+3. Tap **DOWN** (pen or finger): the Down clues replace the Across ones
+   (nothing overlapping) and the DOWN tab turns dark grey. Tap **ACROSS**:
+   back. Photo of each, please.
 4. Fill in some answers and **CHECK** (while Down is on show): ticks and
    crosses appear on the Down clues; Down stays on show. Switch to ACROSS:
    the ticks follow.

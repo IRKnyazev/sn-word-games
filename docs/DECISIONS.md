@@ -5,6 +5,30 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-05 — Midi tabs, take 2: a placed picture's white is see-through
+
+Evidence: the owner's log (build 1066) and photo after tapping DOWN.
+
+- **Measured:** the switch itself worked (0.5–0.6 s per tab tap, pictures
+  found again by position), but the Down list showed through the printed
+  Across one, and both tabs went black. A placed picture's pure white is
+  see-through on the Manta; its other pixels cover the page (this also
+  explains the M3.2 photo: the faded Wordle keys' grey letters sat over the
+  printed black ones). **Decision:** new Midi pages (layout version 3,
+  `midi-L3c…`) print the clue panel empty; the list on show is laid into it
+  as a picture (Across when the note opens; the ACROSS tab lays it in if
+  the note wasn't ready), and the chosen tab gets a dark grey picture (no
+  white in it). Version 2 pages (one build) can't switch: a tab tap or a
+  CHECK clears their Down pictures, and the dialog says to make the Midi
+  again.
+- **Recognition at 153 px squares:** a full 10×9 Midi read with one square
+  unread and nothing misread; solved on the second CHECK.
+
+## 2026-12-05 — Not planned: Spelling Bee, Strands
+
+- **Decision (owner):** no Spelling Bee and no Strands; the owner plays
+  them on the phone.
+
 ## 2026-12-05 — Midi device results; one list at a time (layout 2)
 
 Evidence: the owner's log (build 1065) and a photo of the Midi page.

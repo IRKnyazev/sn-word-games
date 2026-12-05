@@ -55,8 +55,9 @@ describe("Today's Midi", () => {
   it('fetches midi.json, keeps it, draws one page, makes "Midi - …" and opens it', async () => {
     const {ctx, sdk, urls, files} = setup();
     const msg = await startTodaysMidi(ctx);
+    // The note isn't current in this fake, so the Across list waits for a tab.
     expect(msg).toBe(
-      'The Midi · Sunday, November 29, 2026: write your answers, then tap CHECK.',
+      'Tap ACROSS or DOWN to show the clues.\nThe Midi · Sunday, November 29, 2026: write your answers, then tap CHECK.',
     );
     expect(urls).toEqual([expect.stringMatching(/\/puzzle\/midi\.json$/)]);
     expect(files.written.has(`${PRIVATE}/nyt/midi-${DATE}.json`)).toBe(true);
@@ -65,7 +66,7 @@ describe("Today's Midi", () => {
     // The name records the layout printed (square size, clue style).
     expect(params.template).toMatch(
       new RegExp(
-        `/MyStyle/SupernotePuzzles/midi-L2c\\d+s\\d-${ID}-[0-9a-f]{10}\\.png$`,
+        `/MyStyle/SupernotePuzzles/midi-L3c\\d+s\\d-${ID}-[0-9a-f]{10}\\.png$`,
       ),
     );
     const name = `user_${params.template
@@ -77,7 +78,7 @@ describe("Today's Midi", () => {
       buildGridPuzzle(parseMiniFeed(feedFrom(MIDI_DEF, DATE), 'midi')),
     );
     expect(midiLayoutFromTemplate(name)).toEqual({
-      version: 2,
+      version: 3,
       cell: plan.cell,
       style: plan.styleIndex,
     });
@@ -172,7 +173,7 @@ describe('switching the Midi clue list (one list at a time)', () => {
   );
   const layout = miniLayout(puzzle);
   const plan = planMidiPanel(puzzle);
-  const TEMPLATE = `user_midi-L2c${plan.cell}s${plan.styleIndex}-${ID}-0123456789`;
+  const TEMPLATE = `user_midi-L3c${plan.cell}s${plan.styleIndex}-${ID}-0123456789`;
 
   /** A page that changes when written to (pictures keep their rect). */
   function livePage(initial: ElementLike[]) {
@@ -242,14 +243,55 @@ describe('switching the Midi clue list (one list at a time)', () => {
   const pictures = (els: ElementLike[]) =>
     els.filter(e => e.type === 200).map(e => e.picture!.rect);
 
-  it('DOWN lays the Down list and the tabs over the page; ACROSS takes them away', async () => {
+  it('lays the list on show into the empty panel and shades its tab', async () => {
     const {ctx, live} = onMidi();
+    const cp = layout.cluePanel!;
+    expect(cp.version).toBe(3);
     expect(await switchClues(ctx, 'down')).toBe('');
-    expect(pictures(live.els)).toEqual([
-      layout.cluePanel!.rect,
-      layout.cluePanel!.tabsRect,
-    ]);
+    expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.down.rect]);
     expect(await switchClues(ctx, 'across')).toBe('');
+    expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.across.rect]);
+  });
+
+  it("doesn't use pure white in the chosen tab (a picture's white is see-through)", () => {
+    for (const t of Object.values(layout.cluePanel!.tabs)) {
+      for (const sh of t.shapes) {
+        expect(
+          sh.kind === 'rect' ? sh.fill : sh.kind === 'text' ? sh.grey : 0,
+        ).not.toBe(0xff);
+      }
+    }
+  });
+
+  it('a page from the build that printed Across (version 2) only clears its Down pictures', async () => {
+    const live = livePage([]);
+    const old = `user_midi-L2c${plan.cell}s${plan.styleIndex}-${ID}-0123456789`;
+    const v2 = miniLayout(puzzle, undefined, {
+      version: 2,
+      cell: plan.cell,
+      style: plan.styleIndex,
+    });
+    live.els.push({
+      uuid: 'old',
+      type: 200,
+      layerNum: 0,
+      numInPage: 7,
+      picture: {picturePath: '/x.png', rect: v2.cluePanel!.rect},
+    });
+    const {ctx, files} = setup({
+      getCurrentFilePath: async () => ok(NOTE),
+      getNotePageTemplate: async () => ok({name: old, md5: 'x'}),
+      getElements: live.getElements,
+      insertPageElements: live.insertPageElements,
+      batchUpdatePageElements: live.batchUpdatePageElements,
+      createGeometryElement: live.createGeometryElement,
+      createPictureElement: live.createPictureElement,
+    });
+    files.written.set(
+      `${PRIVATE}/nyt/midi-${DATE}.json`,
+      JSON.stringify(feedFrom(MIDI_DEF, DATE)),
+    );
+    expect(await switchClues(ctx, 'down')).toMatch(/earlier build/);
     expect(pictures(live.els)).toEqual([]);
   });
 
@@ -260,7 +302,10 @@ describe('switching the Midi clue list (one list at a time)', () => {
     const {ctx, live} = onMidi(strokes);
     await switchClues(ctx, 'down');
     expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
-    expect(pictures(live.els)).toHaveLength(2);
+    expect(pictures(live.els)).toEqual([
+      layout.cluePanel!.rect,
+      layout.cluePanel!.tabs.down.rect,
+    ]);
     // Ticks (two lines each) only in the Down list's boxes.
     const downBoxes = puzzle.entries
       .filter(e => e.direction === 'down')

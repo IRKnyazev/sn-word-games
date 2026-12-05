@@ -31,7 +31,7 @@ import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
 import {noteDir, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
-import {puzzleNotePath, resetState} from './mini';
+import {puzzleNotePath, resetState, switchClues} from './mini';
 
 const TAG = 'today';
 
@@ -200,7 +200,17 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
   await ctx.sdk.closePluginView();
   const opened = await ctx.sdk.openNote(notePath, 0);
   ctx.log.info(TAG, `openNote ${describe(opened)}`);
-  const lead = note ? `${note}\n` : '';
+  let lead = note ? `${note}\n` : '';
+  if (opened.ok && puzzle.kind === 'midi') {
+    // The Midi's panel is printed empty: lay the Across list into it (the
+    // list on show is kept from then on). If the note isn't open yet, the
+    // ACROSS tab does it.
+    const shown = await switchClues(ctx, 'across');
+    if (shown) {
+      ctx.log.info(TAG, 'Across not laid in yet');
+      lead += 'Tap ACROSS or DOWN to show the clues.\n';
+    }
+  }
   return opened.ok
     ? `${lead}${puzzle.title}: write your answers, then tap CHECK.`
     : `Made "${notePath.slice(
