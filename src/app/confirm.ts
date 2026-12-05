@@ -24,7 +24,7 @@ export async function askToConfirm(
     '',
     ...lines,
     '',
-    `${CHECK_IT}, or ${FIX_IT}: rewrite the misread letters and tap CHECK again.`,
+    `${CHECK_IT}, or ${FIX_IT} (rewrite the misread letters, then tap CHECK again).`,
   ].join('\n');
   const r = await ctx.sdk.confirm(text, CHECK_IT, FIX_IT);
   if (!r.ok) {

@@ -167,8 +167,8 @@ export interface Sdk {
   /** `success` picks the dialog's success or failure styling. */
   showDialog(text: string, success?: boolean): Promise<Res<unknown>>;
   /**
-   * A two-button dialog: true for `yes` (the left button), false for `no`.
-   * Unmeasured which side the firmware calls "confirm"; see M3.4.
+   * A two-button dialog: true for `yes` (the right, highlighted button),
+   * false for `no` (left). Measured on the Manta in M3.4.
    */
   confirm(text: string, yes: string, no: string): Promise<Res<boolean>>;
 }

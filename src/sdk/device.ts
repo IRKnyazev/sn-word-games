@@ -232,10 +232,13 @@ export const deviceSdk: Sdk = {
       plain: true,
       timeoutMs: 0,
     }),
-  // Left button resolves true (onConfirm), right false (onCancel). Two
-  // minutes, then it counts as "no", so a dismissed dialog can't hold CHECK.
+  // The RIGHT button (black, highlighted) resolves true (onConfirm); the
+  // left one false (M3.4 device test: with "yes" on the left, the owner's
+  // "Fix it" checked and "Check it" didn't). So "no" goes left, "yes"
+  // right. Two minutes, then it counts as "no", so a dismissed dialog
+  // can't hold CHECK.
   confirm: (text, yes, no) =>
-    call<boolean>(() => NativeUIUtils.showRattaDialog(text, yes, no, true), {
+    call<boolean>(() => NativeUIUtils.showRattaDialog(text, no, yes, true), {
       plain: true,
       timeoutMs: 120_000,
     }),

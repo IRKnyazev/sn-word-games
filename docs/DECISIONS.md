@@ -5,6 +5,22 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-05 — M3.4 device results: the dialog's buttons
+
+Evidence: the owner's log (build 1054) and a photo of the Mini's prompt.
+
+- **Result:** opening Puzzles after the update asked for file and network
+  access; CHECK on the 29 Nov Wordle downloaded it again (422 ms) and
+  checked it; today's Mini and Wordle were downloaded again the same way.
+  A rewritten row was asked about again, an unchanged one not. Once more a
+  read right after a write came back empty and the second read found all
+  12 marks (the re-read works). The Mini's prompt (seven Across words)
+  fits the dialog.
+- **Found:** the buttons did the opposite of their labels. The firmware's
+  "confirm" is the **right**, black button; the left one is "cancel".
+  **Decision:** Fix it on the left, Check it on the right (also the
+  highlighted button, which suits the usual answer).
+
 ## 2026-12-05 — Minute Cryptic: the address that loads the puzzle
 
 Evidence: the owner's Burp export of the web game (read for addresses,
@@ -51,8 +67,8 @@ Wordle.
   so CHECK doesn't ask twice about the same reading. The prompt shows only
   the owner's ink as read, never anything from the answer, and isn't
   logged.
-- **Unmeasured:** which dialog button the firmware calls "confirm" (left
-  assumed); a dismissed dialog counts as Fix it after 2 minutes.
+- **Measured (M3.4 test):** the firmware's "confirm" is the right-hand
+  button; a dismissed dialog counts as Fix it after 2 minutes.
 
 ## 2026-11-29 — M3.2 device results; M3.3: surviving updates
 
