@@ -29,7 +29,7 @@ import {
   keepWordleFeed,
   wordleFeedFile,
 } from '../../src/puzzles/repository';
-import {NOTHING_CHECKED} from '../../src/app/confirm';
+import {NOTHING_CHECKED, QUESTION_CLOSED} from '../../src/app/confirm';
 import {withoutPaths} from '../../src/app/mini';
 import {PERMISSION, type ElementLike, type Fetcher} from '../../src/sdk/types';
 import {getRoute, setRoute} from '../../src/ui/route';
@@ -744,7 +744,7 @@ describe('Wordle CHECK asks first', () => {
     expect(sdk.createPictureElement).not.toHaveBeenCalled();
     expect(sdk.insertPageElements).not.toHaveBeenCalled();
     expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
-    expect(ctx.lines().join('\n')).toMatch(/asked to confirm.*"fix it"/);
+    expect(ctx.lines().join('\n')).toMatch(/asked to confirm.*"answer":"fix"/);
     expectQuietLog(ctx.lines(), ['PLANT']);
   });
 
@@ -763,11 +763,11 @@ describe('Wordle CHECK asks first', () => {
     expect((sdk.confirm as jest.Mock).mock.calls[1][0]).toMatch(/Row 1: PLONT/);
   });
 
-  it("checks nothing if the question can't be asked", async () => {
+  it("checks nothing if the question can't be asked, and says why", async () => {
     const {ctx, sdk} = setup(row(0, 'PLANT'), {
       confirm: async () => fail(500, 'no dialog'),
     });
-    expect(await checkWordle(ctx)).toBe(NOTHING_CHECKED);
+    expect(await checkWordle(ctx)).toBe(QUESTION_CLOSED);
     expect(sdk.insertPageElements).not.toHaveBeenCalled();
   });
 
@@ -785,5 +785,44 @@ describe('Wordle CHECK asks first', () => {
       /needs network access: open Puzzles/,
     );
     expect(fetched).toEqual([]);
+  });
+});
+
+describe('Wordle: when things are unknown or fail', () => {
+  it("scores but draws nothing when the page's template can't be read", async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'), {
+      getNotePageTemplate: async () => fail(118, 'not open'),
+    });
+    expect(await checkWordle(ctx)).toMatch(
+      /^Read: PLANT\.\n\(Couldn't tell which page layout this is/,
+    );
+    expect(sdk.createPictureElement).not.toHaveBeenCalled();
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+  });
+
+  it("doesn't save over a state it couldn't load", async () => {
+    const {ctx} = setup(row(0, 'PLANT'));
+    const save = jest.spyOn(ctx.store, 'save');
+    jest.spyOn(ctx.store, 'load').mockRejectedValue(new Error('io'));
+    expect(await checkWordle(ctx)).toBe('Read: PLANT.');
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('says why REVEAL did nothing', async () => {
+    clearPuzzleCache();
+    const {ctx, sdk} = setup(
+      [],
+      {
+        hasPermission: async (p: string) =>
+          ok(p === PERMISSION.internet ? 0 : 2),
+      },
+      {keep: false},
+    );
+    await openGameReveal(ctx);
+    expect(sdk.showPluginView).not.toHaveBeenCalled();
+    expect((sdk.showDialog as jest.Mock).mock.calls[0][0]).toMatch(
+      /needs network access/,
+    );
   });
 });

@@ -21,6 +21,15 @@ Evidence: the owner's log (build 1058) and a photo of the Mini's prompt.
   wasn't sure here", even when the ink was fine.
 - **Decision:** Wordle (M3) is done from the plugin's side, pending a last
   review pass and the owner's go-ahead for the pull request.
+- **Final review (two lanes, M3.2–M3.5):** nothing leaked and nothing
+  serious. Fixed: key pictures named by content only; logs carry no
+  picture names or device messages; when a page's template can't be read
+  (its version is a guess) CHECK scores but draws nothing; a state that
+  couldn't be loaded isn't saved over; a dismissed question says so; one
+  permission prompt at a time; REVEAL says why when it can't open.
+  **Deferred** (to the user-flow review): the tile and key pictures live
+  in `MyStyle/SupernotePuzzles` (up to 82 small files) because that folder
+  is known to work; whether another folder works is unmeasured.
 
 ## 2026-12-05 — M3.4 device results: the dialog's buttons
 

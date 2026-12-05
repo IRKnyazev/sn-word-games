@@ -31,7 +31,7 @@ async function noNetworkPermission(ctx: ProbeContext): Promise<boolean> {
   return r.ok && !isGranted(r.value);
 }
 
-const NEEDS_NETWORK = `${AGAIN}. To download it again, Puzzles needs network access: open Puzzles from the toolbar and allow it, then tap CHECK again.`;
+const NEEDS_NETWORK = `${AGAIN}. To download it again, Puzzles needs network access: open Puzzles from the toolbar and allow it, then try again.`;
 
 const why = (e: unknown) =>
   e instanceof FeedError ? e.message : e instanceof Error ? e.name : 'error';
@@ -71,7 +71,9 @@ export async function loadOrRecoverMini(
   if (!(await saveFeed(ctx, date, got.json))) {
     return `${AGAIN}, and it couldn't be kept again.`;
   }
-  return loadPuzzle(ctx, id);
+  return (
+    (await loadPuzzle(ctx, id)) ?? `${AGAIN}, and it couldn't be read back.`
+  );
 }
 
 /** The kept Wordle for a date, fetched again if it's gone. */

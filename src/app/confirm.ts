@@ -13,11 +13,16 @@ export const FIX_IT = 'Fix it';
 export const NOTHING_CHECKED =
   'Nothing was checked. Rewrite what was misread, then tap CHECK again.';
 
-/** Asks; true only for an explicit "Check it". */
+export const QUESTION_CLOSED =
+  'The question closed without an answer, so nothing was checked. Tap CHECK again.';
+
+export type Answer = 'check' | 'fix' | 'closed';
+
+/** Asks; 'check' only for an explicit "Check it". */
 export async function askToConfirm(
   ctx: ProbeContext,
   lines: string[],
-): Promise<boolean> {
+): Promise<Answer> {
   const text = [
     'Is this what you wrote?',
     '',
@@ -27,9 +32,15 @@ export async function askToConfirm(
   ].join('\n');
   const r = await ctx.sdk.confirm(text, CHECK_IT, FIX_IT);
   if (!r.ok) {
-    // The code only: the message could repeat the dialog's text.
+    // The code only: the message could repeat the dialog's text. A
+    // dismissed dialog ends here too, after its time limit.
     ctx.log.warn('confirm', `dialog failed (${r.code ?? '-'}, ${r.ms} ms)`);
-    return false;
+    return 'closed';
   }
-  return r.value === true;
+  return r.value === true ? 'check' : 'fix';
+}
+
+/** What CHECK says when it stops at the question. */
+export function stoppedMessage(a: Answer): string {
+  return a === 'closed' ? QUESTION_CLOSED : NOTHING_CHECKED;
 }

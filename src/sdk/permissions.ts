@@ -1,11 +1,17 @@
 import type {Logger} from '../diag/logger';
-import {describe} from './result';
+import {describe, type Res} from './result';
 import type {Permission, Sdk} from './types';
 
 /** hasPermission: 0 no, 1 this time, 2 always. requestPermission: -1 dismissed, 0 refused, 1, 2. */
 export function isGranted(code: number | undefined): boolean {
   return code === 1 || code === 2;
 }
+
+/**
+ * One prompt per permission at a time: opening Puzzles asks while a menu
+ * action may ask too; a second request could be refused (review, M3.5).
+ */
+const asking = new Map<string, Promise<Res<number>>>();
 
 /**
  * Checks a permission and asks for it if needed. If the firmware has no
@@ -35,7 +41,14 @@ export async function ensurePermission(
     log.info('perm', `${permission} not granted; not asking from the page`);
     return false;
   }
-  const req = await sdk.requestPermission(permission, why);
+  let pending = asking.get(permission);
+  if (!pending) {
+    pending = sdk
+      .requestPermission(permission, why)
+      .finally(() => asking.delete(permission));
+    asking.set(permission, pending);
+  }
+  const req = await pending;
   const granted = req.ok && isGranted(req.value);
   log.info(
     'perm',

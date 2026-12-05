@@ -18,7 +18,8 @@ export interface PuzzleState {
   solvedAt: number | null;
   /**
    * What the owner confirmed was read, by key (Wordle: "row3" → word; Mini:
-   * "grid" → the Across words). Unchanged readings aren't asked about again.
+   * "grid" → the grid as read, with any squares read two ways). Unchanged
+   * readings aren't asked about again.
    */
   confirmed: Record<string, string>;
 }

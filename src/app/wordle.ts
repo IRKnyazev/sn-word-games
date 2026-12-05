@@ -62,7 +62,7 @@ import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import {emptyState, type PuzzleState} from '../state/store';
 import {setRoute} from '../ui/route';
-import {askToConfirm, NOTHING_CHECKED} from './confirm';
+import {askToConfirm, stoppedMessage} from './confirm';
 import {
   createGeometry,
   DOT_PX,
@@ -226,6 +226,11 @@ export interface WordlePage {
   id: string;
   answer: string;
   layout: WordleLayout;
+  /**
+   * False when the template couldn't be read: then the page's version
+   * (and so where tiles and keys go) is a guess, and nothing is drawn.
+   */
+  versionKnown: boolean;
 }
 
 /** The open Wordle page, or a message saying why there isn't one. */
@@ -270,6 +275,7 @@ export async function currentWordlePage(
     id: def.id,
     answer: def.answer,
     layout: wordleLayout(date, wordleTitle(date), size, info.version),
+    versionKnown: typeof name === 'string',
   };
 }
 
@@ -625,11 +631,15 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     return recognitionFailedMessage(read.failures);
   }
   let state: PuzzleState;
+  // A state that couldn't be loaded is not saved over (it may only be
+  // unreadable for now).
+  let loaded = true;
   try {
     state = await ctx.store.load(w.id, w.path);
   } catch (e) {
     ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
     state = emptyState(w.id, w.path);
+    loaded = false;
   }
   // Before anything is judged: rows read differently from what the owner
   // last confirmed (new or rewritten) are shown for a yes/no.
@@ -639,16 +649,13 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
       : [],
   );
   if (pending.length > 0) {
-    const yes = await askToConfirm(
+    const answer = await askToConfirm(
       ctx,
       pending.map(p => `Row ${p.row}: ${p.word}`),
     );
-    ctx.log.info(TAG, 'asked to confirm', {
-      rows: pending.length,
-      answer: yes ? 'check it' : 'fix it',
-    });
-    if (!yes) {
-      return NOTHING_CHECKED;
+    ctx.log.info(TAG, 'asked to confirm', {rows: pending.length, answer});
+    if (answer !== 'check') {
+      return stoppedMessage(answer);
     }
     for (const p of pending) {
       state.confirmed[`row${p.row}`] = p.word;
@@ -671,20 +678,26 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     // Our pictures already there, and the path the note reports for one.
     pictures: read.pictures,
   });
-  const outcome = await writeMarks(
-    ctx,
-    wordleTarget(w),
-    () => createMarks(ctx, w, tilesFor(result), keys),
-    {verify: true},
-  );
-  try {
-    state.checks += 1;
-    if (result.solvedAt !== null && state.solvedAt === null) {
-      state.solvedAt = result.at;
+  // Unknown page version: tiles and keys could land where a later CHECK
+  // can't find them, so the page is left alone (review, M3.5).
+  const outcome = w.versionKnown
+    ? await writeMarks(
+        ctx,
+        wordleTarget(w),
+        () => createMarks(ctx, w, tilesFor(result), keys),
+        {verify: true},
+      )
+    : 'unknown page';
+  if (loaded) {
+    try {
+      state.checks += 1;
+      if (result.solvedAt !== null && state.solvedAt === null) {
+        state.solvedAt = result.at;
+      }
+      await ctx.store.save(state);
+    } catch (e) {
+      ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
     }
-    await ctx.store.save(state);
-  } catch (e) {
-    ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
   }
   ctx.log.info(TAG, 'check done', {
     calls: read.calls,
@@ -698,6 +711,8 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     ? summary
     : outcome === 'unverified'
     ? `${summary}\n(Some shading may not have landed; tap CHECK again.)`
+    : outcome === 'unknown page'
+    ? `${summary}\n(Couldn't tell which page layout this is, so the shading wasn't updated; tap CHECK again.)`
     : `${summary}\n(Couldn't update the shading on the page.)`;
 }
 
@@ -716,6 +731,9 @@ export async function tidyWordleTapMarks(
   }
   if (w.path !== expectedPath) {
     return 'A different note is open now; its page was left alone.';
+  }
+  if (!w.versionKnown) {
+    return "Couldn't tell which page layout this is; the page was left alone.";
   }
   const t = wordleTarget(w, {pictures: false});
   const found = await scanMarks(ctx, t);
@@ -739,7 +757,9 @@ export async function tidyWordleTapMarks(
 export async function openWordleReveal(ctx: ProbeContext): Promise<void> {
   const w = await currentWordlePage(ctx);
   if (typeof w === 'string') {
-    ctx.log.warn(TAG, `reveal: ${w}`);
+    // Say why REVEAL did nothing (e.g. the puzzle couldn't be downloaded).
+    ctx.log.warn(TAG, 'reveal: no Wordle page');
+    await ctx.sdk.showDialog(w, false);
     return;
   }
   setRoute({

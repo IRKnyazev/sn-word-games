@@ -40,7 +40,7 @@ import {
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
 import {PUZZLES} from '../puzzles/sample';
 import {setRoute} from '../ui/route';
-import {askToConfirm, NOTHING_CHECKED} from './confirm';
+import {askToConfirm, stoppedMessage} from './confirm';
 import {
   isLetter,
   letterTokens,
@@ -983,13 +983,13 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
   const lines = gridPromptLines(asRead);
   const shown = lines.join('\n');
   if (asRead.inked && state.confirmed.grid !== shown) {
-    const yes = await askToConfirm(ctx, lines);
+    const answer = await askToConfirm(ctx, lines);
     ctx.log.info(TAG, 'asked to confirm', {
       readTwoWays: asRead.twoWays.length,
-      answer: yes ? 'check it' : 'fix it',
+      answer,
     });
-    if (!yes) {
-      return NOTHING_CHECKED;
+    if (answer !== 'check') {
+      return stoppedMessage(answer);
     }
     state.confirmed.grid = shown;
   }
@@ -1145,7 +1145,9 @@ export async function tidyTapMarks(
 export async function openReveal(ctx: ProbeContext): Promise<void> {
   const w = await currentPuzzlePage(ctx);
   if (typeof w === 'string') {
+    // Say why REVEAL did nothing (e.g. the puzzle couldn't be downloaded).
     ctx.log.warn(TAG, `reveal: ${w}`);
+    await ctx.sdk.showDialog(w, false);
     return;
   }
   setRoute({
