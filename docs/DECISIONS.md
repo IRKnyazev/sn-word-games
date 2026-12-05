@@ -5,6 +5,23 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-05 — M3.5 device results: Wordle done
+
+Evidence: the owner's log (build 1058) and a photo of the Mini's prompt.
+
+- **Result:** Fix it on the left changed nothing and Check it (right,
+  black) checked, on Wordle and the Mini. The Mini's grid prompt reads
+  well and its columns line up (letter-spaced). A deliberately wrong
+  letter showed in the grid before anything was judged, and Fix it kept
+  the page as it was. Re-CHECKs with nothing rewritten went straight
+  through without asking. After the update, the existing Wordle's feed
+  was fetched again and checked.
+- **Seen:** "Read two ways" lists squares where only the Down word misread
+  a right letter (n read as h in 5D, as m in 3D): useful as "the plugin
+  wasn't sure here", even when the ink was fine.
+- **Decision:** Wordle (M3) is done from the plugin's side, pending a last
+  review pass and the owner's go-ahead for the pull request.
+
 ## 2026-12-05 — M3.4 device results: the dialog's buttons
 
 Evidence: the owner's log (build 1054) and a photo of the Mini's prompt.
