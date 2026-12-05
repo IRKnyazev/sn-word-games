@@ -60,7 +60,9 @@ import {renderLayout} from '../render/raster';
 import {localDate, noteDir, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
+import {emptyState, type PuzzleState} from '../state/store';
 import {setRoute} from '../ui/route';
+import {askToConfirm, NOTHING_CHECKED} from './confirm';
 import {
   createGeometry,
   DOT_PX,
@@ -599,6 +601,36 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     ctx.log.warn(TAG, 'every recognition call failed', read.failures);
     return recognitionFailedMessage(read.failures);
   }
+  let state: PuzzleState;
+  try {
+    state = await ctx.store.load(w.id, w.path);
+  } catch (e) {
+    ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
+    state = emptyState(w.id, w.path);
+  }
+  // Before anything is judged: rows read differently from what the owner
+  // last confirmed (new or rewritten) are shown for a yes/no.
+  const pending = read.readings.flatMap((r, i) =>
+    r.kind === 'word' && state.confirmed[`row${i + 1}`] !== r.word
+      ? [{row: i + 1, word: r.word}]
+      : [],
+  );
+  if (pending.length > 0) {
+    const yes = await askToConfirm(
+      ctx,
+      pending.map(p => `Row ${p.row}: ${p.word}`),
+    );
+    ctx.log.info(TAG, 'asked to confirm', {
+      rows: pending.length,
+      answer: yes ? 'check it' : 'fix it',
+    });
+    if (!yes) {
+      return NOTHING_CHECKED;
+    }
+    for (const p of pending) {
+      state.confirmed[`row${p.row}`] = p.word;
+    }
+  }
   const result = judgeWordle(read.readings, w.answer, ctx.date().getTime());
   const keys = keyStates(result);
   // Counts only: the guesses, the keys' letters and the answer stay out.
@@ -623,7 +655,6 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     {verify: true},
   );
   try {
-    const state = await ctx.store.load(w.id, w.path);
     state.checks += 1;
     if (result.solvedAt !== null && state.solvedAt === null) {
       state.solvedAt = result.at;

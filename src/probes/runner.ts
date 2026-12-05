@@ -42,21 +42,20 @@ export interface RunOptions {
 
 /** Why a page button did nothing after an update reset the permissions. */
 export const OPEN_PUZZLES_FIRST =
-  'Puzzles needs file access again (after an update). Open Puzzles from the toolbar and allow it, then tap the button again.';
+  'Puzzles needs access again (after an update). Open Puzzles from the toolbar and allow it, then tap the button again.';
 
 /**
- * When the Puzzles view opens: ask for the file access the page buttons
- * need, if it's missing (an update resets it), while a prompt can show.
+ * When the Puzzles view opens: ask for the access the page buttons need,
+ * if it's missing (an update resets it), while a prompt can show. Network
+ * too: CHECK downloads a puzzle again when an update cleared its copy
+ * (M3.3 device log: the re-download failed at once without it).
  */
 export async function askFileAccess(ctx: ProbeContext): Promise<void> {
   try {
     if (await ensureLogFile(ctx)) {
-      await ensurePermission(
-        ctx.sdk,
-        PERMISSION.read,
-        WHY[PERMISSION.read],
-        ctx.log,
-      );
+      for (const p of [PERMISSION.read, PERMISSION.internet]) {
+        await ensurePermission(ctx.sdk, p, WHY[p], ctx.log);
+      }
     }
     await ctx.log.flush();
   } catch (e) {

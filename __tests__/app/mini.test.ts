@@ -1,6 +1,7 @@
 import {
   checkPuzzle,
   currentPuzzlePage,
+  readAcross,
   isPuzzleNotePath,
   openReveal,
   puzzleIdFromPath,
@@ -11,6 +12,7 @@ import {
   startPuzzle,
   tidyTapMarks,
 } from '../../src/app/mini';
+import {NOTHING_CHECKED} from '../../src/app/confirm';
 import {inMarkZone} from '../../src/games/mini';
 import {miniLayout} from '../../src/layout/mini';
 import {cellKey} from '../../src/model/grid';
@@ -818,5 +820,35 @@ describe('CHECK reads Down entries as rows (M1.3, from P7)', () => {
     expect(log).toMatch(/couldn't learn setRange/);
     expect(log).toContain('1D as a column: mapped');
     expect(log).not.toContain('as a row');
+  });
+});
+
+describe('Mini CHECK asks first', () => {
+  it('shows the Across words as read and checks nothing on Fix it', async () => {
+    const {sdk, ctx} = setup(grid(), {confirm: async () => ok(false)});
+    expect(await checkPuzzle(ctx)).toBe(NOTHING_CHECKED);
+    const [[text]] = sdk.confirm.mock.calls;
+    for (const e of SAMPLE_MINI.entries.filter(x => x.direction === 'across')) {
+      expect(text).toContain(`${e.number}A  ${e.answer}`);
+    }
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+  });
+
+  it('asks again only when what was read changed', async () => {
+    const {sdk, ctx} = setup(grid());
+    await checkPuzzle(ctx);
+    await checkPuzzle(ctx);
+    expect(sdk.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads an empty square as · and an unread one as ?', () => {
+    const first = SAMPLE_MINI.entries.find(e => e.direction === 'across')!;
+    const [a, b] = first.cells.map(cellKey);
+    const lines = readAcross(SAMPLE_MINI, {
+      [a]: {hasInk: true, across: '?'},
+      [b]: {hasInk: false},
+    });
+    expect(lines[0]).toMatch(new RegExp(`^${first.number}A  \\?·`));
   });
 });

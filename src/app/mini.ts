@@ -40,11 +40,13 @@ import {
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
 import {PUZZLES} from '../puzzles/sample';
 import {setRoute} from '../ui/route';
+import {askToConfirm, NOTHING_CHECKED} from './confirm';
 import {
   letterTokens,
   mapEntryToCells,
   maskReading,
   needsSingle,
+  shownLetter,
   type CellReadings,
 } from '../recognise/entries';
 import {
@@ -890,6 +892,27 @@ export function recognitionFailedMessage(
   return `Handwriting recognition failed (${codes}). Nothing was changed; try CHECK again.`;
 }
 
+/**
+ * "1A  OBAMAS" for each Across entry with ink, as read (see shownLetter);
+ * nothing if the grid is empty.
+ */
+export function readAcross(
+  p: GridPuzzle,
+  readings: Record<string, CellReadings>,
+): string[] {
+  const out: string[] = [];
+  for (const e of p.entries) {
+    if (e.direction !== 'across') {
+      continue;
+    }
+    const letters = e.cells.map(c => shownLetter(readings[cellKey(c)]));
+    if (letters.some(l => l !== '·')) {
+      out.push(`${e.number}A  ${letters.join('')}`);
+    }
+  }
+  return out;
+}
+
 /** CHECK: read, judge, mark, remember. Returns the text for the dialog. */
 export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
   const w = await currentPuzzlePage(ctx);
@@ -905,12 +928,28 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     ctx.log.warn(TAG, 'every recognition call failed', read.failures);
     return recognitionFailedMessage(read.failures);
   }
+  const state = await loadState(ctx, w);
+  // Before anything is judged: the Across words as read, if they changed
+  // since the owner last confirmed them (every square is in an Across
+  // word in an American-style grid).
+  const words = readAcross(w.puzzle, read.readings);
+  const shown = words.join('\n');
+  if (words.length > 0 && state.confirmed.grid !== shown) {
+    const yes = await askToConfirm(ctx, words);
+    ctx.log.info(TAG, 'asked to confirm', {
+      entries: words.length,
+      answer: yes ? 'check it' : 'fix it',
+    });
+    if (!yes) {
+      return NOTHING_CHECKED;
+    }
+    state.confirmed.grid = shown;
+  }
   const result: CheckResult = judgePuzzle(
     w.puzzle,
     read.readings,
     ctx.date().getTime(),
   );
-  const state = await loadState(ctx, w);
   const onPage = await scanMarks(ctx, miniTarget(w), {dots: false});
   const revealed = new Set([
     ...state.revealed,

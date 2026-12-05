@@ -218,6 +218,23 @@ fineliner pen type before recognising helps single letters.
   2026-11-29; see DECISIONS). The address that loads the puzzle is still
   to be captured.
 
+## 6a. For the final plugin (owner's notes, 2026-12-05)
+
+Not built yet; each needs its own plan and the owner's go-ahead.
+
+- **Every morning, download all of the games** without being asked. Needs
+  a way to run on a schedule (the SDK has none we know of; to be found).
+- **Put the NYT games in `Document/Games/NYT/<date>/`.** Notes live in
+  `Note/` today; whether the note app opens a `.note` kept elsewhere is to
+  be measured first.
+- **Tie the games to the owner's NYT account**, so friends see the results.
+  Needs the NYT's own requests for saving progress (captured from the web
+  game by the owner), sending the NYT-S token safely (a client that never
+  follows a redirect to another host), and the NYT's terms in mind.
+- **Harden every user flow** with a thorough walk-through before release:
+  e.g. CHECK on an older Wordle, after an update, offline, on a page added
+  to a game note, with the saved copy gone.
+
 ## 7. Build and workflow
 
 - GitHub repo; Claude writes the code and runs lint and Jest in its workspace.

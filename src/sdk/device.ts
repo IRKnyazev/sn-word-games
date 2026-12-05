@@ -232,6 +232,13 @@ export const deviceSdk: Sdk = {
       plain: true,
       timeoutMs: 0,
     }),
+  // Left button resolves true (onConfirm), right false (onCancel). Two
+  // minutes, then it counts as "no", so a dismissed dialog can't hold CHECK.
+  confirm: (text, yes, no) =>
+    call<boolean>(() => NativeUIUtils.showRattaDialog(text, yes, no, true), {
+      plain: true,
+      timeoutMs: 120_000,
+    }),
 };
 
 export const deviceFiles: Files = {

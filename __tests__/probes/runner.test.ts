@@ -56,7 +56,7 @@ describe('runProbe', () => {
     expect(sdk.requestPermission).not.toHaveBeenCalled();
   });
 
-  it('asks for missing file access when the view opens, and only then', async () => {
+  it('asks for missing file and network access when the view opens, and only then', async () => {
     const granted = fakeSdk();
     await askFileAccess(testContext(granted));
     expect(granted.requestPermission).not.toHaveBeenCalled();
@@ -66,6 +66,7 @@ describe('runProbe', () => {
     expect(reset.requestPermission.mock.calls.map(c => c[0])).toEqual([
       PERMISSION.write,
       PERMISSION.read,
+      PERMISSION.internet,
     ]);
   });
 

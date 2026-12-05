@@ -5,6 +5,33 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-05 — M3.3 device results; M3.4: confirm before checking
+
+Evidence: the owner's log (build 1053) and photos of a 7×7 Mini and a
+Wordle.
+
+- **Result:** after the update, CHECK from the page said at once that
+  Puzzles needs access again; opening Puzzles asked for file access. The
+  next CHECK on the 29 Nov Wordle found its copy gone and tried to fetch it
+  again, but failed in 72 ms: the update had also reset the **network**
+  permission (Today's Wordle asked for it later; then fetching took
+  157 ms). **Decision:** opening Puzzles also asks for network access, and
+  a re-download without it says to open Puzzles instead of failing.
+- **Result:** a 7×7 Saturday Mini fetched, drew (0.7 + 3.2 s) and solved
+  after rewrites; a version 2 Wordle solved in 4.
+- **Found (owner):** a misread letter costs a Wordle guess (an S read as E)
+  and marks a right Mini answer wrong (h read as n). **Decision (owner's
+  request):** CHECK first shows what was read and asks "Is this what you
+  wrote?" with **Check it** / **Fix it** (the firmware's two-button
+  dialog, on the page). Wordle asks about rows that are new or rewritten;
+  the Mini shows its Across words (every square is in one) when they
+  changed. Fix it changes nothing. What the owner confirmed is remembered,
+  so CHECK doesn't ask twice about the same reading. The prompt shows only
+  the owner's ink as read, never anything from the answer, and isn't
+  logged.
+- **Unmeasured:** which dialog button the firmware calls "confirm" (left
+  assumed); a dismissed dialog counts as Fix it after 2 minutes.
+
 ## 2026-11-29 — M3.2 device results; M3.3: surviving updates
 
 Evidence: the owner's logs (builds 1042–1052) and photos of a solved

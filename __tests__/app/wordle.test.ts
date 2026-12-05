@@ -28,7 +28,8 @@ import {
   keepWordleFeed,
   wordleFeedFile,
 } from '../../src/puzzles/repository';
-import type {ElementLike, Fetcher} from '../../src/sdk/types';
+import {NOTHING_CHECKED} from '../../src/app/confirm';
+import {PERMISSION, type ElementLike, type Fetcher} from '../../src/sdk/types';
 import {getRoute, setRoute} from '../../src/ui/route';
 import {fail, fakeSdk, ok, strokeIn, testContext} from '../helpers/fakes';
 
@@ -674,5 +675,61 @@ describe('our pictures', () => {
     expect(
       isOurPicture(w, pic({left: 100, top: 100, right: 300, bottom: 300})),
     ).toBe(false);
+  });
+});
+
+describe('Wordle CHECK asks first', () => {
+  it('shows new rows as read and checks nothing on Fix it', async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'), {
+      confirm: async () => ok(false),
+    });
+    expect(await checkWordle(ctx)).toBe(NOTHING_CHECKED);
+    const [[text, yes, no]] = (sdk.confirm as jest.Mock).mock.calls;
+    expect(text).toMatch(/Is this what you wrote\?[\s\S]*Row 1: PLANT/);
+    expect([yes, no]).toEqual(['Check it', 'Fix it']);
+    expect(sdk.createPictureElement).not.toHaveBeenCalled();
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+    expect(ctx.lines().join('\n')).toMatch(/asked to confirm.*"fix it"/);
+    expectQuietLog(ctx.lines(), ['PLANT']);
+  });
+
+  it('asks only about rows that are new or rewritten', async () => {
+    let rewritten = false;
+    const {ctx, sdk} = setup([...row(0, 'PLANT')], {
+      recognize: async (els: Tagged[]) =>
+        ok(els.map(e => (rewritten && e.tag === 'A' ? 'O' : e.tag)).join('')),
+    });
+    await checkWordle(ctx);
+    await checkWordle(ctx);
+    expect(sdk.confirm).toHaveBeenCalledTimes(1);
+    rewritten = true;
+    await checkWordle(ctx);
+    expect(sdk.confirm).toHaveBeenCalledTimes(2);
+    expect((sdk.confirm as jest.Mock).mock.calls[1][0]).toMatch(/Row 1: PLONT/);
+  });
+
+  it("checks nothing if the question can't be asked", async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'), {
+      confirm: async () => fail(500, 'no dialog'),
+    });
+    expect(await checkWordle(ctx)).toBe(NOTHING_CHECKED);
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+  });
+
+  it('says to open Puzzles when an update took the network permission', async () => {
+    clearPuzzleCache();
+    const {ctx, fetched} = setup(
+      [],
+      {
+        hasPermission: async (p: string) =>
+          ok(p === PERMISSION.internet ? 0 : 2),
+      },
+      {keep: false},
+    );
+    expect(await currentWordlePage(ctx)).toMatch(
+      /needs network access: open Puzzles/,
+    );
+    expect(fetched).toEqual([]);
   });
 });

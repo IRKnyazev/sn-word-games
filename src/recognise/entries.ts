@@ -273,3 +273,22 @@ export function needsSingle(r: CellReadings, answer: string): boolean {
   // look-alikes), so it is always worth reading.
   return true;
 }
+
+/**
+ * The letter to show the owner for a square before anything is judged:
+ * the first letter read (Across, then Down, then the square alone, the
+ * order CHECK prefers), else a non-letter as displayed, '?' when nothing
+ * was read, '·' when the square is empty. Never uses the answer.
+ */
+export function shownLetter(r: CellReadings | undefined): string {
+  if (!r || !r.hasInk) {
+    return '·';
+  }
+  const all = [r.across, r.down, r.single];
+  const letter = all.find(c => isLetter(c));
+  if (letter) {
+    return letter.toUpperCase();
+  }
+  const other = all.find(c => !!c);
+  return other ? displayChar(other) : '?';
+}

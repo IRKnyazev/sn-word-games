@@ -13,12 +13,25 @@ import {fetchMiniFeed, fetchUrl, wordleUrl} from '../nyt/feed';
 import {FeedError, parseMiniFeed} from '../nyt/mini';
 import {parseWordleFeed, type WordleDef} from '../nyt/wordle';
 import type {ProbeContext} from '../probes/context';
+import {isGranted} from '../sdk/permissions';
+import {PERMISSION} from '../sdk/types';
 import {keepWordleFeed, loadPuzzle, loadWordle, saveFeed} from './repository';
 
 const TAG = 'puzzles';
 
 const AGAIN =
   "This puzzle's saved copy is gone (cleared when the plugin was updated)";
+
+/**
+ * Without network permission a fetch fails at once (M3.3 device log); an
+ * update resets it, and a page button can't ask.
+ */
+async function noNetworkPermission(ctx: ProbeContext): Promise<boolean> {
+  const r = await ctx.sdk.hasPermission(PERMISSION.internet);
+  return r.ok && !isGranted(r.value);
+}
+
+const NEEDS_NETWORK = `${AGAIN}. To download it again, Puzzles needs network access: open Puzzles from the toolbar and allow it, then tap CHECK again.`;
 
 const why = (e: unknown) =>
   e instanceof FeedError ? e.message : e instanceof Error ? e.name : 'error';
@@ -38,6 +51,10 @@ export async function loadOrRecoverMini(
   }
   const date = m[1];
   ctx.log.info(TAG, `kept Mini ${id} is gone; fetching it again`);
+  if (await noNetworkPermission(ctx)) {
+    ctx.log.info(TAG, 'no network permission; not fetching');
+    return NEEDS_NETWORK;
+  }
   const got = await fetchMiniFeed(ctx, date);
   if (!got.ok) {
     return `${AGAIN}, and it couldn't be downloaded again: ${got.message}`;
@@ -67,6 +84,10 @@ export async function loadOrRecoverWordle(
     return kept;
   }
   ctx.log.info(TAG, `kept Wordle for ${date} is gone; fetching it again`);
+  if (await noNetworkPermission(ctx)) {
+    ctx.log.info(TAG, 'no network permission; not fetching');
+    return NEEDS_NETWORK;
+  }
   const got = await fetchUrl(ctx, wordleUrl(date), `wordle ${date}`);
   if (got.json === null) {
     return `${AGAIN}, and it couldn't be downloaded again (${

@@ -4,6 +4,7 @@ import {SAMPLE_MINI} from '../../src/puzzles/sample';
 import type {Files} from '../../src/sdk/types';
 import {
   emptyState,
+  sanitiseState,
   fileStateStore,
   stateFileName,
   type PuzzleState,
@@ -79,7 +80,21 @@ describe('emptyState', () => {
       lastCheck: null,
       checks: 0,
       solvedAt: null,
+      confirmed: {},
     });
+  });
+
+  it('keeps only text in what the owner confirmed', () => {
+    const s = sanitiseState(
+      {
+        version: 1,
+        puzzleId: 'sample-1',
+        confirmed: {row1: 'QWXYZ', row2: 7, grid: ['x']},
+      },
+      'sample-1',
+      NOTE,
+    );
+    expect(s.confirmed).toEqual({row1: 'QWXYZ'});
   });
 
   it('returns a fresh object each time', () => {
