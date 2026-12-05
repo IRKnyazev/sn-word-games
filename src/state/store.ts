@@ -16,6 +16,12 @@ export interface PuzzleState {
   lastCheck: CheckResult | null;
   checks: number;
   solvedAt: number | null;
+  /**
+   * What the owner confirmed was read, by key (Wordle: "row3" → word; Mini:
+   * "grid" → the grid as read, with any squares read two ways). Unchanged
+   * readings aren't asked about again.
+   */
+  confirmed: Record<string, string>;
 }
 
 export function emptyState(puzzleId: string, notePath: string): PuzzleState {
@@ -27,6 +33,7 @@ export function emptyState(puzzleId: string, notePath: string): PuzzleState {
     lastCheck: null,
     checks: 0,
     solvedAt: null,
+    confirmed: {},
   };
 }
 
@@ -63,6 +70,14 @@ export function sanitiseState(
   }
   if (typeof r.solvedAt === 'number' && Number.isFinite(r.solvedAt)) {
     s.solvedAt = r.solvedAt;
+  }
+  const c = r.confirmed;
+  if (c && typeof c === 'object' && !Array.isArray(c)) {
+    for (const [k, v] of Object.entries(c as Record<string, unknown>)) {
+      if (typeof v === 'string') {
+        s.confirmed[k] = v;
+      }
+    }
   }
   const lc = r.lastCheck as Record<string, unknown> | null | undefined;
   if (

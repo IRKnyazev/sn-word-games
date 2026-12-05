@@ -6,7 +6,8 @@ import {useSyncExternalStore} from 'react';
 
 export type Route =
   | {screen: 'menu'}
-  | {screen: 'reveal'; puzzleId: string; notePath: string; nonce: number};
+  | {screen: 'reveal'; puzzleId: string; notePath: string; nonce: number}
+  | {screen: 'wordle-reveal'; date: string; notePath: string; nonce: number};
 
 let current: Route = {screen: 'menu'};
 const listeners = new Set<() => void>();

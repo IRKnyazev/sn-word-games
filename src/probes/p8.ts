@@ -10,7 +10,7 @@
  * would re-send it to another host). The first device run (build 1037)
  * showed the token isn't needed: 200 with or without it.
  */
-import {fetchJson, tokenStore} from '../nyt/feed';
+import {fetchJson, fetchUrl, tokenStore, wordleUrl} from '../nyt/feed';
 import {jsonShape} from '../nyt/shape';
 import {importMessage} from '../nyt/token';
 import {localDate} from '../sdk/paths';
@@ -46,5 +46,20 @@ export async function probeMiniFeed(ctx: ProbeContext): Promise<string> {
     lines.push('No JSON puzzle came back.');
   }
   ctx.log.info(TAG, 'summary', lines);
+  return lines.join('\n');
+}
+
+/** P8 for M3: today's Wordle feed, shape only (it holds the answer). */
+export async function probeWordleFeed(ctx: ProbeContext): Promise<string> {
+  const date = localDate(ctx.date());
+  const got = await fetchUrl(ctx, wordleUrl(date), `wordle ${date}`);
+  const lines = [`wordle ${date}: ${got.summary}`];
+  if (got.json !== null) {
+    ctx.log.info(TAG, 'shape of the Wordle answer', jsonShape(got.json));
+    lines.push('Shape of the answer written to the log.');
+  } else {
+    lines.push('No JSON came back.');
+  }
+  ctx.log.info(TAG, 'wordle summary', lines);
   return lines.join('\n');
 }

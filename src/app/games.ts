@@ -1,0 +1,109 @@
+/**
+ * Which game a note is, so the printed CHECK and REVEAL buttons (the same
+ * spots on every game page) and the menu's CHECK reach the right one.
+ */
+import type {ProbeContext} from '../probes/context';
+import {runProbe, type RunResult} from '../probes/runner';
+import {PERMISSION} from '../sdk/types';
+import {
+  checkPuzzle,
+  isPuzzleNotePath,
+  openReveal,
+  puzzleIdFromTemplate,
+} from './mini';
+import {
+  checkWordle,
+  isWordleNotePath,
+  openWordleReveal,
+  wordleDateFromTemplate,
+} from './wordle';
+
+export type Game = 'mini' | 'wordle';
+
+export function gameOf(path: string | null | undefined): Game | null {
+  return isWordleNotePath(path)
+    ? 'wordle'
+    : isPuzzleNotePath(path)
+    ? 'mini'
+    : null;
+}
+
+export function isGameNotePath(path: string | null | undefined): boolean {
+  return gameOf(path) !== null;
+}
+
+/** The game a page template belongs to ("user_wordle-…", "user_mini-…"). */
+export function gameOfTemplate(name: unknown): Game | null {
+  return wordleDateFromTemplate(name) !== null
+    ? 'wordle'
+    : puzzleIdFromTemplate(name) !== null
+    ? 'mini'
+    : null;
+}
+
+/**
+ * Is the open page of a game note the game's own page? A page added to the
+ * note (scratch work) has another template; there the printed buttons'
+ * spots are just page. Unknown (template not readable): yes, by the name.
+ */
+export async function onGamePage(
+  ctx: ProbeContext,
+  path: string,
+): Promise<boolean> {
+  const page = await ctx.sdk.getCurrentPageNum();
+  if (!page.ok) {
+    return true;
+  }
+  const tpl = await ctx.sdk.getNotePageTemplate(path, page.value);
+  const name = tpl.ok ? (tpl.value as {name?: unknown} | null)?.name : null;
+  return typeof name !== 'string' || gameOfTemplate(name) !== null;
+}
+
+/**
+ * The open page's game: by its template first (as each game finds its page),
+ * then by the note's name. So a Wordle page in a note named like a Mini
+ * still gets Wordle's CHECK, whose log holds counts only.
+ */
+async function currentGame(ctx: ProbeContext): Promise<Game | null> {
+  const path = await ctx.sdk.getCurrentFilePath();
+  if (!path.ok) {
+    return null;
+  }
+  const page = await ctx.sdk.getCurrentPageNum();
+  if (page.ok) {
+    const tpl = await ctx.sdk.getNotePageTemplate(path.value, page.value);
+    const byTemplate = tpl.ok
+      ? gameOfTemplate((tpl.value as {name?: unknown} | null)?.name)
+      : null;
+    if (byTemplate) {
+      return byTemplate;
+    }
+  }
+  return gameOf(path.value);
+}
+
+/** CHECK on whichever game is open (the Mini's message if none is). */
+export async function checkGame(ctx: ProbeContext): Promise<string> {
+  return (await currentGame(ctx)) === 'wordle'
+    ? checkWordle(ctx)
+    : checkPuzzle(ctx);
+}
+
+/** The printed CHECK button. A Wordle dialog shows the guesses: not logged. */
+export async function runCheck(ctx: ProbeContext): Promise<RunResult> {
+  return (await currentGame(ctx)) === 'wordle'
+    ? runProbe(ctx, 'Wordle CHECK', [PERMISSION.read], () => checkWordle(ctx), {
+        logSummary: false,
+        ask: false,
+      })
+    : runProbe(ctx, 'Mini CHECK', [PERMISSION.read], () => checkPuzzle(ctx), {
+        ask: false,
+      });
+}
+
+/** The printed REVEAL button. */
+export async function openGameReveal(ctx: ProbeContext): Promise<void> {
+  return (await currentGame(ctx)) === 'wordle'
+    ? openWordleReveal(ctx)
+    : openReveal(ctx);
+}

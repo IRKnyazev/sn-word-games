@@ -195,6 +195,7 @@ export function fakeSdk(
     hasPermission: async () => ok(2),
     requestPermission: async () => ok(2),
     showDialog: async () => ok(true),
+    confirm: async () => ok(true),
   };
   const out = {} as FakeSdk;
   for (const key of Object.keys(base) as (keyof Sdk)[]) {

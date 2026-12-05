@@ -1,6 +1,8 @@
 import {
   checkPuzzle,
   currentPuzzlePage,
+  gridPromptLines,
+  readGrid,
   isPuzzleNotePath,
   openReveal,
   puzzleIdFromPath,
@@ -11,6 +13,7 @@ import {
   startPuzzle,
   tidyTapMarks,
 } from '../../src/app/mini';
+import {NOTHING_CHECKED} from '../../src/app/confirm';
 import {inMarkZone} from '../../src/games/mini';
 import {miniLayout} from '../../src/layout/mini';
 import {cellKey} from '../../src/model/grid';
@@ -115,15 +118,32 @@ describe('startPuzzle', () => {
 });
 
 describe('currentPuzzlePage', () => {
-  it('finds the puzzle by template name, or by file name', async () => {
+  it('finds the puzzle by template name, or by file name if the template is unreadable', async () => {
     const byTemplate = await currentPuzzlePage(testContext(fakeSdk(onPuzzle)));
     expect(typeof byTemplate === 'object' && byTemplate.puzzle.id).toBe(
       'sample-1',
     );
     const byPath = await currentPuzzlePage(
-      testContext(fakeSdk({getCurrentFilePath: async () => ok(NOTE)})),
+      testContext(
+        fakeSdk({
+          getCurrentFilePath: async () => ok(NOTE),
+          getNotePageTemplate: async () => fail(118, 'not open'),
+        }),
+      ),
     );
     expect(typeof byPath === 'object' && byPath.puzzle.id).toBe('sample-1');
+  });
+
+  it('a page added to the puzzle note (another template) is not the puzzle', async () => {
+    const added = await currentPuzzlePage(
+      testContext(
+        fakeSdk({
+          getCurrentFilePath: async () => ok(NOTE),
+          getNotePageTemplate: async () => ok({name: 'user_lined', md5: 'x'}),
+        }),
+      ),
+    );
+    expect(added).toBe('This page is not a puzzle.');
   });
 
   it('says when the page is not a puzzle', async () => {
@@ -801,5 +821,50 @@ describe('CHECK reads Down entries as rows (M1.3, from P7)', () => {
     expect(log).toMatch(/couldn't learn setRange/);
     expect(log).toContain('1D as a column: mapped');
     expect(log).not.toContain('as a row');
+  });
+});
+
+describe('Mini CHECK asks first', () => {
+  it('shows the grid as read and checks nothing on Fix it', async () => {
+    const {sdk, ctx} = setup(grid(), {confirm: async () => ok(false)});
+    expect(await checkPuzzle(ctx)).toBe(NOTHING_CHECKED);
+    const [[text]] = sdk.confirm.mock.calls;
+    // Every row of the solution, letters spaced, ■ for black squares.
+    for (const row of SAMPLE_MINI.solution) {
+      expect(text).toContain(row.map(ch => ch || '■').join(' '));
+    }
+    expect(text).not.toMatch(/Read two ways/);
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+  });
+
+  it('asks again only when what was read changed', async () => {
+    const {sdk, ctx} = setup(grid());
+    await checkPuzzle(ctx);
+    await checkPuzzle(ctx);
+    expect(sdk.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks empty and unread squares, and lists squares read two ways', () => {
+    const across = SAMPLE_MINI.entries.find(e => e.direction === 'across')!;
+    const [a, b] = across.cells;
+    const down = SAMPLE_MINI.entries.find(
+      e =>
+        e.direction === 'down' &&
+        e.cells.some(c => c.row === a.row && c.col === a.col),
+    )!;
+    const g = readGrid(SAMPLE_MINI, {
+      [cellKey(a)]: {hasInk: true, across: 'n', down: 'h'},
+      [cellKey(b)]: {hasInk: true, across: '?'},
+    });
+    expect(g.inked).toBe(true);
+    const row = g.rows[a.row].split(' ');
+    expect(row[a.col]).toBe('N');
+    expect(row[b.col]).toBe('?');
+    expect(g.twoWays).toEqual([
+      `${across.number}A/${down.number}D: N across, H down`,
+    ]);
+    expect(gridPromptLines(g)).toContain('Read two ways:');
+    expect(readGrid(SAMPLE_MINI, {}).inked).toBe(false);
   });
 });

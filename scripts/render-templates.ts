@@ -18,6 +18,14 @@ import {Resvg} from '@resvg/resvg-js';
 import {PNG} from 'pngjs';
 import {probePages, MANTA_PAGE} from '../src/layout/probe';
 import {miniLayout} from '../src/layout/mini';
+import {WORDLE_TILE} from '../src/layout/wordle';
+import {
+  TILE_GREY,
+  TILE_KINDS,
+  TILE_SQUARE,
+  TILE_BORDER,
+  tileTestLayout,
+} from '../src/layout/tiletest';
 import {PUZZLES} from '../src/puzzles/sample';
 import {layoutToSvg, TEMPLATE_FONT_FAMILY} from '../src/render/svg';
 import {GLYPH_SETS, glyphsSource, renderGlyphSet} from './glyphs';
@@ -112,6 +120,9 @@ interface Rendered {
 }
 
 function renderAll(): {
+  tileTestPage: Rendered;
+  tileTest: Record<string, Rendered>;
+  wordleTiles: Record<string, Rendered>;
   puzzles: Rendered[];
   pages: Rendered[];
   tiles: Record<string, Rendered>;
@@ -153,13 +164,60 @@ function renderAll(): {
       png,
     };
   });
-  return {pages, tiles, icon, puzzles};
+  // P10 (M3.0): the tile-test page and tiles the size of its squares.
+  const tileTestPage = (() => {
+    const layout = tileTestLayout(MANTA_PAGE).page;
+    const png = reencode(rasterise(layoutToSvg(layout)), 2);
+    return {id: layout.id, width: 1920, height: 2560, sha: sha(png), png};
+  })();
+  const makeTile = (kind: string, side: number, idPrefix: string): Rendered => {
+    const grey = kind.endsWith('dark') ? TILE_GREY.dark : TILE_GREY.light;
+    const img = new PNG({width: side, height: side});
+    for (let i = 0; i < side * side; i++) {
+      if (kind.startsWith('solid')) {
+        img.data[4 * i] = grey;
+        img.data[4 * i + 1] = grey;
+        img.data[4 * i + 2] = grey;
+        img.data[4 * i + 3] = 255;
+      } else {
+        // Black at the alpha that shows `grey` over white: ink stays black.
+        img.data[4 * i] = 0;
+        img.data[4 * i + 1] = 0;
+        img.data[4 * i + 2] = 0;
+        img.data[4 * i + 3] = 255 - grey;
+      }
+    }
+    const png = PNG.sync.write(img, {
+      colorType: kind.startsWith('solid') ? 2 : 6,
+      inputColorType: 6,
+      inputHasAlpha: true,
+      deflateLevel: 9,
+    });
+    return {
+      id: `${idPrefix}-${kind}`,
+      width: side,
+      height: side,
+      sha: sha(png),
+      png,
+    };
+  };
+  const tileTest: Record<string, Rendered> = {};
+  const wordleTiles: Record<string, Rendered> = {};
+  for (const kind of TILE_KINDS) {
+    tileTest[kind] = makeTile(kind, TILE_SQUARE - 2 * TILE_BORDER, 'tile');
+    // Wordle (M3): the same four kinds at the size of a square's inside.
+    wordleTiles[kind] = makeTile(kind, WORDLE_TILE, 'wtile');
+  }
+  return {pages, tiles, icon, puzzles, tileTestPage, tileTest, wordleTiles};
 }
 
 function generatedSource(
   pages: Rendered[],
   tiles: Record<string, Rendered>,
   puzzles: Rendered[],
+  tileTestPage: Rendered,
+  tileTest: Record<string, Rendered>,
+  wordleTiles: Record<string, Rendered>,
 ): string {
   const entry = (r: Rendered) =>
     `  {id: '${r.id}', width: ${r.width}, height: ${r.height}, sha: '${
@@ -194,6 +252,23 @@ export const TILE_PNGS: {dark: EmbeddedPng; light: EmbeddedPng} = {
   dark: ${entry(tiles.dark).trim()},
   light: ${entry(tiles.light).trim()},
 };
+
+/** P10 (M3.0): the tile-test page and its four tiles. */
+export const TILE_TEST = {
+  page: ${entry(tileTestPage).trim()},
+  tiles: {
+${Object.entries(tileTest)
+  .map(([k, r]) => `    '${k}': ${entry(r).trim()},`)
+  .join('\n')}
+  } as Record<string, EmbeddedPng>,
+};
+
+/** Wordle (M3): feedback tiles sized to a square's inside. */
+export const WORDLE_TILES: Record<string, EmbeddedPng> = {
+${Object.entries(wordleTiles)
+  .map(([k, r]) => `  '${k}': ${entry(r).trim()},`)
+  .join('\n')}
+};
 `;
 }
 
@@ -215,8 +290,16 @@ function glyphAtlasSource(): string {
 
 function main(): void {
   const check = process.argv.includes('--check');
-  const {pages, tiles, icon, puzzles} = renderAll();
-  const source = generatedSource(pages, tiles, puzzles);
+  const {pages, tiles, icon, puzzles, tileTestPage, tileTest, wordleTiles} =
+    renderAll();
+  const source = generatedSource(
+    pages,
+    tiles,
+    puzzles,
+    tileTestPage,
+    tileTest,
+    wordleTiles,
+  );
   const glyphs = glyphAtlasSource();
 
   if (check) {

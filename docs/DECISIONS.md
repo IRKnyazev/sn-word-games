@@ -5,6 +5,228 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-05 — M3.5 device results: Wordle done
+
+Evidence: the owner's log (build 1058) and a photo of the Mini's prompt.
+
+- **Result:** Fix it on the left changed nothing and Check it (right,
+  black) checked, on Wordle and the Mini. The Mini's grid prompt reads
+  well and its columns line up (letter-spaced). A deliberately wrong
+  letter showed in the grid before anything was judged, and Fix it kept
+  the page as it was. Re-CHECKs with nothing rewritten went straight
+  through without asking. After the update, the existing Wordle's feed
+  was fetched again and checked.
+- **Seen:** "Read two ways" lists squares where only the Down word misread
+  a right letter (twice that day): useful as "the plugin
+  wasn't sure here", even when the ink was fine.
+- **Decision:** Wordle (M3) is done from the plugin's side, pending a last
+  review pass and the owner's go-ahead for the pull request.
+- **Final review (two lanes, M3.2–M3.5):** nothing leaked and nothing
+  serious. Fixed: key pictures named by content only; logs carry no
+  picture names or device messages; when a page's template can't be read
+  (its version is a guess) CHECK scores but draws nothing; a state that
+  couldn't be loaded isn't saved over; a dismissed question says so; one
+  permission prompt at a time; REVEAL says why when it can't open.
+  **Deferred** (to the user-flow review): the tile and key pictures live
+  in `MyStyle/SupernotePuzzles` (up to 82 small files) because that folder
+  is known to work; whether another folder works is unmeasured.
+
+## 2026-12-05 — M3.4 device results: the dialog's buttons
+
+Evidence: the owner's log (build 1054) and a photo of the Mini's prompt.
+
+- **Result:** opening Puzzles after the update asked for file and network
+  access; CHECK on the 29 Nov Wordle downloaded it again (422 ms) and
+  checked it; today's Mini and Wordle were downloaded again the same way.
+  A rewritten row was asked about again, an unchanged one not. Once more a
+  read right after a write came back empty and the second read found all
+  12 marks (the re-read works). The Mini's prompt (seven Across words)
+  fits the dialog.
+- **Found:** the buttons did the opposite of their labels. The firmware's
+  "confirm" is the **right**, black button; the left one is "cancel".
+  **Decision:** Fix it on the left, Check it on the right (also the
+  highlighted button, which suits the usual answer).
+- **Decision (owner's choice, of: grid on a screen, grid in the dialog,
+  only the unsure squares):** the Mini's prompt shows the **grid in the
+  dialog**: one line per row, letters as read, ■ for black squares, then
+  "Read two ways:" listing squares whose Across and Down words read
+  different letters ("3A/2D: X across, Y down"), the likeliest misreads.
+  The dialog's font isn't fixed-width, so columns may not line up exactly.
+
+## 2026-12-05 — Minute Cryptic: the address that loads the puzzle
+
+Evidence: the owner's Burp export of the web game (read for addresses,
+header names and the JSON's shape only; the copy was deleted after), and
+one request from the cloud session without any cookie.
+
+- **Measured:** `GET https://www.minutecryptic.com/api/daily_puzzle/today?tz=<IANA zone>`
+  returns today's puzzle as JSON (content type text/plain): `puzzleId`,
+  `date`, `clue` (a list of parts `{text, type}`), `answer`, `puzzlePieces`
+  (one per letter), `letterRevealOrder`, `hints` (three, each
+  `{text, type, colour, highlighting: [[start, end], …]}`), `par`,
+  `setterName`, `parDetails`, `hasBonus`. No login: the browser sent only
+  analytics cookies, and the same request with no cookie returns the same
+  shape, hints included. `tz` picks which day is "today".
+- **Measured:** by date (`/api/daily_puzzle/date/<date>`) answers 401: the
+  archive needs an account. So only today's puzzle can be fetched, and a
+  kept copy that an update clears can't be fetched again for an older day.
+- **Decision (owner):** Minute Cryptic starts once Wordle is finished
+  (one milestone at a time); plan in `docs/MC-PLAN.md`. Hints are shown in
+  a prompt (the on-page dialog), not on a screen or printed on the page. Same rules as the NYT feeds: no cookies sent,
+  the feed kept only in the plugin's folder, nothing from it logged or
+  committed (tests use invented clues).
+
+## 2026-12-05 — M3.3 device results; M3.4: confirm before checking
+
+Evidence: the owner's log (build 1053) and photos of a 7×7 Mini and a
+Wordle.
+
+- **Result:** after the update, CHECK from the page said at once that
+  Puzzles needs access again; opening Puzzles asked for file access. The
+  next CHECK on the 29 Nov Wordle found its copy gone and tried to fetch it
+  again, but failed in 72 ms: the update had also reset the **network**
+  permission (Today's Wordle asked for it later; then fetching took
+  157 ms). **Decision:** opening Puzzles also asks for network access, and
+  a re-download without it says to open Puzzles instead of failing.
+- **Result:** a 7×7 Saturday Mini fetched, drew (0.7 + 3.2 s) and solved
+  after rewrites; a version 2 Wordle solved in 4.
+- **Found (owner):** a misread letter costs a Wordle guess and marks a
+  right Mini answer wrong. **Decision (owner's
+  request):** CHECK first shows what was read and asks "Is this what you
+  wrote?" with **Check it** / **Fix it** (the firmware's two-button
+  dialog, on the page). Wordle asks about rows that are new or rewritten;
+  the Mini shows its Across words (every square is in one) when they
+  changed. Fix it changes nothing. What the owner confirmed is remembered,
+  so CHECK doesn't ask twice about the same reading. The prompt shows only
+  the owner's ink as read, never anything from the answer, and isn't
+  logged.
+- **Measured (M3.4 test):** the firmware's "confirm" is the right-hand
+  button; a dismissed dialog counts as Fix it after 2 minutes.
+
+## 2026-11-29 — M3.2 device results; M3.3: surviving updates
+
+Evidence: the owner's logs (builds 1042–1052) and photos of a solved
+version 2 Wordle.
+
+- **Result:** the legend and keyboard work; keys shade by the best result
+  per letter; every CHECK replaced the last set of pictures (found by
+  position), none piled up; REVEAL → Back kept them. The note copies each
+  placed picture to `/storage/emulated/0/.data/plugin/<number>.png`. CHECK
+  took 1.3 s with one row, 3.7 s with five: "fast enough for now".
+- **Found:** installing a build empties the plugin's private folder:
+  build 1052 had neither the Mini nor the Wordle that 1042 and 1049 kept,
+  so the Mini said "not a puzzle" and the old Wordle couldn't CHECK.
+  **Decision:** when a kept feed is gone, CHECK and REVEAL fetch that
+  date's feed again (both can be fetched by date) and keep it; offline,
+  the dialog says so. (Rejected for now: keeping feeds in shared storage,
+  where the owner's file browser would show them.)
+- **Found:** an update also resets the permissions; CHECK from the page
+  then waited 2.5 minutes for a prompt that only shows with the Puzzles
+  view open. **Decision:** page buttons never prompt; they say to open
+  Puzzles, and opening Puzzles asks for missing file access.
+- **Found:** once, the read right after a write found none of the 12 new
+  marks, though the next CHECK found them all. **Decision:** read up to
+  three times before saying some shading may not have landed.
+
+## 2026-11-29 — M3.0/M3.1 device results; M3.2: legend and keyboard
+
+Evidence: the owner's P10 photo, the Wordle log (build 1049) and a photo of
+a solved Wordle.
+
+- **P10 result:** all four tiles (solid and see-through, light and dark)
+  look the same, and ink stays readable on all of them, whether written
+  before or after the shading: the note draws ink above pictures.
+  **Decision:** solid tiles (the P6 greys); nothing gained from alpha.
+- **M3.1 result:** Today's Wordle worked end to end: feed 10.4 s on the
+  first request, page drawn 0.7 s + encoded 1.8 s, every row read as a
+  word, solved in 6; reopening the note fetched nothing; the log held counts
+  only. **But** each CHECK removed only the hairline, never the earlier
+  tiles: the note reports another path for a placed picture than the one
+  given, so tiles found by path were never found, and piled up (invisible,
+  as the same grey on the same grey).
+- **Decision:** Wordle finds its pictures by position: a picture exactly
+  (±2 px) on a tile square or a key is ours. The note reads a picture's rect
+  back exactly (M0 P6). The next CHECK on an older Wordle note clears the
+  pile. CHECK logs the path the note reports for one picture.
+- **Decision (owner's request):** the page (version 2) prints a legend
+  under the title (dark: right letter, right place; light: in the word,
+  another place; faded key: not in the word) and a keyboard under the grid.
+  CHECK lays a picture over each tried key: dark, light, or the letter
+  faded. Key pictures are drawn on the device by the page renderer (so they
+  match the printed keys) and kept, at most 78. Template names carry the
+  version (`wordle2-<date>-<id>`); version 1 notes keep their geometry and
+  still work, without a keyboard.
+- **Decision:** tidying the REVEAL tap mark leaves tiles and keys alone (it
+  only removes the tap mark and redraws the hairline).
+
+## 2026-11-29 — Minute Cryptic: the website's own data (owner's choice)
+
+- **Decision (owner):** Minute Cryptic puzzles come from
+  minutecryptic.com's own (unpublished) addresses, for the owner's personal
+  use. The owner accepts that they can change without notice and may be
+  against the site's terms. It comes after Wordle (one milestone at a time).
+  As with the NYT: no login cookies sent, puzzle text kept only on the
+  device, never logged, never committed.
+- **Measured (structure only, from the cloud session):** the requests the
+  owner captured (`/puzzles?view=clues`, `/puzzles` with `rsc: 1`) answer
+  200 with a Next.js server-component payload of the page layout (about
+  3 KB): no clue, hint or answer fields. The home page HTML (22 KB) has
+  none either, so the puzzle loads by another request.
+- **Next:** the owner captures the request that loads today's puzzle;
+  then a device probe logs its shape, as P8 did for the NYT.
+- **Rejected for now:** reading the site's JavaScript to guess the address.
+
+## 2026-11-29 — M3.1: Today's Wordle
+
+- **Decision:** Puzzles → Play → **Today's Wordle** fetches
+  `/svc/wordle/v2/<local date>.json` without the token, keeps it in the
+  plugin's private folder (the first good copy per date wins; a damaged
+  copy is replaced), draws the page on the device and opens
+  "Wordle - YYYY-MM-DD". A feed for another day is refused. Offline, a kept
+  copy for today is used.
+- **Decision:** CHECK reads each written row as a word, then reads any
+  square the word didn't settle on its own. Letters are taken at face value;
+  only clear look-alikes become letters (`0`→O, `6`→G…). An unclear one
+  (`1` could be I, L or Y) leaves the row unscored, and the dialog asks for
+  a fix. Unlike the Mini there's no answer to match a look-alike against.
+- **Decision:** Tiles are picture elements (222 px) over the square's
+  inside: dark for right place, light for in the word. Rows after the
+  solving row aren't scored. The page is the source of truth: tidying a
+  REVEAL tap mark redraws the tiles found on the page.
+  The tile style is see-through until P10 says otherwise.
+- **Decision:** REVEAL shows the answer on a finger-only screen after a
+  confirm, never on the page. State remembers that it was shown.
+- **Decision:** The log holds counts only for Wordle: per row, how many
+  squares were inked and read, and correct+present counts. The dialog text
+  (it shows the guesses) is no longer logged by the runner for Wordle CHECK
+  or the menu's CHECK (`RunOptions.logSummary`).
+- **Review (M3.1):** our tiles are found by their file path, which the
+  device hasn't been seen to report back yet (P10 now logs it). Until then
+  CHECK adds no tiles if pictures sit on the squares that aren't recognised
+  as ours (no stacking), reads the page again after writing and says when
+  tiles didn't all land, and makes all tiles or none. A page added to a
+  game note (another template) is just page: its button spots don't fire,
+  for the Mini too. "Solved in N" counts guesses, not rows.
+- **Accepted:** the menu's "CHECK this puzzle" no longer logs the Mini's
+  dialog text either (the printed button still does).
+- **Rejected:** Matching a look-alike against the answer (the answer would
+  decide what was read); showing the answer on the page.
+
+## 2026-11-29 — M3 starts: Wordle feedback and guesses
+
+- **Decision (owner):** Wordle feedback fills the squares with grey: dark
+  grey (`#9d9d9d`, P6's dark tile) for the right letter in the right spot,
+  light grey (`#c9c9c9`) for a right letter in another spot.
+- **Pending P10:** whether a tile hides ink written before it; solid tiles
+  versus see-through ones (black with alpha `255 − grey`).
+- **Decision (owner):** No guess is refused. The NYT checks guesses inside
+  the web game against its own word lists; there is no endpoint to submit
+  a guess to, and a bundled list could deny words the NYT accepts. Every
+  written row is scored, and the dialog shows what was read.
+- **Rejected:** Capturing the web game's traffic (it would carry the
+  owner's login cookies and shows no per-guess request); a bundled word
+  list.
+
 ## 2026-11-29 — M2.1 device results: M2 done
 
 Evidence: the owner's `log-latest.txt` (build 1042, 19:24–19:27) and a

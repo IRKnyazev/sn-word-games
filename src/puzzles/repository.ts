@@ -6,6 +6,7 @@
 import {buildGridPuzzle, type GridPuzzle} from '../model/grid';
 import {privateDir} from '../nyt/feed';
 import {parseMiniFeed} from '../nyt/mini';
+import {parseWordleFeed, type WordleDef} from '../nyt/wordle';
 import type {ProbeContext} from '../probes/context';
 import {PUZZLES} from './sample';
 
@@ -24,6 +25,7 @@ const cache = new Map<string, GridPuzzle>();
 /** For tests. */
 export function clearPuzzleCache(): void {
   cache.clear();
+  wordleCache.clear();
 }
 
 /** Keeps a feed privately. */
@@ -107,6 +109,96 @@ export async function loadPuzzle(
     ctx.log.warn(
       'puzzles',
       `couldn't read the kept feed for ${id}: ${
+        e instanceof Error
+          ? e.name === 'FeedError'
+            ? e.message
+            : e.name
+          : 'error'
+      }`,
+    );
+    return null;
+  }
+}
+
+// ── Wordle (M3) ─────────────────────────────────────────────────────────
+
+export function wordleFeedFile(dir: string, date: string): string {
+  return `${dir}/nyt/wordle-${date}.json`;
+}
+
+const wordleCache = new Map<string, WordleDef>();
+
+/**
+ * Keeps today's Wordle feed privately. The first good copy for a date wins;
+ * a kept copy that can't be read or is for another day is replaced (else a
+ * damaged file would block that day's game).
+ */
+export async function keepWordleFeed(
+  ctx: ProbeContext,
+  date: string,
+  json: unknown,
+): Promise<boolean> {
+  try {
+    const dir = await privateDir(ctx);
+    if (!dir) {
+      return false;
+    }
+    const path = wordleFeedFile(dir, date);
+    if (await ctx.files.exists(path)) {
+      try {
+        if (
+          parseWordleFeed(JSON.parse(await ctx.files.readUtf8(path))).date ===
+          date
+        ) {
+          return true;
+        }
+      } catch {
+        // Unreadable: replaced below.
+      }
+      ctx.log.warn('puzzles', `replacing a damaged kept Wordle for ${date}`);
+    }
+    await ctx.files.mkdir(`${dir}/nyt`);
+    await ctx.files.writeUtf8(path, JSON.stringify(json));
+    return true;
+  } catch (e) {
+    ctx.log.warn(
+      'puzzles',
+      `couldn't keep the Wordle feed: ${e instanceof Error ? e.name : 'error'}`,
+    );
+    return false;
+  }
+}
+
+/** The kept Wordle for a date, or null (never logs the answer). */
+export async function loadWordle(
+  ctx: ProbeContext,
+  date: string,
+): Promise<WordleDef | null> {
+  const hit = wordleCache.get(date);
+  if (hit) {
+    return hit;
+  }
+  const dir = await privateDir(ctx);
+  if (!dir || !(await ctx.files.exists(wordleFeedFile(dir, date)))) {
+    return null;
+  }
+  try {
+    const def = parseWordleFeed(
+      JSON.parse(await ctx.files.readUtf8(wordleFeedFile(dir, date))),
+    );
+    if (def.date !== date) {
+      ctx.log.warn(
+        'puzzles',
+        `kept Wordle for ${date} is ${def.date}; not used`,
+      );
+      return null;
+    }
+    wordleCache.set(date, def);
+    return def;
+  } catch (e) {
+    ctx.log.warn(
+      'puzzles',
+      `couldn't read the kept Wordle for ${date}: ${
         e instanceof Error
           ? e.name === 'FeedError'
             ? e.message

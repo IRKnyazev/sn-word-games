@@ -166,6 +166,11 @@ export interface Sdk {
   requestPermission(p: Permission, desc: string): Promise<Res<number>>;
   /** `success` picks the dialog's success or failure styling. */
   showDialog(text: string, success?: boolean): Promise<Res<unknown>>;
+  /**
+   * A two-button dialog: true for `yes` (the right, highlighted button),
+   * false for `no` (left). Measured on the Manta in M3.4.
+   */
+  confirm(text: string, yes: string, no: string): Promise<Res<boolean>>;
 }
 
 /** File access through react-native-fs (the SDK can't write files). */

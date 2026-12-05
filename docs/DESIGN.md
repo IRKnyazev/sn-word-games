@@ -180,9 +180,9 @@ Requires firmware Chauvet **3.30.45 or later**; developed on 3.31.45.
 | Game | Template shows | You do | CHECK does | Phase |
 |---|---|---|---|---|
 | Mini / Midi | Grid, clues | Write letters | Reads squares; ✓/✗ per word; REVEAL square/word/all | M1–M2 |
-| Wordle | 6 rows × 5 boxes, an ENTER button per row | Write a guess, tap ENTER | Reads the row, checks it's a word, shades tiles with images | M3 |
+| Wordle | Legend, 6 rows × 5 squares, keyboard, CHECK, REVEAL | Write a guess per row, tap CHECK | Reads each row, scores it (no word list), shades squares and tried keys with grey pictures; REVEAL shows the answer on screen | M3 |
 | Crossword | Grid page + clues page | Same as Mini | Same | M4 |
-| Minute Cryptic | Clue + letter boxes + HINT | Write the answer | Check; hints one step at a time | data source to be decided |
+| Minute Cryptic | Clue + letter boxes + HINT | Write the answer | Check; hints one step at a time | after M3 (website's own data) |
 | Spelling Bee | Hive + ruled lines | One word per line | Reads lines, scores, rank | M5 |
 | Strands / Letter Boxed | Letter grid / square | Draw lines through letters | Maps the path → letters | M5 (needs stroke paths, not OCR) |
 | Connections | 4×4 words | Circle or tick 4 words, tap SUBMIT | Maps marks → words | M5 (or the plugin UI) |
@@ -211,11 +211,30 @@ fineliner pen type before recognising helps single letters.
   send back. Throwaway code, but it sets up the repo, CI and wrappers.
 - **M1 — Offline Mini.** A bundled sample Mini as a template note; write; CHECK and REVEAL.
 - **M2 — Live Mini.** NYT fetch (NYT-S cookie entered once, stored privately).
-- **M3 — Wordle.**
+- **M3 — Wordle.** Today's Wordle, grey tiles, no guess refused (M3.1, in test).
 - **M4 — Full crossword**, clues on a separate page; maybe the floating clue bar.
 - **M5 — Spelling Bee, Strands, Letter Boxed, Connections.**
-- **Minute Cryptic:** data source to be decided: (a) ask the makers, (b) type the
-  clue in yourself, (c) read the public daily page.
+- **Minute Cryptic:** after M3, from the website's own data (owner's choice,
+  2026-11-29; see DECISIONS). The address that loads the puzzle is still
+  to be captured.
+
+## 6a. For the final plugin (owner's notes, 2026-12-05)
+
+Not built yet; each needs its own plan and the owner's go-ahead.
+
+- **Every morning, download all of the games** without being asked. Needs
+  a way to run on a schedule (the SDK has none we know of; to be found).
+- **Put the NYT games in `Document/Games/NYT/<date>/`.** Notes live in
+  `Note/` today; whether the note app opens a `.note` kept elsewhere is to
+  be measured first.
+- **Tie the games to the owner's NYT account**, so friends see the results.
+  Needs the NYT's own requests for saving progress (captured from the web
+  game by the owner), and sending the NYT-S token, which today's rule
+  forbids: the owner changes that rule first, and only with a client that
+  never follows a redirect to another host. The NYT's terms in mind.
+- **Harden every user flow** with a thorough walk-through before release:
+  e.g. CHECK on an older Wordle, after an update, offline, on a page added
+  to a game note, with the saved copy gone.
 
 ## 7. Build and workflow
 

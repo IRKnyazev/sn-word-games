@@ -8,6 +8,7 @@ import {
   letterTokens,
   mapEntryToCells,
   matchesLetter,
+  shownLetter,
 } from '../../src/recognise/entries';
 
 /**
@@ -608,5 +609,24 @@ describe('maskReading beyond ASCII', () => {
     for (const ch of [':', ';', '\u200b', '\ufeff', '\u0301']) {
       expect(isPlaceholder(ch)).toBe(false);
     }
+  });
+});
+
+describe('shownLetter (before judging; never uses the answer)', () => {
+  it('prefers a letter read in Across, then Down, then alone', () => {
+    expect(shownLetter({hasInk: true, across: 'n', down: 'h'})).toBe('N');
+    expect(shownLetter({hasInk: true, across: '?', down: 'h'})).toBe('H');
+    expect(shownLetter({hasInk: true, single: 'q'})).toBe('Q');
+  });
+
+  it('shows clear look-alikes as letters, others as read', () => {
+    expect(shownLetter({hasInk: true, across: '0'})).toBe('O');
+    expect(shownLetter({hasInk: true, across: '1'})).toBe('1');
+  });
+
+  it('marks unread and empty squares', () => {
+    expect(shownLetter({hasInk: true})).toBe('?');
+    expect(shownLetter({hasInk: false})).toBe('·');
+    expect(shownLetter(undefined)).toBe('·');
   });
 });

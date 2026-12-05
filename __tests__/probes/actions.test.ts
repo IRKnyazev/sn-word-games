@@ -13,6 +13,13 @@ describe('menu actions', () => {
     }
   });
 
+  it("offers Today's Wordle, and the menu CHECK keeps its dialog out of the log", () => {
+    const wordle = actions.find(a => a.id === 'wordle')!;
+    expect(wordle.label).toBe("Today's Wordle");
+    expect(wordle.section).toBe('Play');
+    expect(actions.find(a => a.id === 'minicheck')!.logSummary).toBe(false);
+  });
+
   it('closes the view first and reports by dialog for page-visible probes', async () => {
     const sdk = fakeSdk();
     const ctx = testContext(sdk);

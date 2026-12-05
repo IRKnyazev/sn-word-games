@@ -1,0 +1,155 @@
+/**
+ * Wordle rules (M3). Pure.
+ *
+ * A guess is scored against the answer the usual way: letters in the right
+ * spot first; then, left to right, a letter that is in the answer elsewhere
+ * counts as "present" only while the answer still has unmatched copies of
+ * it (so repeated letters aren't over-counted).
+ */
+
+export type LetterScore = 'correct' | 'present' | 'absent';
+
+export const WORD_LENGTH = 5;
+export const MAX_GUESSES = 6;
+
+export function scoreGuess(guess: string, answer: string): LetterScore[] {
+  const g = guess.toUpperCase();
+  const a = answer.toUpperCase();
+  if (g.length !== a.length) {
+    throw new Error('guess and answer differ in length');
+  }
+  const out: LetterScore[] = Array(g.length).fill('absent');
+  const left = new Map<string, number>();
+  for (let i = 0; i < a.length; i++) {
+    if (g[i] === a[i]) {
+      out[i] = 'correct';
+    } else {
+      left.set(a[i], (left.get(a[i]) ?? 0) + 1);
+    }
+  }
+  for (let i = 0; i < g.length; i++) {
+    const n = left.get(g[i]) ?? 0;
+    if (out[i] !== 'correct' && n > 0) {
+      out[i] = 'present';
+      left.set(g[i], n - 1);
+    }
+  }
+  return out;
+}
+
+/** What CHECK read for one row. */
+export type RowReading =
+  | {kind: 'empty'}
+  /** Some squares written but not all, or not all could be read. */
+  | {kind: 'incomplete'; read: string}
+  | {kind: 'word'; word: string};
+
+export interface WordleRow {
+  index: number;
+  reading: RowReading;
+  /** Only for a complete word. */
+  scores?: LetterScore[];
+}
+
+export interface WordleResult {
+  at: number;
+  rows: WordleRow[];
+  /** Index of the row that matched the answer, or null. */
+  solvedAt: number | null;
+  /** Rows after the solving row are ignored (not scored). */
+  ignored: number[];
+}
+
+export function judgeWordle(
+  readings: readonly RowReading[],
+  answer: string,
+  at: number,
+): WordleResult {
+  const rows: WordleRow[] = [];
+  const ignored: number[] = [];
+  let solvedAt: number | null = null;
+  readings.forEach((reading, index) => {
+    if (solvedAt !== null) {
+      if (reading.kind !== 'empty') {
+        ignored.push(index);
+      }
+      rows.push({index, reading});
+      return;
+    }
+    if (reading.kind === 'word') {
+      const scores = scoreGuess(reading.word, answer);
+      rows.push({index, reading, scores});
+      if (scores.every(s => s === 'correct')) {
+        solvedAt = index;
+      }
+    } else {
+      rows.push({index, reading});
+    }
+  });
+  return {at, rows, solvedAt, ignored};
+}
+
+/** The dialog after CHECK: what was read, never the answer. */
+export function wordleSummary(r: WordleResult): string {
+  const lines: string[] = [];
+  if (r.solvedAt !== null) {
+    const guesses = r.rows.filter(
+      row => row.scores && row.index <= (r.solvedAt as number),
+    ).length;
+    lines.push(`Solved in ${guesses}!`);
+  }
+  for (const row of r.rows) {
+    const n = row.index + 1;
+    if (row.reading.kind === 'incomplete') {
+      lines.push(
+        `Row ${n}: read "${row.reading.read}", not five letters. Fix it and CHECK again.`,
+      );
+    }
+  }
+  if (r.ignored.length > 0) {
+    lines.push(
+      `Rows after the solving row aren't scored (${r.ignored
+        .map(i => i + 1)
+        .join(', ')}).`,
+    );
+  }
+  const scored = r.rows.filter(row => row.scores);
+  if (r.solvedAt === null) {
+    if (scored.length >= MAX_GUESSES) {
+      lines.push('Out of guesses. REVEAL shows the answer.');
+    } else if (scored.length === 0 && lines.length === 0) {
+      lines.push(
+        'Nothing written yet: write a five-letter guess in the first row.',
+      );
+    } else {
+      const last = scored[scored.length - 1];
+      if (last?.reading.kind === 'word') {
+        lines.unshift(`Read: ${last.reading.word}.`);
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Each tried letter's best result over the scored rows, for the keyboard:
+ * correct beats present beats absent. Letters not tried are left out.
+ */
+export function keyStates(r: WordleResult): Record<string, LetterScore> {
+  const rank: Record<LetterScore, number> = {absent: 0, present: 1, correct: 2};
+  const out: Record<string, LetterScore> = {};
+  for (const row of r.rows) {
+    if (!row.scores || row.reading.kind !== 'word') {
+      continue;
+    }
+    const word = row.reading.word;
+    row.scores.forEach((s, i) => {
+      const letter = word[i];
+      const was = out[letter];
+      if (was === undefined || rank[s] > rank[was]) {
+        out[letter] = s;
+      }
+    });
+  }
+  return out;
+}

@@ -38,14 +38,16 @@ import {
   type EndIndex,
 } from '../ink/relayout';
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
-import {loadPuzzle} from '../puzzles/repository';
 import {PUZZLES} from '../puzzles/sample';
 import {setRoute} from '../ui/route';
+import {askToConfirm, stoppedMessage} from './confirm';
 import {
+  isLetter,
   letterTokens,
   mapEntryToCells,
   maskReading,
   needsSingle,
+  shownLetter,
   type CellReadings,
 } from '../recognise/entries';
 import {
@@ -58,6 +60,7 @@ import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import type {ProbeContext} from '../probes/context';
 import {describeAll, type ElementInfo} from '../probes/elements';
 import {ensurePng} from '../probes/note';
+import {loadOrRecoverMini} from '../puzzles/recover';
 import {recognisedText} from '../recognise/text';
 import {emptyState, type PuzzleState} from '../state/store';
 
@@ -159,11 +162,18 @@ export async function currentPuzzlePage(
   const path = pathRes.value;
   const page = pageRes.value;
   const tpl = await ctx.sdk.getNotePageTemplate(path, page);
+  const name = tpl.ok ? (tpl.value as {name?: unknown} | null)?.name : null;
+  // A page added to the note has another template: it isn't the puzzle.
+  // The note's name is used only when the template can't be read.
   const id =
-    puzzleIdFromTemplate(
-      tpl.ok ? (tpl.value as {name?: unknown} | null)?.name : undefined,
-    ) ?? puzzleIdFromPath(path);
-  const puzzle = id ? await loadPuzzle(ctx, id) : null;
+    typeof name === 'string'
+      ? puzzleIdFromTemplate(name)
+      : puzzleIdFromPath(path);
+  // A kept copy gone (an update empties the plugin's folder) is fetched again.
+  const puzzle = id ? await loadOrRecoverMini(ctx, id) : null;
+  if (typeof puzzle === 'string') {
+    return puzzle;
+  }
   if (!puzzle) {
     return 'This page is not a puzzle.';
   }
@@ -488,16 +498,54 @@ export function isOurMark(w: PuzzlePage, i: ElementInfo): boolean {
   );
 }
 
-interface PageMarks {
+/**
+ * A page whose marks a game manages (Mini, Wordle): which of its geometry
+ * and picture elements are ours, and where its printed buttons are (for
+ * tidying pen-tap marks).
+ */
+export interface MarksTarget {
+  path: string;
+  page: number;
+  buttons: Rect[];
+  isOurs(i: ElementInfo): boolean;
+}
+
+export function miniTarget(w: PuzzlePage): MarksTarget {
+  return {
+    path: w.path,
+    page: w.page,
+    buttons: w.layout.page.zones.map(z => outset(z.rect, 4)),
+    isOurs: i => isOurMark(w, i),
+  };
+}
+
+export interface PageMarks {
   /** Element numbers to delete: our marks and tap marks on the buttons. */
   nums: number[];
   /** Our marks only (no dots). */
   marks: number[];
   /** Every element number in the snapshot, sorted (to detect changes). */
   allNums: number[];
-  /** Squares that already carry a grey reveal triangle. */
-  revealed: string[];
+  /** Our marks, described (bounds, colours). */
+  ours: ElementInfo[];
   dots: number;
+}
+
+/** Mini squares that already carry a grey reveal triangle. */
+function revealedFrom(w: PuzzlePage, ours: readonly ElementInfo[]): string[] {
+  return Object.entries(w.layout.revealZones)
+    .filter(([, z]) =>
+      ours.some(
+        i =>
+          i.penColor === 0x9d &&
+          i.bounds !== null &&
+          i.bounds.left >= z.left - 4 &&
+          i.bounds.right <= z.right + 4 &&
+          i.bounds.top >= z.top - 4 &&
+          i.bounds.bottom <= z.bottom + 4,
+      ),
+    )
+    .map(([k]) => k);
 }
 
 /**
@@ -562,36 +610,24 @@ async function tapShape(
  * stroke; of strokes that don't start on a button only the first point is
  * read.
  */
-async function scanMarks(
+export async function scanMarks(
   ctx: ProbeContext,
-  w: PuzzlePage,
+  t: MarksTarget,
   opts: {dots: boolean} = {dots: true},
 ): Promise<PageMarks | null> {
-  const elRes = await ctx.sdk.getElements(w.page, w.path);
+  const elRes = await ctx.sdk.getElements(t.page, t.path);
   if (!elRes.ok) {
     ctx.log.warn(TAG, `marks: getElements ${describe(elRes)}`);
     return null;
   }
   try {
-    const geometry = elRes.value.filter(
-      el => el.type === ELEMENT_TYPE.geometry,
+    const candidates = elRes.value.filter(
+      el =>
+        el.type === ELEMENT_TYPE.geometry || el.type === ELEMENT_TYPE.picture,
     );
-    const infos = await describeAll(geometry, 10);
-    const ours = infos.filter(i => isOurMark(w, i));
-    const revealed = Object.entries(w.layout.revealZones)
-      .filter(([, z]) =>
-        ours.some(
-          i =>
-            i.penColor === 0x9d &&
-            i.bounds !== null &&
-            i.bounds.left >= z.left - 4 &&
-            i.bounds.right <= z.right + 4 &&
-            i.bounds.top >= z.top - 4 &&
-            i.bounds.bottom <= z.bottom + 4,
-        ),
-      )
-      .map(([k]) => k);
-    const buttons = w.layout.page.zones.map(z => outset(z.rect, 4));
+    const infos = await describeAll(candidates, 10);
+    const ours = infos.filter(i => t.isOurs(i));
+    const buttons = t.buttons;
     const dots: number[] = [];
     const kept: string[] = [];
     for (const el of opts.dots ? elRes.value : []) {
@@ -625,7 +661,7 @@ async function scanMarks(
     return {
       nums: [...ours.map(i => i.numInPage as number), ...dots],
       marks: ours.map(i => i.numInPage as number),
-      revealed,
+      ours,
       dots: dots.length,
       allNums: elRes.value
         .map(el => el.numInPage ?? 0)
@@ -650,7 +686,7 @@ const sameNums = (a: readonly number[], b: readonly number[]) =>
  */
 async function scanStable(
   ctx: ProbeContext,
-  w: PuzzlePage,
+  w: MarksTarget,
 ): Promise<PageMarks | null> {
   const listNow = async () => {
     const r = await ctx.sdk.getElementNumList(w.path, w.page);
@@ -703,27 +739,54 @@ export async function replaceMarks(
   w: PuzzlePage,
   marks: MarkSpec[],
 ): Promise<boolean> {
-  return (await writeMarks(ctx, w, marks, {})) === 'done';
+  return (
+    (await writeMarks(ctx, miniTarget(w), () =>
+      createGeometry(ctx, w.page, marks),
+    )) === 'done'
+  );
 }
 
-type MarksOutcome = 'done' | 'failed' | 'no tap marks';
-
-async function writeMarks(
+/** Creates geometry elements (not yet on the page) for mark specs. */
+export async function createGeometry(
   ctx: ProbeContext,
-  w: PuzzlePage,
-  marks: MarkSpec[],
-  opts: {onlyIfTapMarks?: boolean},
-): Promise<MarksOutcome> {
+  page: number,
+  marks: readonly MarkSpec[],
+): Promise<ElementLike[]> {
   const created: ElementLike[] = [];
-  try {
-    for (const spec of marks) {
-      const el = await ctx.sdk.createGeometryElement(spec, w.page);
-      if (el.ok) {
-        created.push(el.value);
-      } else {
-        ctx.log.warn(TAG, `createElement ${describe(el)}`);
-      }
+  for (const spec of marks) {
+    const el = await ctx.sdk.createGeometryElement(spec, page);
+    if (el.ok) {
+      created.push(el.value);
+    } else {
+      ctx.log.warn(TAG, `createElement ${describe(el)}`);
     }
+  }
+  return created;
+}
+
+/** 'unverified': written, but a fresh read found fewer of our marks. */
+/** A device message without file paths (a key picture's could hint at a letter). */
+export function withoutPaths(text: string): string {
+  return text.replace(/\/[^\s"']*\.png/gi, '<png>');
+}
+
+export type MarksOutcome = 'done' | 'failed' | 'no tap marks' | 'unverified';
+
+/**
+ * Replaces our marks on a page with new ones in one batch update (or an
+ * insert when there are none yet). `create` makes the new elements first;
+ * the old ones are found right before the update, only if the same note
+ * and page are still open, and only if the page isn't changing.
+ */
+export async function writeMarks(
+  ctx: ProbeContext,
+  w: MarksTarget,
+  create: () => Promise<ElementLike[]>,
+  opts: {onlyIfTapMarks?: boolean; verify?: boolean} = {},
+): Promise<MarksOutcome> {
+  let created: ElementLike[] = [];
+  try {
+    created = await create();
     if (created.length === 0) {
       return 'failed';
     }
@@ -754,9 +817,32 @@ async function writeMarks(
       TAG,
       `marks: removed ${found.nums.length} (${found.dots} tap dots), added ${
         created.length
-      }: ${describe(res)}`,
+      }: ${withoutPaths(describe(res))}`,
     );
-    return res.ok ? 'done' : 'failed';
+    if (!res.ok) {
+      return 'failed';
+    }
+    if (opts.verify) {
+      // Did they land? Read the page again and count our marks. A read
+      // right after the write can come back short (M3.2 device log: 0 of
+      // 12, all there at the next CHECK), so read up to three times.
+      let landed = 0;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const after = await scanMarks(ctx, w, {dots: false});
+        landed = after?.marks.length ?? 0;
+        ctx.log.info(
+          TAG,
+          `marks: ${landed} of ${created.length} found after (read ${attempt})`,
+        );
+        if (landed >= created.length) {
+          break;
+        }
+      }
+      if (landed < created.length) {
+        return 'unverified';
+      }
+    }
+    return 'done';
   } finally {
     ctx.sdk.recycle(created);
   }
@@ -812,6 +898,69 @@ export function recognitionFailedMessage(
   return `Handwriting recognition failed (${codes}). Nothing was changed; try CHECK again.`;
 }
 
+export interface GridAsRead {
+  /** One line per grid row: letters as read, ■ for black squares. */
+  rows: string[];
+  /** Squares whose Across and Down words read different letters. */
+  twoWays: string[];
+  /** Any ink at all? (Nothing to ask about on an empty grid.) */
+  inked: boolean;
+}
+
+/**
+ * The grid as read, for "Is this what you wrote?" (owner's choice: the
+ * grid in the dialog, M3.5). Each square shows shownLetter (never the
+ * answer); squares where the Across and Down words disagree are listed by
+ * their two entries, e.g. "3A/2D: X across, Y down", since those are the
+ * ones most likely misread.
+ */
+export function readGrid(
+  p: GridPuzzle,
+  readings: Record<string, CellReadings>,
+): GridAsRead {
+  const rows: string[] = [];
+  const twoWays: string[] = [];
+  let inked = false;
+  const entryAt = (dir: 'across' | 'down', row: number, col: number) =>
+    p.entries.find(
+      e =>
+        e.direction === dir &&
+        e.cells.some(c => c.row === row && c.col === col),
+    );
+  for (let r = 0; r < p.height; r++) {
+    const cells: string[] = [];
+    for (let c = 0; c < p.width; c++) {
+      if (p.blocks[r][c]) {
+        cells.push('■');
+        continue;
+      }
+      const reading = readings[cellKey({row: r, col: c})];
+      inked ||= reading?.hasInk ?? false;
+      cells.push(shownLetter(reading));
+      const a = reading?.across;
+      const d = reading?.down;
+      if (isLetter(a) && isLetter(d) && a.toUpperCase() !== d.toUpperCase()) {
+        const ea = entryAt('across', r, c);
+        const ed = entryAt('down', r, c);
+        twoWays.push(
+          `${ea ? `${ea.number}A` : '?'}/${
+            ed ? `${ed.number}D` : '?'
+          }: ${a.toUpperCase()} across, ${d.toUpperCase()} down`,
+        );
+      }
+    }
+    rows.push(cells.join(' '));
+  }
+  return {rows, twoWays, inked};
+}
+
+/** The dialog's lines for a grid as read. */
+export function gridPromptLines(g: GridAsRead): string[] {
+  return g.twoWays.length > 0
+    ? [...g.rows, '', 'Read two ways:', ...g.twoWays]
+    : g.rows;
+}
+
 /** CHECK: read, judge, mark, remember. Returns the text for the dialog. */
 export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
   const w = await currentPuzzlePage(ctx);
@@ -827,14 +976,33 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     ctx.log.warn(TAG, 'every recognition call failed', read.failures);
     return recognitionFailedMessage(read.failures);
   }
+  const state = await loadState(ctx, w);
+  // Before anything is judged: the grid as read, if it changed since the
+  // owner last confirmed it.
+  const asRead = readGrid(w.puzzle, read.readings);
+  const lines = gridPromptLines(asRead);
+  const shown = lines.join('\n');
+  if (asRead.inked && state.confirmed.grid !== shown) {
+    const answer = await askToConfirm(ctx, lines);
+    ctx.log.info(TAG, 'asked to confirm', {
+      readTwoWays: asRead.twoWays.length,
+      answer,
+    });
+    if (answer !== 'check') {
+      return stoppedMessage(answer);
+    }
+    state.confirmed.grid = shown;
+  }
   const result: CheckResult = judgePuzzle(
     w.puzzle,
     read.readings,
     ctx.date().getTime(),
   );
-  const state = await loadState(ctx, w);
-  const onPage = await scanMarks(ctx, w, {dots: false});
-  const revealed = new Set([...state.revealed, ...(onPage?.revealed ?? [])]);
+  const onPage = await scanMarks(ctx, miniTarget(w), {dots: false});
+  const revealed = new Set([
+    ...state.revealed,
+    ...revealedFrom(w, onPage?.ours ?? []),
+  ]);
   // Log statuses; letters only where they differ from the answer (the
   // owner's own wrong ink), never the answer itself.
   for (const [k, v] of Object.entries(result.cells)) {
@@ -946,7 +1114,7 @@ export async function tidyTapMarks(
   if (other) {
     return other;
   }
-  const found = await scanMarks(ctx, w);
+  const found = await scanMarks(ctx, miniTarget(w));
   if (!found || found.dots === 0) {
     return 'No tap marks to tidy.';
   }
@@ -954,11 +1122,16 @@ export async function tidyTapMarks(
   if (!state) {
     return "Couldn't load this puzzle's saved state, so nothing was tidied.";
   }
-  const revealed = new Set([...state.revealed, ...found.revealed]);
+  const revealed = new Set([...state.revealed, ...revealedFrom(w, found.ours)]);
   const outcome = await writeMarks(
     ctx,
-    w,
-    marksFor(w.puzzle, w.layout, state.lastCheck, revealed),
+    miniTarget(w),
+    () =>
+      createGeometry(
+        ctx,
+        w.page,
+        marksFor(w.puzzle, w.layout, state.lastCheck, revealed),
+      ),
     {onlyIfTapMarks: true},
   );
   return outcome === 'done'
@@ -972,7 +1145,9 @@ export async function tidyTapMarks(
 export async function openReveal(ctx: ProbeContext): Promise<void> {
   const w = await currentPuzzlePage(ctx);
   if (typeof w === 'string') {
+    // Say why REVEAL did nothing (e.g. the puzzle couldn't be downloaded).
     ctx.log.warn(TAG, `reveal: ${w}`);
+    await ctx.sdk.showDialog(w, false);
     return;
   }
   setRoute({

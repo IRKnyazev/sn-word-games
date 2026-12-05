@@ -1,6 +1,8 @@
 /** The Probes menu: what each button does and the permissions it needs. */
-import {checkPuzzle, startPuzzle} from '../app/mini';
+import {checkGame} from '../app/games';
+import {startPuzzle} from '../app/mini';
 import {startTodaysMini} from '../app/today';
+import {startTodaysWordle} from '../app/wordle';
 import {SAMPLE_MINI} from '../puzzles/sample';
 import {PERMISSION, type Permission} from '../sdk/types';
 import type {ProbeContext} from './context';
@@ -11,7 +13,8 @@ import {armP2, reportP2} from './p2';
 import {armP4} from './p4';
 import {runNetworkProbe} from './p5';
 import {runDownAsRows} from './p7';
-import {forgetToken, importToken, probeMiniFeed} from './p8';
+import {forgetToken, importToken, probeMiniFeed, probeWordleFeed} from './p8';
+import {makeTileTestPage, shadeTileTest} from './p10';
 import {drawSampleOnDevice} from './p9';
 import {
   insertMarks,
@@ -30,6 +33,8 @@ export interface MenuAction {
   closesView?: boolean;
   needs: Permission[];
   run: (ctx: ProbeContext) => Promise<string>;
+  /** Log the returned text (default true; see RunOptions). */
+  logSummary?: boolean;
 }
 
 export function menuActions(sdkVersion: string): MenuAction[] {
@@ -41,6 +46,13 @@ export function menuActions(sdkVersion: string): MenuAction[] {
       label: "Today's Mini",
       needs: [R, PERMISSION.write, PERMISSION.internet],
       run: startTodaysMini,
+    },
+    {
+      id: 'wordle',
+      section: 'Play',
+      label: "Today's Wordle",
+      needs: [R, PERMISSION.write, PERMISSION.internet],
+      run: startTodaysWordle,
     },
     {
       id: 'mini',
@@ -55,7 +67,8 @@ export function menuActions(sdkVersion: string): MenuAction[] {
       label: 'CHECK this puzzle',
       closesView: true,
       needs: [R],
-      run: checkPuzzle,
+      run: checkGame,
+      logSummary: false,
     },
     {
       id: 'nytimport',
@@ -73,10 +86,32 @@ export function menuActions(sdkVersion: string): MenuAction[] {
     },
     {
       id: 'p8',
-      section: 'P8 NYT Mini feed (M2.0)',
+      section: 'P8 NYT feeds',
       label: "Fetch today's Mini (shape only)",
       needs: [PERMISSION.internet],
       run: probeMiniFeed,
+    },
+    {
+      id: 'p10make',
+      section: 'P10 Tiles over ink (M3.0)',
+      label: 'Make the tile test page',
+      needs: [R, PERMISSION.write],
+      run: makeTileTestPage,
+    },
+    {
+      id: 'p10shade',
+      section: 'P10 Tiles over ink (M3.0)',
+      label: 'Shade the squares',
+      closesView: true,
+      needs: [R, PERMISSION.write],
+      run: shadeTileTest,
+    },
+    {
+      id: 'p8wordle',
+      section: 'P8 NYT feeds',
+      label: "Fetch today's Wordle (shape only)",
+      needs: [PERMISSION.internet],
+      run: probeWordleFeed,
     },
     {
       id: 'p9',
@@ -202,6 +237,7 @@ export async function runAction(
     `${action.section}: ${action.label}`,
     action.needs,
     () => action.run(ctx),
+    {logSummary: action.logSummary},
   );
   if (action.closesView) {
     await ctx.sdk.showDialog(result.summary, result.ok);

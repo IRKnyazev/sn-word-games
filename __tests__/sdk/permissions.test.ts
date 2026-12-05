@@ -41,3 +41,24 @@ describe('ensurePermission', () => {
     ).toBe(true);
   });
 });
+
+describe('one prompt per permission at a time', () => {
+  it('a second ask while the first prompt is open waits for its answer', async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    const sdk = fakeSdk({
+      hasPermission: async () => ok(0),
+      requestPermission: () =>
+        new Promise(r => {
+          answer = r;
+        }),
+    });
+    const l = log();
+    const a = ensurePermission(sdk as any, PERMISSION.write, 'why', l);
+    const b = ensurePermission(sdk as any, PERMISSION.write, 'why', l);
+    await Promise.resolve();
+    await Promise.resolve();
+    answer(ok(2));
+    expect(await Promise.all([a, b])).toEqual([true, true]);
+    expect(sdk.requestPermission).toHaveBeenCalledTimes(1);
+  });
+});

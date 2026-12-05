@@ -1,4 +1,9 @@
-import {runProbe, writeLogSnapshot} from '../../src/probes/runner';
+import {
+  askFileAccess,
+  OPEN_PUZZLES_FIRST,
+  runProbe,
+  writeLogSnapshot,
+} from '../../src/probes/runner';
 import {PERMISSION} from '../../src/sdk/types';
 import {fakeSdk, ok, testContext} from '../helpers/fakes';
 
@@ -11,6 +16,58 @@ describe('runProbe', () => {
     expect(r).toEqual({ok: true, summary: 'done!'});
     expect(sink.append).toHaveBeenCalled();
     expect(ctx.state.busy).toBeNull();
+  });
+
+  it('can keep the returned text out of the log', async () => {
+    const ctx = testContext();
+    const r = await runProbe(ctx, 'X', [], async () => 'Read: QWXYZ.', {
+      logSummary: false,
+    });
+    expect(r).toEqual({ok: true, summary: 'Read: QWXYZ.'});
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(/\[X\] done \(dialog text not logged\)/);
+    expect(log).not.toContain('QWXYZ');
+  });
+
+  it('with the text kept out, logs only the name of a failure', async () => {
+    const ctx = testContext();
+    const r = await runProbe(
+      ctx,
+      'X',
+      [],
+      async () => {
+        throw new RangeError('read QWXYZ');
+      },
+      {logSummary: false},
+    );
+    expect(r.ok).toBe(false);
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(/\[X\] failed: RangeError/);
+    expect(log).not.toContain('QWXYZ');
+  });
+
+  it('from a page button, never waits on a permission prompt', async () => {
+    const sdk = fakeSdk({hasPermission: async () => ok(0)});
+    const ctx = testContext(sdk);
+    const r = await runProbe(ctx, 'X', [PERMISSION.read], async () => 'x', {
+      ask: false,
+    });
+    expect(r).toEqual({ok: false, summary: OPEN_PUZZLES_FIRST});
+    expect(sdk.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('asks for missing file and network access when the view opens, and only then', async () => {
+    const granted = fakeSdk();
+    await askFileAccess(testContext(granted));
+    expect(granted.requestPermission).not.toHaveBeenCalled();
+
+    const reset = fakeSdk({hasPermission: async () => ok(0)});
+    await askFileAccess(testContext(reset));
+    expect(reset.requestPermission.mock.calls.map(c => c[0])).toEqual([
+      PERMISSION.write,
+      PERMISSION.read,
+      PERMISSION.internet,
+    ]);
   });
 
   it('attaches the log file only after write permission is granted', async () => {
