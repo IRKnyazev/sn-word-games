@@ -71,3 +71,37 @@ describe('the Midi on one page', () => {
     expect(miniLayout(huge).cluesFit).toBe(false);
   });
 });
+
+describe('Midi layout limits', () => {
+  const p = buildGridPuzzle({...MIDI_DEF, id: 'nyt-midi-2026-11-29'});
+
+  it('refuses grids that would need squares under the minimum', () => {
+    const rows = Array.from({length: 9}, () => 'AB'.repeat(7)); // 14 wide
+    const wide = buildGridPuzzle({
+      id: 'w',
+      kind: 'midi',
+      title: 't',
+      byline: 'b',
+      rows,
+      across: Object.fromEntries(
+        Array.from({length: 9}, (_, i) => [i === 0 ? 1 : 14 + i, 'x']),
+      ),
+      down: Object.fromEntries(
+        Array.from({length: 14}, (_, i) => [i + 1, 'x']),
+      ),
+    });
+    expect(planMidi(wide).fits).toBe(false);
+  });
+
+  it('keeps tick boxes at least 30 px', () => {
+    for (const b of Object.values(miniLayout(p).clueBoxes)) {
+      expect(b.right - b.left).toBeGreaterThanOrEqual(30);
+    }
+  });
+
+  it('uses a recorded square size and style as given', () => {
+    const fixed = miniLayout(p, undefined, {cell: 105, style: 2});
+    const r = fixed.page.cells[0].rect;
+    expect(r.right - r.left).toBe(105);
+  });
+});

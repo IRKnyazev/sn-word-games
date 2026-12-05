@@ -18,6 +18,15 @@ are recorded in the first entry below.
   template is byte-for-byte the same). Plan: `docs/MIDI-PLAN.md`.
 - **Next (owner's idea):** explore switching the clue area between Across
   and Down on the one page.
+- **Review (one lane):** no Mini regressions. Fixed: a Midi's template
+  name records its layout (`midi-L1c<square>s<style>-…`) and CHECK uses it,
+  since the square size depends on the clue text (a later build or a
+  corrected clue in a re-downloaded feed would otherwise shift the
+  squares); grids needing squares under 100 px are refused; tick boxes at
+  least 30 px; the column split makes the taller column shortest; REVEAL's
+  answer list scrolls with Done at the top; log labels say Midi.
+  **Watch on the device:** strokes under 15×15 px are dropped as dots; at
+  the Midi's smaller squares a short stroke could be dropped.
 
 ## 2026-12-05 — M3.5 device results: Wordle done
 

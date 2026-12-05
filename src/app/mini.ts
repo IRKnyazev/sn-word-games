@@ -25,7 +25,7 @@ import {
   type Rect,
   type Size,
 } from '../layout/geometry';
-import {miniLayout, type MiniLayout} from '../layout/mini';
+import {miniLayout, type MidiFixed, type MiniLayout} from '../layout/mini';
 import {MANTA_PAGE} from '../layout/probe';
 import {assignStrokes, type StrokeBox} from '../ink/assign';
 import {detectFrameFromMany, toPagePx} from '../ink/frame';
@@ -90,8 +90,19 @@ export function puzzleIdFromTemplate(name: unknown): string | null {
   if (typeof name !== 'string') {
     return null;
   }
-  const m = /mi[nd]i-([A-Za-z0-9_-]+?)-[0-9a-f]{10}$/.exec(name);
+  const m = /mi[nd]i-(?:L\d+c\d+s\d-)?([A-Za-z0-9_-]+?)-[0-9a-f]{10}$/.exec(
+    name,
+  );
   return m ? m[1] : null;
+}
+
+/** A Midi's printed layout, from its template's name ("midi-L1c120s1-…"). */
+export function midiLayoutFromTemplate(name: unknown): MidiFixed | null {
+  if (typeof name !== 'string') {
+    return null;
+  }
+  const m = /midi-L1c(\d+)s(\d)-/.exec(name);
+  return m ? {cell: Number(m[1]), style: Number(m[2])} : null;
 }
 
 export function isPuzzleNotePath(path: string | null | undefined): boolean {
@@ -184,7 +195,15 @@ export async function currentPuzzlePage(
     sizeRes.ok && sizeRes.value?.width > 0
       ? {width: sizeRes.value.width, height: sizeRes.value.height}
       : MANTA_PAGE;
-  return {path, page, size, puzzle, layout: miniLayout(puzzle, size)};
+  // A Midi's layout as printed, when its template says (see MidiFixed).
+  const fixed = typeof name === 'string' ? midiLayoutFromTemplate(name) : null;
+  return {
+    path,
+    page,
+    size,
+    puzzle,
+    layout: miniLayout(puzzle, size, fixed ?? undefined),
+  };
 }
 
 export interface ReadResult {

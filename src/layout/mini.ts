@@ -84,13 +84,31 @@ interface MidiItem {
 export interface MidiPlan {
   cell: number;
   style: MidiStyle;
+  /** Index into MIDI_STYLES (recorded in the template's name). */
+  styleIndex: number;
   clueTop: number;
   /** Items per column: headings and clues, Across then Down. */
   columns: MidiItem[][];
   fits: boolean;
 }
 
-const midiBox = (st: MidiStyle) => st.line - 3;
+/** Tick boxes at least 30 px where the spacing allows (review: legibility). */
+const midiBox = (st: MidiStyle) => Math.min(32, st.line + st.gap - 2);
+
+/**
+ * A printed Midi's layout, as recorded in its template's name: the square
+ * size and clue style depend on the clue text, so CHECK must not work them
+ * out again (a later build, or a corrected clue in a feed downloaded again,
+ * would shift the squares). "L1" is this layout's version.
+ */
+export interface MidiFixed {
+  cell: number;
+  style: number;
+}
+
+export function midiTag(pl: Pick<MidiPlan, 'cell' | 'styleIndex'>): string {
+  return `L1c${pl.cell}s${pl.styleIndex}`;
+}
 
 /**
  * The Midi on one page (owner's choice, 2026-12-05): the largest square
@@ -99,8 +117,9 @@ const midiBox = (st: MidiStyle) => st.line - 3;
  * columns, end above the buttons. Deterministic, so CHECK finds the same
  * layout as the printed page.
  */
-export function planMidi(p: GridPuzzle): MidiPlan {
-  const plan = (cell: number, st: MidiStyle): MidiPlan => {
+export function planMidi(p: GridPuzzle, fixed?: MidiFixed): MidiPlan {
+  const plan = (cell: number, styleIndex: number): MidiPlan => {
+    const st = MIDI_STYLES[styleIndex];
     const clueTop = 250 + cell * p.height + 70;
     const textWidth = MIDI_COLUMNS[0].width - midiBox(st) - 72;
     const items: MidiItem[] = [];
@@ -114,41 +133,68 @@ export function planMidi(p: GridPuzzle): MidiPlan {
         items.push({entry: e, lines, height: st.line * lines.length + st.gap});
       }
     }
+    // The split that makes the taller column shortest; a heading starts its
+    // column, never ends one.
     const total = items.reduce((a, b) => a + b.height, 0);
-    let acc = 0;
     let brk = items.length;
-    for (const [i, it] of items.entries()) {
-      if (acc + it.height > total / 2) {
-        brk = i;
-        break;
+    let best = Infinity;
+    let acc = 0;
+    for (let k = 1; k < items.length; k++) {
+      acc += items[k - 1].height;
+      if (items[k - 1].heading) {
+        continue;
       }
-      acc += it.height;
-    }
-    if (items[brk - 1]?.heading) {
-      brk -= 1; // a heading starts its column, never ends one
+      const taller = Math.max(acc, total - acc);
+      if (taller < best) {
+        best = taller;
+        brk = k;
+      }
     }
     const columns = [items.slice(0, brk), items.slice(brk)];
     const bottom =
       clueTop +
       Math.max(...columns.map(col => col.reduce((a, b) => a + b.height, 0)));
-    return {cell, style: st, clueTop, columns, fits: bottom <= MIDI_CLUE_LIMIT};
+    return {
+      cell,
+      style: st,
+      styleIndex,
+      clueTop,
+      columns,
+      fits: bottom <= MIDI_CLUE_LIMIT,
+    };
   };
+  if (
+    fixed &&
+    Number.isInteger(fixed.style) &&
+    fixed.style >= 0 &&
+    fixed.style < MIDI_STYLES.length &&
+    fixed.cell >= 40 &&
+    fixed.cell <= 300
+  ) {
+    return plan(fixed.cell, fixed.style);
+  }
   const start = Math.floor(1300 / Math.max(p.width, p.height));
+  const smallest = MIDI_STYLES.length - 1;
+  if (start < MIDI_MIN_CELL) {
+    // Too big for squares of the minimum size: refused (Today's Midi).
+    return {...plan(start, smallest), fits: false};
+  }
   for (let cell = start; cell >= MIDI_MIN_CELL; cell -= 5) {
-    for (const st of MIDI_STYLES) {
-      const pl = plan(cell, st);
+    for (let i = 0; i < MIDI_STYLES.length; i++) {
+      const pl = plan(cell, i);
       if (pl.fits) {
         return pl;
       }
     }
   }
-  return plan(
-    Math.min(start, MIDI_MIN_CELL),
-    MIDI_STYLES[MIDI_STYLES.length - 1],
-  );
+  return plan(MIDI_MIN_CELL, smallest);
 }
 
-export function miniLayout(p: GridPuzzle, size: Size = MANTA_PAGE): MiniLayout {
+export function miniLayout(
+  p: GridPuzzle,
+  size: Size = MANTA_PAGE,
+  midiFixed?: MidiFixed,
+): MiniLayout {
   const s = size.width / MANTA_PAGE.width;
   const u = (n: number) => Math.round(n * s);
   const R = (left: number, top: number, w: number, h: number): Rect => ({
@@ -195,7 +241,7 @@ export function miniLayout(p: GridPuzzle, size: Size = MANTA_PAGE): MiniLayout {
 
   // Grid, centred. Writing stays well above 85% of the page height. The
   // Midi's squares are sized with its clues (planMidi).
-  const midi = p.kind === 'midi' ? planMidi(p) : null;
+  const midi = p.kind === 'midi' ? planMidi(p, midiFixed) : null;
   const cell = midi
     ? midi.cell
     : Math.floor(1300 / Math.max(p.width, p.height));

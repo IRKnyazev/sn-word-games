@@ -1,10 +1,12 @@
 import {
   checkPuzzle,
+  currentPuzzlePage,
+  midiLayoutFromTemplate,
   puzzleIdFromPath,
   puzzleIdFromTemplate,
 } from '../../src/app/mini';
 import {startTodaysMidi} from '../../src/app/today';
-import {miniLayout} from '../../src/layout/mini';
+import {miniLayout, planMidi} from '../../src/layout/mini';
 import {buildGridPuzzle} from '../../src/model/grid';
 import {FeedError, parseMiniFeed} from '../../src/nyt/mini';
 import {clearPuzzleCache, loadPuzzle} from '../../src/puzzles/repository';
@@ -59,14 +61,24 @@ describe("Today's Midi", () => {
     expect(files.written.has(`${PRIVATE}/nyt/midi-${DATE}.json`)).toBe(true);
     const [[params]] = (sdk.createNote as jest.Mock).mock.calls;
     expect(params.notePath).toBe(NOTE);
+    // The name records the layout printed (square size, clue style).
     expect(params.template).toMatch(
-      new RegExp(`/MyStyle/SupernotePuzzles/midi-${ID}-[0-9a-f]{10}\\.png$`),
+      new RegExp(
+        `/MyStyle/SupernotePuzzles/midi-L1c\\d+s\\d-${ID}-[0-9a-f]{10}\\.png$`,
+      ),
     );
     const name = `user_${params.template
       .split('/')
       .pop()
       .replace(/\.png$/, '')}`;
     expect(puzzleIdFromTemplate(name)).toBe(ID);
+    const plan = planMidi(
+      buildGridPuzzle(parseMiniFeed(feedFrom(MIDI_DEF, DATE), 'midi')),
+    );
+    expect(midiLayoutFromTemplate(name)).toEqual({
+      cell: plan.cell,
+      style: plan.styleIndex,
+    });
     expect(puzzleIdFromPath(NOTE)).toBe(ID);
     expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
   });
@@ -120,5 +132,34 @@ describe('CHECK on a Midi', () => {
       expect.stringMatching(new RegExp(`/puzzle/midi/${DATE}\\.json$`)),
     ]);
     expect(await loadPuzzle(ctx, ID)).not.toBeNull();
+  });
+});
+
+describe('a Midi keeps the layout it was printed with', () => {
+  it('CHECK uses the square size and style named in the template', async () => {
+    const {ctx, files} = setup({
+      getCurrentFilePath: async () => ok(NOTE),
+      getNotePageTemplate: async () =>
+        ok({name: `user_midi-L1c110s0-${ID}-0123456789`, md5: 'x'}),
+    });
+    files.written.set(
+      `${PRIVATE}/nyt/midi-${DATE}.json`,
+      JSON.stringify(feedFrom(MIDI_DEF, DATE)),
+    );
+    const w = await currentPuzzlePage(ctx);
+    if (typeof w === 'string') {
+      throw new Error(w);
+    }
+    const r = w.layout.page.cells[0].rect;
+    expect(r.right - r.left).toBe(110);
+  });
+
+  it('old Mini template names still name their puzzle', () => {
+    expect(puzzleIdFromTemplate('user_mini-nyt-2026-11-29-0123456789')).toBe(
+      'nyt-2026-11-29',
+    );
+    expect(midiLayoutFromTemplate('user_mini-nyt-2026-11-29-0123456789')).toBe(
+      null,
+    );
   });
 });

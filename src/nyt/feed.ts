@@ -143,7 +143,7 @@ export async function fetchMiniFeed(
     return {
       ok: false,
       message:
-        "The NYT now asks for your subscription token. This version can't send it safely yet, so the Mini couldn't be fetched.",
+        "The NYT now asks for your subscription token. This version can't send it safely yet, so the puzzle couldn't be fetched.",
     };
   }
   return {

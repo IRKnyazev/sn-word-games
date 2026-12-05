@@ -8,7 +8,7 @@
  * Never logs clues or answers: only sizes, timings and statuses.
  */
 import {GLYPH_SETS} from '../assets/glyphs.generated';
-import {miniCluesFit, miniLayout} from '../layout/mini';
+import {miniCluesFit, miniLayout, midiTag, planMidi} from '../layout/mini';
 import {buildGridPuzzle, type GridKind, type GridPuzzle} from '../model/grid';
 import {fetchMiniFeed} from '../nyt/feed';
 import {FeedError, kindName, longDate, parseMiniFeed} from '../nyt/mini';
@@ -62,9 +62,11 @@ async function drawTemplate(
   const t2 = ctx.now();
   ctx.state.heartbeat(t2);
   const root = ctx.files.externalRoot;
-  const path = `${templateDir(root)}/${puzzle.kind}-${puzzle.id}-${contentId10(
-    png,
-  )}.png`;
+  // A Midi's name records its layout (see MidiFixed).
+  const tag = puzzle.kind === 'midi' ? `${midiTag(planMidi(puzzle))}-` : '';
+  const path = `${templateDir(root)}/${puzzle.kind}-${tag}${
+    puzzle.id
+  }-${contentId10(png)}.png`;
   await ctx.files.mkdir(templateDir(root));
   if (!(await ctx.files.exists(path))) {
     await ctx.files.writeBase64(path, encodeBase64(png));
