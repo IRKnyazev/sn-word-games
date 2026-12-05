@@ -14,6 +14,7 @@ import {
   tidyWordleTapMarks,
   clearKeyCache,
   isOurPicture,
+  keyImageId,
   wordleDateFromPath,
   wordleDateFromTemplate,
   wordleNotePath,
@@ -29,6 +30,7 @@ import {
   wordleFeedFile,
 } from '../../src/puzzles/repository';
 import {NOTHING_CHECKED} from '../../src/app/confirm';
+import {withoutPaths} from '../../src/app/mini';
 import {PERMISSION, type ElementLike, type Fetcher} from '../../src/sdk/types';
 import {getRoute, setRoute} from '../../src/ui/route';
 import {fail, fakeSdk, ok, strokeIn, testContext} from '../helpers/fakes';
@@ -179,10 +181,20 @@ function tilesMade(sdk: ReturnType<typeof setup>['sdk']): string[] {
         );
         return `${tile} ${key}`;
       }
-      const k = /wkey-([A-Z])-([a-z]+)-[0-9a-f]{10}\.png$/.exec(path);
-      return k && same(layout.keyRects[k[1]], rect)
-        ? `key ${k[1]} ${k[2]}`
-        : `? ${path}`;
+      // Keys: the letter from where it sits, the shade from the picture's
+      // content id (the file name says nothing else).
+      const letter = Object.keys(layout.keyRects).find(l =>
+        same(layout.keyRects[l], rect),
+      );
+      const id = /\/wkey-([0-9a-f]{10})\.png$/.exec(path)?.[1];
+      const size = {
+        width: rect.right - rect.left,
+        height: rect.bottom - rect.top,
+      };
+      const state = (['correct', 'present', 'absent'] as const).find(
+        st => letter && keyImageId(letter, st, size) === id,
+      );
+      return letter && state ? `key ${letter} ${state}` : `? ${path}`;
     },
   );
 }
@@ -487,7 +499,49 @@ describe('Wordle CHECK', () => {
     expect(nums).toHaveLength(first);
     expect(created).toHaveLength(first);
     const log = ctx.lines().join('\n');
-    expect(log).toMatch(/"ours":7,"examplePath":"\/note\/cache\/img\d+\.png"/);
+    expect(log).toMatch(
+      /"ours":7,"folder":"\/note\/cache","keepsOurName":false/,
+    );
+  });
+
+  it("never logs a key picture's name, even if the note keeps it", async () => {
+    // As if the note reported the path we gave (it doesn't today).
+    const page = row(0, 'PLANT');
+    const els = [...page];
+    let n = 200_000;
+    const keep = (created: ElementLike[]) => {
+      for (const c of created) {
+        els.push({...c, layerNum: 0, numInPage: ++n});
+      }
+      return ok(true);
+    };
+    const {ctx} = setup(page, {
+      getElements: async () => ok([...els]),
+      insertPageElements: async (created: ElementLike[]) => keep(created),
+      batchUpdatePageElements: async (
+        nums: number[],
+        created: ElementLike[],
+      ) => {
+        for (const x of nums) {
+          const i = els.findIndex(e => e.numInPage === x);
+          if (i >= 0) {
+            els.splice(i, 1);
+          }
+        }
+        return keep(created);
+      },
+    });
+    await checkWordle(ctx);
+    await checkWordle(ctx);
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(/"keepsOurName":true/);
+    expect(log).not.toMatch(/wkey-[A-Z]|correct|present|absent/);
+  });
+
+  it('keeps file paths out of logged device errors', () => {
+    expect(
+      withoutPaths('ERR 7 could not read /storage/x/wkey-0123456789.png 4ms'),
+    ).toBe('ERR 7 could not read <png> 4ms');
   });
 
   it('still checks a page made before the keyboard (version 1)', async () => {

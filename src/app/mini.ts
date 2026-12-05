@@ -765,6 +765,11 @@ export async function createGeometry(
 }
 
 /** 'unverified': written, but a fresh read found fewer of our marks. */
+/** A device message without file paths (a key picture's could hint at a letter). */
+export function withoutPaths(text: string): string {
+  return text.replace(/\/[^\s"']*\.png/gi, '<png>');
+}
+
 export type MarksOutcome = 'done' | 'failed' | 'no tap marks' | 'unverified';
 
 /**
@@ -812,7 +817,7 @@ export async function writeMarks(
       TAG,
       `marks: removed ${found.nums.length} (${found.dots} tap dots), added ${
         created.length
-      }: ${describe(res)}`,
+      }: ${withoutPaths(describe(res))}`,
     );
     if (!res.ok) {
       return 'failed';
@@ -906,7 +911,7 @@ export interface GridAsRead {
  * The grid as read, for "Is this what you wrote?" (owner's choice: the
  * grid in the dialog, M3.5). Each square shows shownLetter (never the
  * answer); squares where the Across and Down words disagree are listed by
- * their two entries, e.g. "7A/1D: N across, H down", since those are the
+ * their two entries, e.g. "3A/2D: X across, Y down", since those are the
  * ones most likely misread.
  */
 export function readGrid(

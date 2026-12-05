@@ -36,7 +36,9 @@ wrong, **REVEAL** gives letters. Source and shape: `docs/DECISIONS.md`
 ## Before building (M-C.0, one device session)
 
 1. Probe: fetch today's Minute Cryptic on the Manta, log the shape only,
-   and the device's time zone name (does Hermes give one?).
+   and whether the device gives a time zone name (not the name: it says
+   roughly where the owner is). The site needs the zone to pick "today";
+   it's what the owner's browser sends anyway.
 2. Decide with the owner how the hint prompt marks the clue's
    highlighted parts.
 

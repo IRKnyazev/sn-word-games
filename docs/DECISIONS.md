@@ -17,7 +17,7 @@ Evidence: the owner's log (build 1058) and a photo of the Mini's prompt.
   through without asking. After the update, the existing Wordle's feed
   was fetched again and checked.
 - **Seen:** "Read two ways" lists squares where only the Down word misread
-  a right letter (n read as h in 5D, as m in 3D): useful as "the plugin
+  a right letter (twice that day): useful as "the plugin
   wasn't sure here", even when the ink was fine.
 - **Decision:** Wordle (M3) is done from the plugin's side, pending a last
   review pass and the owner's go-ahead for the pull request.
@@ -41,7 +41,7 @@ Evidence: the owner's log (build 1054) and a photo of the Mini's prompt.
   only the unsure squares):** the Mini's prompt shows the **grid in the
   dialog**: one line per row, letters as read, ■ for black squares, then
   "Read two ways:" listing squares whose Across and Down words read
-  different letters ("7A/1D: N across, H down"), the likeliest misreads.
+  different letters ("3A/2D: X across, Y down"), the likeliest misreads.
   The dialog's font isn't fixed-width, so columns may not line up exactly.
 
 ## 2026-12-05 — Minute Cryptic: the address that loads the puzzle
@@ -81,8 +81,8 @@ Wordle.
   a re-download without it says to open Puzzles instead of failing.
 - **Result:** a 7×7 Saturday Mini fetched, drew (0.7 + 3.2 s) and solved
   after rewrites; a version 2 Wordle solved in 4.
-- **Found (owner):** a misread letter costs a Wordle guess (an S read as E)
-  and marks a right Mini answer wrong (h read as n). **Decision (owner's
+- **Found (owner):** a misread letter costs a Wordle guess and marks a
+  right Mini answer wrong. **Decision (owner's
   request):** CHECK first shows what was read and asks "Is this what you
   wrote?" with **Check it** / **Fix it** (the firmware's two-button
   dialog, on the page). Wordle asks about rows that are new or rewritten;

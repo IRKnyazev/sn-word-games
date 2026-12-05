@@ -1,12 +1,11 @@
 /**
  * "Is this what you wrote?" before CHECK judges anything (owner's request,
- * M3.4): a misread letter (an S read as E, an h as n) used to cost a Wordle
+ * M3.4): a single misread letter used to cost a Wordle
  * guess or mark a right Mini answer wrong. The prompt shows only what was
  * read from the owner's ink, never anything about the answer, and its text
  * is never logged.
  */
 import type {ProbeContext} from '../probes/context';
-import {describe} from '../sdk/result';
 
 export const CHECK_IT = 'Check it';
 export const FIX_IT = 'Fix it';
@@ -28,7 +27,8 @@ export async function askToConfirm(
   ].join('\n');
   const r = await ctx.sdk.confirm(text, CHECK_IT, FIX_IT);
   if (!r.ok) {
-    ctx.log.warn('confirm', `dialog ${describe(r)}`);
+    // The code only: the message could repeat the dialog's text.
+    ctx.log.warn('confirm', `dialog failed (${r.code ?? '-'}, ${r.ms} ms)`);
     return false;
   }
   return r.value === true;

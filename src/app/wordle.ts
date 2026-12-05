@@ -275,8 +275,12 @@ export async function currentWordlePage(
 
 export interface RowsRead {
   readings: RowReading[];
-  /** Our pictures on the page, and the path the note reports for one. */
-  pictures: {ours: number; examplePath: string | null};
+  /**
+   * Our pictures on the page; for one, the folder the note reports and
+   * whether it kept our file name (never the name: a key's would show a
+   * letter's state).
+   */
+  pictures: {ours: number; folder: string | null; keepsOurName: boolean};
   strokes: number;
   calls: number;
   failures: Record<string, number>;
@@ -441,15 +445,18 @@ function isOurHairline(w: WordlePage, i: ElementInfo): boolean {
   );
 }
 
-/** Our pictures on the page, with the path the note reports for one (log). */
+/** Our pictures on the page, and where the note keeps one (for the log). */
 export function ourPictures(
   w: WordlePage,
   infos: readonly ElementInfo[],
 ): RowsRead['pictures'] {
   const ours = infos.filter(i => isOurPicture(w, i));
+  const path = ours.length > 0 ? String(ours[0].picturePath ?? '') : '';
+  const cut = path.lastIndexOf('/');
   return {
     ours: ours.length,
-    examplePath: ours.length > 0 ? String(ours[0].picturePath ?? '') : null,
+    folder: ours.length > 0 ? (cut >= 0 ? path.slice(0, cut) : '') : null,
+    keepsOurName: /^w(tile|key)-/.test(path.slice(cut + 1)),
   };
 }
 
@@ -495,6 +502,25 @@ export function tilesFor(r: WordleResult): Tile[] {
 
 const keyPaths = new Map<string, string>();
 
+function keyImage(letter: string, state: KeyState, size: Size): Uint8Array {
+  glyphs ??= new GlyphLibrary(GLYPH_SETS);
+  const c = renderLayout(keyImageLayout(letter, state, size), glyphs);
+  return encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+}
+
+/**
+ * A key picture's id: its content, nothing else. The file sits in shared
+ * storage, so its name must not say which letter it is or how it's shaded
+ * (privacy review, M3.5).
+ */
+export function keyImageId(
+  letter: string,
+  state: KeyState,
+  size: Size,
+): string {
+  return contentId10(keyImage(letter, state, size));
+}
+
 /** A shaded key's picture, drawn on the device once and kept. */
 async function keyPng(
   ctx: ProbeContext,
@@ -508,13 +534,9 @@ async function keyPng(
   if (hit && (await ctx.files.exists(hit))) {
     return hit;
   }
-  glyphs ??= new GlyphLibrary(GLYPH_SETS);
-  const c = renderLayout(keyImageLayout(letter, state, size), glyphs);
-  const png = encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+  const png = keyImage(letter, state, size);
   const root = ctx.files.externalRoot;
-  const path = `${templateDir(root)}/wkey-${letter}-${state}-${contentId10(
-    png,
-  )}.png`;
+  const path = `${templateDir(root)}/wkey-${contentId10(png)}.png`;
   if (!(await ctx.files.exists(path))) {
     await ctx.files.mkdir(templateDir(root));
     await ctx.files.writeBase64(path, encodeBase64(png));
@@ -542,7 +564,8 @@ async function createMarks(
   const add = async (path: string, rect: Rect): Promise<boolean> => {
     const el = await ctx.sdk.createPictureElement(path, rect, w.page);
     if (!el.ok) {
-      ctx.log.warn(TAG, `createPictureElement ${describe(el)}`);
+      // The code only: a message could name the file.
+      ctx.log.warn(TAG, `createPictureElement failed (${el.code ?? '-'})`);
       return false;
     }
     created.push(el.value);

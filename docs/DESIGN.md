@@ -229,8 +229,9 @@ Not built yet; each needs its own plan and the owner's go-ahead.
   be measured first.
 - **Tie the games to the owner's NYT account**, so friends see the results.
   Needs the NYT's own requests for saving progress (captured from the web
-  game by the owner), sending the NYT-S token safely (a client that never
-  follows a redirect to another host), and the NYT's terms in mind.
+  game by the owner), and sending the NYT-S token, which today's rule
+  forbids: the owner changes that rule first, and only with a client that
+  never follows a redirect to another host. The NYT's terms in mind.
 - **Harden every user flow** with a thorough walk-through before release:
   e.g. CHECK on an older Wordle, after an update, offline, on a page added
   to a game note, with the saved copy gone.
