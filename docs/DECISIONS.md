@@ -5,6 +5,28 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-05 — Minute Cryptic: the address that loads the puzzle
+
+Evidence: the owner's Burp export of the web game (read for addresses,
+header names and the JSON's shape only; the copy was deleted after), and
+one request from the cloud session without any cookie.
+
+- **Measured:** `GET https://www.minutecryptic.com/api/daily_puzzle/today?tz=<IANA zone>`
+  returns today's puzzle as JSON (content type text/plain): `puzzleId`,
+  `date`, `clue` (a list of parts `{text, type}`), `answer`, `puzzlePieces`
+  (one per letter), `letterRevealOrder`, `hints` (three, each
+  `{text, type, colour, highlighting: [[start, end], …]}`), `par`,
+  `setterName`, `parDetails`, `hasBonus`. No login: the browser sent only
+  analytics cookies, and the same request with no cookie returns the same
+  shape, hints included. `tz` picks which day is "today".
+- **Measured:** by date (`/api/daily_puzzle/date/<date>`) answers 401: the
+  archive needs an account. So only today's puzzle can be fetched, and a
+  kept copy that an update clears can't be fetched again for an older day.
+- **Decision:** Minute Cryptic comes after M3 (one milestone at a time);
+  plan in `docs/MC-PLAN.md`. Same rules as the NYT feeds: no cookies sent,
+  the feed kept only in the plugin's folder, nothing from it logged or
+  committed (tests use invented clues).
+
 ## 2026-12-05 — M3.3 device results; M3.4: confirm before checking
 
 Evidence: the owner's log (build 1053) and photos of a 7×7 Mini and a
