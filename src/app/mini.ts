@@ -42,6 +42,7 @@ import {PUZZLES} from '../puzzles/sample';
 import {setRoute} from '../ui/route';
 import {askToConfirm, NOTHING_CHECKED} from './confirm';
 import {
+  isLetter,
   letterTokens,
   mapEntryToCells,
   maskReading,
@@ -892,25 +893,67 @@ export function recognitionFailedMessage(
   return `Handwriting recognition failed (${codes}). Nothing was changed; try CHECK again.`;
 }
 
+export interface GridAsRead {
+  /** One line per grid row: letters as read, ■ for black squares. */
+  rows: string[];
+  /** Squares whose Across and Down words read different letters. */
+  twoWays: string[];
+  /** Any ink at all? (Nothing to ask about on an empty grid.) */
+  inked: boolean;
+}
+
 /**
- * "1A  OBAMAS" for each Across entry with ink, as read (see shownLetter);
- * nothing if the grid is empty.
+ * The grid as read, for "Is this what you wrote?" (owner's choice: the
+ * grid in the dialog, M3.5). Each square shows shownLetter (never the
+ * answer); squares where the Across and Down words disagree are listed by
+ * their two entries, e.g. "7A/1D: N across, H down", since those are the
+ * ones most likely misread.
  */
-export function readAcross(
+export function readGrid(
   p: GridPuzzle,
   readings: Record<string, CellReadings>,
-): string[] {
-  const out: string[] = [];
-  for (const e of p.entries) {
-    if (e.direction !== 'across') {
-      continue;
+): GridAsRead {
+  const rows: string[] = [];
+  const twoWays: string[] = [];
+  let inked = false;
+  const entryAt = (dir: 'across' | 'down', row: number, col: number) =>
+    p.entries.find(
+      e =>
+        e.direction === dir &&
+        e.cells.some(c => c.row === row && c.col === col),
+    );
+  for (let r = 0; r < p.height; r++) {
+    const cells: string[] = [];
+    for (let c = 0; c < p.width; c++) {
+      if (p.blocks[r][c]) {
+        cells.push('■');
+        continue;
+      }
+      const reading = readings[cellKey({row: r, col: c})];
+      inked ||= reading?.hasInk ?? false;
+      cells.push(shownLetter(reading));
+      const a = reading?.across;
+      const d = reading?.down;
+      if (isLetter(a) && isLetter(d) && a.toUpperCase() !== d.toUpperCase()) {
+        const ea = entryAt('across', r, c);
+        const ed = entryAt('down', r, c);
+        twoWays.push(
+          `${ea ? `${ea.number}A` : '?'}/${
+            ed ? `${ed.number}D` : '?'
+          }: ${a.toUpperCase()} across, ${d.toUpperCase()} down`,
+        );
+      }
     }
-    const letters = e.cells.map(c => shownLetter(readings[cellKey(c)]));
-    if (letters.some(l => l !== '·')) {
-      out.push(`${e.number}A  ${letters.join('')}`);
-    }
+    rows.push(cells.join(' '));
   }
-  return out;
+  return {rows, twoWays, inked};
+}
+
+/** The dialog's lines for a grid as read. */
+export function gridPromptLines(g: GridAsRead): string[] {
+  return g.twoWays.length > 0
+    ? [...g.rows, '', 'Read two ways:', ...g.twoWays]
+    : g.rows;
 }
 
 /** CHECK: read, judge, mark, remember. Returns the text for the dialog. */
@@ -929,15 +972,15 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     return recognitionFailedMessage(read.failures);
   }
   const state = await loadState(ctx, w);
-  // Before anything is judged: the Across words as read, if they changed
-  // since the owner last confirmed them (every square is in an Across
-  // word in an American-style grid).
-  const words = readAcross(w.puzzle, read.readings);
-  const shown = words.join('\n');
-  if (words.length > 0 && state.confirmed.grid !== shown) {
-    const yes = await askToConfirm(ctx, words);
+  // Before anything is judged: the grid as read, if it changed since the
+  // owner last confirmed it.
+  const asRead = readGrid(w.puzzle, read.readings);
+  const lines = gridPromptLines(asRead);
+  const shown = lines.join('\n');
+  if (asRead.inked && state.confirmed.grid !== shown) {
+    const yes = await askToConfirm(ctx, lines);
     ctx.log.info(TAG, 'asked to confirm', {
-      entries: words.length,
+      readTwoWays: asRead.twoWays.length,
       answer: yes ? 'check it' : 'fix it',
     });
     if (!yes) {

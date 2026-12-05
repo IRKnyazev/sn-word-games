@@ -1,7 +1,8 @@
 import {
   checkPuzzle,
   currentPuzzlePage,
-  readAcross,
+  gridPromptLines,
+  readGrid,
   isPuzzleNotePath,
   openReveal,
   puzzleIdFromPath,
@@ -824,13 +825,15 @@ describe('CHECK reads Down entries as rows (M1.3, from P7)', () => {
 });
 
 describe('Mini CHECK asks first', () => {
-  it('shows the Across words as read and checks nothing on Fix it', async () => {
+  it('shows the grid as read and checks nothing on Fix it', async () => {
     const {sdk, ctx} = setup(grid(), {confirm: async () => ok(false)});
     expect(await checkPuzzle(ctx)).toBe(NOTHING_CHECKED);
     const [[text]] = sdk.confirm.mock.calls;
-    for (const e of SAMPLE_MINI.entries.filter(x => x.direction === 'across')) {
-      expect(text).toContain(`${e.number}A  ${e.answer}`);
+    // Every row of the solution, letters spaced, ■ for black squares.
+    for (const row of SAMPLE_MINI.solution) {
+      expect(text).toContain(row.map(ch => ch || '■').join(' '));
     }
+    expect(text).not.toMatch(/Read two ways/);
     expect(sdk.insertPageElements).not.toHaveBeenCalled();
     expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
   });
@@ -842,13 +845,26 @@ describe('Mini CHECK asks first', () => {
     expect(sdk.confirm).toHaveBeenCalledTimes(1);
   });
 
-  it('reads an empty square as · and an unread one as ?', () => {
-    const first = SAMPLE_MINI.entries.find(e => e.direction === 'across')!;
-    const [a, b] = first.cells.map(cellKey);
-    const lines = readAcross(SAMPLE_MINI, {
-      [a]: {hasInk: true, across: '?'},
-      [b]: {hasInk: false},
+  it('marks empty and unread squares, and lists squares read two ways', () => {
+    const across = SAMPLE_MINI.entries.find(e => e.direction === 'across')!;
+    const [a, b] = across.cells;
+    const down = SAMPLE_MINI.entries.find(
+      e =>
+        e.direction === 'down' &&
+        e.cells.some(c => c.row === a.row && c.col === a.col),
+    )!;
+    const g = readGrid(SAMPLE_MINI, {
+      [cellKey(a)]: {hasInk: true, across: 'n', down: 'h'},
+      [cellKey(b)]: {hasInk: true, across: '?'},
     });
-    expect(lines[0]).toMatch(new RegExp(`^${first.number}A  \\?·`));
+    expect(g.inked).toBe(true);
+    const row = g.rows[a.row].split(' ');
+    expect(row[a.col]).toBe('N');
+    expect(row[b.col]).toBe('?');
+    expect(g.twoWays).toEqual([
+      `${across.number}A/${down.number}D: N across, H down`,
+    ]);
+    expect(gridPromptLines(g)).toContain('Read two ways:');
+    expect(readGrid(SAMPLE_MINI, {}).inked).toBe(false);
   });
 });

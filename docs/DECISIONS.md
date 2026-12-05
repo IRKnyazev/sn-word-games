@@ -20,6 +20,12 @@ Evidence: the owner's log (build 1054) and a photo of the Mini's prompt.
   "confirm" is the **right**, black button; the left one is "cancel".
   **Decision:** Fix it on the left, Check it on the right (also the
   highlighted button, which suits the usual answer).
+- **Decision (owner's choice, of: grid on a screen, grid in the dialog,
+  only the unsure squares):** the Mini's prompt shows the **grid in the
+  dialog**: one line per row, letters as read, ■ for black squares, then
+  "Read two ways:" listing squares whose Across and Down words read
+  different letters ("7A/1D: N across, H down"), the likeliest misreads.
+  The dialog's font isn't fixed-width, so columns may not line up exactly.
 
 ## 2026-12-05 — Minute Cryptic: the address that loads the puzzle
 
