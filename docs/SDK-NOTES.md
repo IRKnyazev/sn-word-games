@@ -44,6 +44,11 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   sample points of private copies changes what `recognizeElements` reads;
   the page is untouched. On scratch strokes, `recognPoints` couldn't be
   filled with `add` (unknown why); not needed.
+- A `batchUpdatePageElements` that removes a stroke (a pen tap's dot) as well
+  as changing pictures redraws only the stroke's patch on screen. The new
+  pictures show only after the next redraw, e.g. when a dialog closes. The
+  same write without a stroke removed redraws the page (Midi tabs, builds
+  1066 and 1068).
 - Plugin page writes break the owner's Undo for earlier strokes (M1.3):
   after inserts Undo is offered but does nothing; after
   `batchUpdatePageElements` it isn't offered; after `deleteLassoElements`

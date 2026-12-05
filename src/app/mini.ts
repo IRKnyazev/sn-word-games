@@ -11,6 +11,7 @@
  */
 import {PUZZLE_TEMPLATES} from '../assets/templates.generated';
 import {
+  anchorMark,
   checkSummary,
   inMarkZone,
   judgePuzzle,
@@ -665,6 +666,36 @@ async function createPageMarks(
   return [...pics, ...(await createGeometry(ctx, w.page, marks))];
 }
 
+/** Only our white hairline: tidying a tap dot leaves every other mark. */
+export function hairlineTarget(w: PuzzlePage): MarksTarget {
+  const zone = outset(w.layout.anchorZone, 4);
+  return {
+    ...miniTarget(w),
+    isOurs: i =>
+      isOurMark(w, i) &&
+      i.penColor === 0xfe &&
+      i.bounds !== null &&
+      containsRect(zone, i.bounds),
+  };
+}
+
+/**
+ * Removes pen-tap dots on the buttons in a write of their own (the hairline
+ * is replaced to keep the batch non-empty). Leaves the page alone when there
+ * are none.
+ */
+async function tidyDotsApart(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+): Promise<MarksOutcome> {
+  return writeMarks(
+    ctx,
+    hairlineTarget(w),
+    () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+    {onlyIfTapMarks: true},
+  );
+}
+
 /**
  * ACROSS or DOWN on a Midi page with one list at a time: shows that list
  * (the Down list is laid over the printed Across one) and redraws the
@@ -695,6 +726,11 @@ export async function switchClues(
     ...(state?.revealed ?? []),
     ...revealedFrom(w, found?.ours ?? []),
   ]);
+  // A pen tap leaves a dot on the tab. Removed in the same write as the
+  // list, the note redraws only the dot's patch and the screen keeps the old
+  // list (device, builds 1066 and 1068: a small grey square on the tab;
+  // finger taps, with no dot, redrew the page). So the list goes in first,
+  // strokes untouched, and the dot goes in a write of its own.
   const outcome = await writeMarks(
     ctx,
     miniTarget(w),
@@ -705,9 +741,12 @@ export async function switchClues(
         marksFor(w.puzzle, w.layout, state?.lastCheck ?? null, revealed, to),
         to,
       ),
-    {verify: true},
+    {verify: true, keepDots: true},
   );
   ctx.log.info(TAG, `switch to ${to}: ${outcome}`);
+  if (outcome === 'done' || outcome === 'unverified') {
+    await tidyDotsApart(ctx, w);
+  }
   if (old) {
     return "This Midi page was made by an earlier build and can't switch lists. Delete the note and open Today's Midi again.";
   }
@@ -884,6 +923,7 @@ const sameNums = (a: readonly number[], b: readonly number[]) =>
 async function scanStable(
   ctx: ProbeContext,
   w: MarksTarget,
+  opts: {dots: boolean} = {dots: true},
 ): Promise<PageMarks | null> {
   const listNow = async () => {
     const r = await ctx.sdk.getElementNumList(w.path, w.page);
@@ -891,7 +931,7 @@ async function scanStable(
       ? [...r.value].sort((a, b) => a - b)
       : null;
   };
-  const first = await scanMarks(ctx, w);
+  const first = await scanMarks(ctx, w, opts);
   if (!first) {
     return null;
   }
@@ -903,7 +943,7 @@ async function scanStable(
   if (sameNums(v1, first.allNums)) {
     return first;
   }
-  const second = await scanMarks(ctx, w);
+  const second = await scanMarks(ctx, w, opts);
   const v2 = await listNow();
   if (!second || v2 === null) {
     return null;
@@ -980,7 +1020,7 @@ export async function writeMarks(
   ctx: ProbeContext,
   w: MarksTarget,
   create: () => Promise<ElementLike[]>,
-  opts: {onlyIfTapMarks?: boolean; verify?: boolean} = {},
+  opts: {onlyIfTapMarks?: boolean; verify?: boolean; keepDots?: boolean} = {},
 ): Promise<MarksOutcome> {
   let created: ElementLike[] = [];
   try {
@@ -988,7 +1028,7 @@ export async function writeMarks(
     if (created.length === 0) {
       return 'failed';
     }
-    const found = await scanStable(ctx, w);
+    const found = await scanStable(ctx, w, {dots: !opts.keepDots});
     if (!found) {
       return 'failed';
     }

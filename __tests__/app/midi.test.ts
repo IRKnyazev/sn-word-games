@@ -12,7 +12,13 @@ import {buildGridPuzzle} from '../../src/model/grid';
 import {FeedError, parseMiniFeed} from '../../src/nyt/mini';
 import {clearPuzzleCache, loadPuzzle} from '../../src/puzzles/repository';
 import type {ElementLike, Fetcher} from '../../src/sdk/types';
-import {fakeSdk, ok, strokeIn, testContext} from '../helpers/fakes';
+import {
+  fakeSdk,
+  ok,
+  strokeIn,
+  strokeWithPoints,
+  testContext,
+} from '../helpers/fakes';
 import {feedFrom} from '../helpers/feed';
 import {MIDI_DEF} from '../helpers/midi';
 
@@ -251,6 +257,41 @@ describe('switching the Midi clue list (one list at a time)', () => {
     expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.down.rect]);
     expect(await switchClues(ctx, 'across')).toBe('');
     expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.across.rect]);
+  });
+
+  it("removes a pen tap's dot in a write of its own, after the list (device: removed together, the screen kept the old list)", async () => {
+    const {ctx, live, sdk} = onMidi();
+    const cp = layout.cluePanel!;
+    expect(await switchClues(ctx, 'across')).toBe('');
+    const down = cp.tabs.down.rect;
+    const dot = strokeWithPoints([
+      {x: down.left + 150, y: down.top + 60},
+      {x: down.left + 153, y: down.top + 62},
+    ]);
+    live.els.push(dot);
+    const batch = sdk.batchUpdatePageElements as jest.Mock;
+    batch.mockClear();
+    expect(await switchClues(ctx, 'down')).toBe('');
+    expect(batch).toHaveBeenCalledTimes(2);
+    const [first, second] = batch.mock.calls;
+    // First the list, the tab and the marks; the dot stays.
+    expect(first[0]).not.toContain(dot.numInPage);
+    expect(first[1].filter((e: ElementLike) => e.type === 200)).toHaveLength(
+      2,
+    );
+    // Then the dot, with the hairline replaced (a batch can't be empty).
+    expect(second[0]).toContain(dot.numInPage);
+    expect(second[0]).toHaveLength(2);
+    expect(second[1].map((e: ElementLike) => e.type)).toEqual([700]);
+    expect(live.els.some(e => e.type === 0)).toBe(false);
+    expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.down.rect]);
+    expect(
+      live.els.filter(e => e.type === 700 && e.geometry?.penColor === 0xfe),
+    ).toHaveLength(1);
+    // No dot (a finger tap): one write only.
+    batch.mockClear();
+    expect(await switchClues(ctx, 'across')).toBe('');
+    expect(batch).toHaveBeenCalledTimes(1);
   });
 
   it("doesn't use pure white in the chosen tab (a picture's white is see-through)", () => {

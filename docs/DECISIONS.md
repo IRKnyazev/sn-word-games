@@ -5,6 +5,30 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-05 — Midi tabs, take 3: the pen's dot goes in a write of its own
+
+Evidence: the owner's log (build 1068), three photos, and the build 1066 log
+read again.
+
+- **Measured:** finger taps on ACROSS / DOWN switch the list (no overlap,
+  the chosen tab dark grey). Pen taps run the same switch (logged as done,
+  and all the pictures were found again by position) but the screen keeps the
+  old list. All that changes is a small grey square where the pen touched:
+  the new tab's grey, seen through the redrawn patch. Every pen switch
+  removed the tap's dot in the same write as the pictures. No finger switch
+  had a dot, and every finger switch redrew the page. CHECK and REVEAL by pen
+  are redrawn when their dialog closes.
+- **Decision:** a tab switch writes the list, the tab and the marks with no
+  stroke removed. Then, in a second write, it removes any tap dot on a button
+  and replaces the hairline (a batch can't be empty). A finger tap has no dot,
+  so it gets one write.
+- **If the pen still doesn't redraw:** the cause is the pen itself (e.g. the
+  note not redrawing while the pen is near), not the dot. Finger taps work
+  meanwhile.
+- **Rejected:** `reloadFile` to force a redraw: it drops ink that hasn't
+  been saved. Leaving the dots until the next CHECK: black dots pile up on
+  the tabs.
+
 ## 2026-12-05 — Midi tabs, take 2: a placed picture's white is see-through
 
 Evidence: the owner's log (build 1066) and photo after tapping DOWN.

@@ -230,6 +230,9 @@ Not built yet; each needs its own plan and the owner's go-ahead.
   game by the owner), and sending the NYT-S token, which today's rule
   forbids: the owner changes that rule first, and only with a client that
   never follows a redirect to another host. The NYT's terms in mind.
+- **Faster, more seamless responses** (owner): less delay after every tap
+  (a Midi CHECK takes about 22 s, a tab switch 1.5–3.5 s). Worked on once a
+  good working version exists.
 - **Harden every user flow** with a thorough walk-through before release:
   e.g. CHECK on an older Wordle, after an update, offline, on a page added
   to a game note, with the saved copy gone.
