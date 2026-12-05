@@ -1,4 +1,4 @@
-# Minute Cryptic plan (after M3)
+# Minute Cryptic plan (starts once Wordle is finished)
 
 Goal: Puzzles → Play → **Today's Minute Cryptic** prints today's clue as a
 note page; the owner writes the answer in letter boxes with the pen;
@@ -23,8 +23,10 @@ wrong, **REVEAL** gives letters. Source and shape: `docs/DECISIONS.md`
 
 ## Play
 
-- **HINT**: shows the next hint on a finger-only screen; on the page the
-  clue parts it highlights get underlined (geometry lines, our marks).
+- **HINT** (owner's choice, 2026-12-05): shows the next hint in a prompt
+  (the firmware dialog on the page, like CHECK's), not on a screen and not
+  printed on the page. The clue parts it highlights are marked in the
+  prompt's text (how exactly: decided with the owner at M-C.0).
 - **CHECK**: reads the boxes as one word (rows read well), asks "Is this
   what you wrote?", then ticks or crosses the answer.
 - **REVEAL**: one letter at a time in the feed's reveal order, shown on a
@@ -35,8 +37,8 @@ wrong, **REVEAL** gives letters. Source and shape: `docs/DECISIONS.md`
 
 1. Probe: fetch today's Minute Cryptic on the Manta, log the shape only,
    and the device's time zone name (does Hermes give one?).
-2. Decide with the owner: hints on a screen or printed into the page as
-   they're asked for; how the clue's highlighted parts should look.
+2. Decide with the owner how the hint prompt marks the clue's
+   highlighted parts.
 
 ## Open
 

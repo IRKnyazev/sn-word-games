@@ -44,8 +44,9 @@ one request from the cloud session without any cookie.
 - **Measured:** by date (`/api/daily_puzzle/date/<date>`) answers 401: the
   archive needs an account. So only today's puzzle can be fetched, and a
   kept copy that an update clears can't be fetched again for an older day.
-- **Decision:** Minute Cryptic comes after M3 (one milestone at a time);
-  plan in `docs/MC-PLAN.md`. Same rules as the NYT feeds: no cookies sent,
+- **Decision (owner):** Minute Cryptic starts once Wordle is finished
+  (one milestone at a time); plan in `docs/MC-PLAN.md`. Hints are shown in
+  a prompt (the on-page dialog), not on a screen or printed on the page. Same rules as the NYT feeds: no cookies sent,
   the feed kept only in the plugin's folder, nothing from it logged or
   committed (tests use invented clues).
 
