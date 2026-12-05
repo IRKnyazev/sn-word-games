@@ -193,12 +193,14 @@ export function marksFor(
   layout: MiniLayout,
   result: CheckResult | null,
   revealed: ReadonlySet<string>,
+  /** On a Midi with one list at a time: the list on show. */
+  shown?: 'across' | 'down',
 ): GeometrySpec[] {
   const out: GeometrySpec[] = [...anchorMark(layout.anchorZone)];
   if (result) {
     for (const e of p.entries) {
       const b = layout.clueBoxes[e.id];
-      if (!b) {
+      if (!b || (layout.cluePanel && shown && e.direction !== shown)) {
         continue;
       }
       if (result.entries[e.id] === 'right') {

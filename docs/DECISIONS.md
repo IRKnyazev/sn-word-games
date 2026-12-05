@@ -5,6 +5,25 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-05 — Midi device results; one list at a time (layout 2)
+
+Evidence: the owner's log (build 1065) and a photo of the Midi page.
+
+- **Result:** Today's Midi fetched (252 ms), drew its 10×9 page (1.0 s +
+  4.4 s encode), and solved after the owner fixed misreads at the prompt.
+  A CHECK reads 35 entries in about 22 s. The Mini still works and was
+  downloaded again after the update.
+- **Owner:** the squares (130 px) are a little small for good recognition,
+  and all clues on the page don't look pleasant: switch between Across and
+  Down. **Decision:** new Midi pages (layout version 2, `midi-L2c…`) print
+  the Across list in a panel below a larger grid (153 px squares for a
+  10×9 Midi; clue text 28 px). **ACROSS** and **DOWN** tabs sit between
+  REVEAL and CHECK; DOWN lays two pictures over the page (the Down list,
+  and the tabs with DOWN chosen), drawn on the device and found again by
+  position; ACROSS removes them. Ticks and crosses show for the list on
+  show; CHECK keeps the list on show; the dialog lists every wrong entry.
+  Midi pages made before keep every clue (version 1) and still work.
+
 ## 2026-12-05 — The Midi, on one page
 
 - **Owner's request:** the Midi before Minute Cryptic.

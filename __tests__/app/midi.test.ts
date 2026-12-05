@@ -4,9 +4,10 @@ import {
   midiLayoutFromTemplate,
   puzzleIdFromPath,
   puzzleIdFromTemplate,
+  switchClues,
 } from '../../src/app/mini';
 import {startTodaysMidi} from '../../src/app/today';
-import {miniLayout, planMidi} from '../../src/layout/mini';
+import {miniLayout, planMidiPanel} from '../../src/layout/mini';
 import {buildGridPuzzle} from '../../src/model/grid';
 import {FeedError, parseMiniFeed} from '../../src/nyt/mini';
 import {clearPuzzleCache, loadPuzzle} from '../../src/puzzles/repository';
@@ -64,7 +65,7 @@ describe("Today's Midi", () => {
     // The name records the layout printed (square size, clue style).
     expect(params.template).toMatch(
       new RegExp(
-        `/MyStyle/SupernotePuzzles/midi-L1c\\d+s\\d-${ID}-[0-9a-f]{10}\\.png$`,
+        `/MyStyle/SupernotePuzzles/midi-L2c\\d+s\\d-${ID}-[0-9a-f]{10}\\.png$`,
       ),
     );
     const name = `user_${params.template
@@ -72,10 +73,11 @@ describe("Today's Midi", () => {
       .pop()
       .replace(/\.png$/, '')}`;
     expect(puzzleIdFromTemplate(name)).toBe(ID);
-    const plan = planMidi(
+    const plan = planMidiPanel(
       buildGridPuzzle(parseMiniFeed(feedFrom(MIDI_DEF, DATE), 'midi')),
     );
     expect(midiLayoutFromTemplate(name)).toEqual({
+      version: 2,
       cell: plan.cell,
       style: plan.styleIndex,
     });
@@ -161,5 +163,132 @@ describe('a Midi keeps the layout it was printed with', () => {
     expect(midiLayoutFromTemplate('user_mini-nyt-2026-11-29-0123456789')).toBe(
       null,
     );
+  });
+});
+
+describe('switching the Midi clue list (one list at a time)', () => {
+  const puzzle = buildGridPuzzle(
+    parseMiniFeed(feedFrom(MIDI_DEF, DATE), 'midi'),
+  );
+  const layout = miniLayout(puzzle);
+  const plan = planMidiPanel(puzzle);
+  const TEMPLATE = `user_midi-L2c${plan.cell}s${plan.styleIndex}-${ID}-0123456789`;
+
+  /** A page that changes when written to (pictures keep their rect). */
+  function livePage(initial: ElementLike[]) {
+    const els = [...initial];
+    let n = 50_000;
+    const add = (created: readonly ElementLike[]) => {
+      for (const c of created) {
+        els.push({...c, layerNum: 0, numInPage: ++n});
+      }
+    };
+    return {
+      els,
+      getElements: async () => ok([...els]),
+      insertPageElements: async (created: ElementLike[]) => {
+        add(created);
+        return ok(true);
+      },
+      batchUpdatePageElements: async (
+        nums: number[],
+        created: ElementLike[],
+      ) => {
+        for (const x of nums) {
+          const i = els.findIndex(e => e.numInPage === x);
+          if (i >= 0) {
+            els.splice(i, 1);
+          }
+        }
+        add(created);
+        return ok(true);
+      },
+      createGeometryElement: async (spec: any) =>
+        ok({
+          uuid: 'g',
+          type: 700,
+          geometry: {
+            type: spec.type,
+            points: spec.points,
+            penColor: spec.penColor,
+            penType: spec.penType,
+          },
+        }),
+      createPictureElement: async (path: string, rect: unknown) =>
+        ok({uuid: 'p', type: 200, picture: {picturePath: path, rect}}),
+    };
+  }
+
+  function onMidi(strokes: ElementLike[] = []) {
+    const live = livePage(strokes);
+    const s = setup({
+      getCurrentFilePath: async () => ok(NOTE),
+      getNotePageTemplate: async () => ok({name: TEMPLATE, md5: 'x'}),
+      recognize: async (els: (ElementLike & {tag?: string})[]) =>
+        ok(els.map(e => e.tag).join('')),
+      getElements: live.getElements,
+      insertPageElements: live.insertPageElements,
+      batchUpdatePageElements: live.batchUpdatePageElements,
+      createGeometryElement: live.createGeometryElement,
+      createPictureElement: live.createPictureElement,
+    });
+    s.files.written.set(
+      `${PRIVATE}/nyt/midi-${DATE}.json`,
+      JSON.stringify(feedFrom(MIDI_DEF, DATE)),
+    );
+    return {...s, live};
+  }
+
+  const pictures = (els: ElementLike[]) =>
+    els.filter(e => e.type === 200).map(e => e.picture!.rect);
+
+  it('DOWN lays the Down list and the tabs over the page; ACROSS takes them away', async () => {
+    const {ctx, live} = onMidi();
+    expect(await switchClues(ctx, 'down')).toBe('');
+    expect(pictures(live.els)).toEqual([
+      layout.cluePanel!.rect,
+      layout.cluePanel!.tabsRect,
+    ]);
+    expect(await switchClues(ctx, 'across')).toBe('');
+    expect(pictures(live.els)).toEqual([]);
+  });
+
+  it('CHECK keeps Down on show, with ticks only for the Down clues', async () => {
+    const strokes = layout.page.cells.map(c =>
+      strokeIn(c.rect, {tag: c.expected}),
+    );
+    const {ctx, live} = onMidi(strokes);
+    await switchClues(ctx, 'down');
+    expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
+    expect(pictures(live.els)).toHaveLength(2);
+    // Ticks (two lines each) only in the Down list's boxes.
+    const downBoxes = puzzle.entries
+      .filter(e => e.direction === 'down')
+      .map(e => layout.clueBoxes[e.id]);
+    const ticks = live.els.filter(
+      e =>
+        e.type === 700 &&
+        downBoxes.some(b =>
+          e.geometry!.points!.every(
+            (q: any) =>
+              q.x >= b.left - 4 &&
+              q.x <= b.right + 4 &&
+              q.y >= b.top - 4 &&
+              q.y <= b.bottom + 4,
+          ),
+        ),
+    );
+    expect(ticks.length).toBe(2 * downBoxes.length);
+  });
+
+  it('does nothing on a Midi page that prints every clue (version 1)', async () => {
+    const {ctx, sdk} = setup({
+      getCurrentFilePath: async () => ok(NOTE),
+      getNotePageTemplate: async () =>
+        ok({name: `user_midi-L1c130s2-${ID}-0123456789`, md5: 'x'}),
+    });
+    expect(await switchClues(ctx, 'down')).toBe('');
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
   });
 });

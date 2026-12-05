@@ -27,6 +27,135 @@ export interface MiniLayout {
   anchorZone: Rect;
   /** Whether the clue lists end above the buttons at the size chosen. */
   cluesFit: boolean;
+  /**
+   * The Midi's switchable clue panel (layout version 2): the page prints
+   * the Across list and the ACROSS tab as chosen; showing Down lays two
+   * pictures over it (the panel, and the tabs with DOWN chosen).
+   */
+  cluePanel?: CluePanel;
+}
+
+export interface CluePanel {
+  /** Where the Down list's picture goes. */
+  rect: Rect;
+  /** Where the tabs' picture (DOWN chosen) goes. */
+  tabsRect: Rect;
+  /** The Down list, and the tabs with DOWN chosen, in page coordinates. */
+  downShapes: Shape[];
+  downTabShapes: Shape[];
+}
+
+/** The ACROSS and DOWN tabs between REVEAL and CHECK (Midi, layout 2). */
+export const MIDI_TAB_ZONES: Zone[] = [
+  {
+    id: 'ACROSS',
+    label: 'ACROSS',
+    rect: {left: 640, top: 2280, right: 940, bottom: 2410},
+  },
+  {
+    id: 'DOWN',
+    label: 'DOWN',
+    rect: {left: 980, top: 2280, right: 1280, bottom: 2410},
+  },
+];
+
+/** New Midi pages: one list at a time (owner's request, 2026-12-05). */
+export const MIDI_LAYOUT_VERSION = 2;
+
+const PANEL_STYLES = [
+  {size: 32, line: 41, gap: 9},
+  {size: 28, line: 36, gap: 8},
+  {size: 24, line: 31, gap: 6},
+] as const;
+const PANEL_LIMIT = 2240;
+
+type PanelStyle = (typeof PANEL_STYLES)[number];
+
+export interface PanelPlan {
+  cell: number;
+  styleIndex: number;
+  style: PanelStyle;
+  panelTop: number;
+  /** Per list, its clues split into two columns. */
+  lists: Record<'across' | 'down', MidiItem[][]>;
+  fits: boolean;
+}
+
+const panelBox = (st: PanelStyle) => Math.min(36, st.line + st.gap - 2);
+
+/**
+ * The Midi with one list at a time (layout version 2): the grid as large
+ * as fits above a panel holding the longer of the two lists in two
+ * columns. Squares from the widest that fits the page (at most 170 px)
+ * down to MIDI_MIN_CELL; clue text 32 or 28 px first, 24 only if needed.
+ */
+export function planMidiPanel(p: GridPuzzle, fixed?: MidiFixed): PanelPlan {
+  const plan = (cell: number, styleIndex: number): PanelPlan => {
+    const st = PANEL_STYLES[styleIndex];
+    const panelTop = 250 + cell * p.height + 60;
+    const textWidth = MIDI_COLUMNS[0].width - panelBox(st) - 72;
+    const split = (dir: 'across' | 'down'): MidiItem[][] => {
+      const items: MidiItem[] = p.entries
+        .filter(x => x.direction === dir)
+        .map(e => {
+          const lines = wrapText(e.clue, st.size, textWidth);
+          return {entry: e, lines, height: st.line * lines.length + st.gap};
+        });
+      const total = items.reduce((a, b) => a + b.height, 0);
+      let brk = items.length;
+      let best = Infinity;
+      let acc = 0;
+      for (let k = 1; k <= items.length; k++) {
+        acc += items[k - 1].height;
+        const taller = Math.max(acc, total - acc);
+        if (taller < best) {
+          best = taller;
+          brk = k;
+        }
+      }
+      return [items.slice(0, brk), items.slice(brk)];
+    };
+    const lists = {across: split('across'), down: split('down')};
+    const tallest = Math.max(
+      ...[...lists.across, ...lists.down].map(col =>
+        col.reduce((a, b) => a + b.height, 0),
+      ),
+    );
+    return {
+      cell,
+      styleIndex,
+      style: st,
+      panelTop,
+      lists,
+      fits: panelTop + 70 + tallest <= PANEL_LIMIT,
+    };
+  };
+  if (
+    fixed &&
+    Number.isInteger(fixed.style) &&
+    fixed.style >= 0 &&
+    fixed.style < PANEL_STYLES.length &&
+    fixed.cell >= 40 &&
+    fixed.cell <= 300
+  ) {
+    return plan(fixed.cell, fixed.style);
+  }
+  const start = Math.min(170, Math.floor(1680 / p.width));
+  if (start < MIDI_MIN_CELL) {
+    return {...plan(start, PANEL_STYLES.length - 1), fits: false};
+  }
+  // Readable text first (32 or 28 px), the smallest only if nothing fits.
+  for (const styles of [[0, 1], [2]]) {
+    for (let cell = start; cell >= MIDI_MIN_CELL; cell -= 5) {
+      for (const i of styles) {
+        const pl = plan(cell, i);
+        if (pl.fits) {
+          return pl;
+        }
+      }
+    }
+  }
+  return plan(MIDI_MIN_CELL, PANEL_STYLES.length - 1);
 }
 
 const TEXT_GREY = 0x60;
@@ -102,12 +231,17 @@ const midiBox = (st: MidiStyle) => Math.min(32, st.line + st.gap - 2);
  * would shift the squares). "L1" is this layout's version.
  */
 export interface MidiFixed {
+  /** 1: all clues on the page; 2: one list at a time (default for new). */
+  version?: number;
   cell: number;
   style: number;
 }
 
-export function midiTag(pl: Pick<MidiPlan, 'cell' | 'styleIndex'>): string {
-  return `L1c${pl.cell}s${pl.styleIndex}`;
+export function midiTag(
+  pl: Pick<MidiPlan, 'cell' | 'styleIndex'>,
+  version = 1,
+): string {
+  return `L${version}c${pl.cell}s${pl.styleIndex}`;
 }
 
 /**
@@ -241,8 +375,13 @@ export function miniLayout(
 
   // Grid, centred. Writing stays well above 85% of the page height. The
   // Midi's squares are sized with its clues (planMidi).
-  const midi = p.kind === 'midi' ? planMidi(p, midiFixed) : null;
-  const cell = midi
+  const midiVersion =
+    p.kind === 'midi' ? midiFixed?.version ?? MIDI_LAYOUT_VERSION : 0;
+  const panel = midiVersion >= 2 ? planMidiPanel(p, midiFixed) : null;
+  const midi = midiVersion === 1 ? planMidi(p, midiFixed) : null;
+  const cell = panel
+    ? panel.cell
+    : midi
     ? midi.cell
     : Math.floor(1300 / Math.max(p.width, p.height));
   const gridW = cell * p.width;
@@ -267,7 +406,7 @@ export function miniLayout(
       }
       box(rect, 4);
       if (p.numbers[r][c] > 0) {
-        if (midi) {
+        if (midi || panel) {
           text(left + 7, top + 29, String(p.numbers[r][c]), 24, {weight: 700});
         } else {
           text(left + 10, top + 38, String(p.numbers[r][c]), 32, {
@@ -292,7 +431,97 @@ export function miniLayout(
 
   const clueBoxes: Record<string, Rect> = {};
   let cluesFit: boolean;
-  if (midi) {
+  let cluePanel: CluePanel | undefined;
+  if (panel) {
+    // One list at a time: Across printed, Down laid over it on request.
+    const st = panel.style;
+    const b = panelBox(st);
+    const listShapes = (dir: 'across' | 'down'): Shape[] => {
+      const out: Shape[] = [];
+      const t = (
+        x: number,
+        y: number,
+        str: string,
+        sz: number,
+        weight: 400 | 700,
+      ) =>
+        out.push({
+          kind: 'text',
+          at: {x: u(x), y: u(y)},
+          text: str,
+          size: u(sz),
+          weight,
+          anchor: 'start',
+          grey: 0,
+        });
+      t(
+        120,
+        panel.panelTop + 40,
+        dir === 'across' ? 'Across' : 'Down',
+        38,
+        700,
+      );
+      panel.lists[dir].forEach((items, k) => {
+        const {x} = MIDI_COLUMNS[k];
+        let y = panel.panelTop + 70;
+        for (const it of items) {
+          if (it.entry && it.lines) {
+            const r = R(x, y + 2, b, b);
+            out.push({
+              kind: 'rect',
+              rect: r,
+              strokeWidth: Math.max(1, u(2)),
+              stroke: 0,
+            });
+            clueBoxes[it.entry.id] = r;
+            t(x + b + 14, y + st.size, String(it.entry.number), st.size, 700);
+            it.lines.forEach((line, i) =>
+              t(x + b + 62, y + st.size + i * st.line, line, st.size, 400),
+            );
+          }
+          y += it.height;
+        }
+      });
+      return out;
+    };
+    const tabShapes = (chosen: 'ACROSS' | 'DOWN'): Shape[] =>
+      MIDI_TAB_ZONES.flatMap(z => {
+        const on = z.id === chosen;
+        const r = R(
+          z.rect.left,
+          z.rect.top,
+          z.rect.right - z.rect.left,
+          z.rect.bottom - z.rect.top,
+        );
+        return [
+          {
+            kind: 'rect',
+            rect: r,
+            strokeWidth: Math.max(1, u(4)),
+            stroke: 0,
+            fill: on ? 0 : 0xff,
+          },
+          {
+            kind: 'text',
+            at: {x: u((z.rect.left + z.rect.right) / 2), y: u(2360)},
+            text: z.label,
+            size: u(40),
+            weight: 700,
+            anchor: 'middle',
+            grey: on ? 0xff : 0,
+          },
+        ] as Shape[];
+      });
+    const downShapes = listShapes('down');
+    shapes.push(...listShapes('across'), ...tabShapes('ACROSS'));
+    cluePanel = {
+      rect: R(100, panel.panelTop, 1720, PANEL_LIMIT + 10 - panel.panelTop),
+      tabsRect: R(640, 2280, 640, 130),
+      downShapes,
+      downTabShapes: tabShapes('DOWN'),
+    };
+    cluesFit = panel.fits;
+  } else if (midi) {
     // Across then Down, flowing through two columns.
     const st = midi.style;
     const b = midiBox(st);
@@ -407,6 +636,61 @@ export function miniLayout(
     revealZones,
     anchorZone: R(24, 1600, 40, 40),
     cluesFit,
+    ...(cluePanel ? {cluePanel} : {}),
+  };
+}
+
+/**
+ * One of a page's overlay pictures on its own, at (0,0): the shapes that
+ * fall in `rect`, moved, on white. Drawn on the device and laid over the
+ * printed page (see CluePanel).
+ */
+export function overlayLayout(
+  shapes: readonly Shape[],
+  rect: Rect,
+): PageLayout {
+  const dx = -rect.left;
+  const dy = -rect.top;
+  const moved = shapes.map((sh): Shape => {
+    switch (sh.kind) {
+      case 'rect':
+        return {
+          ...sh,
+          rect: {
+            left: sh.rect.left + dx,
+            top: sh.rect.top + dy,
+            right: sh.rect.right + dx,
+            bottom: sh.rect.bottom + dy,
+          },
+        };
+      case 'line':
+        return {
+          ...sh,
+          from: {x: sh.from.x + dx, y: sh.from.y + dy},
+          to: {x: sh.to.x + dx, y: sh.to.y + dy},
+        };
+      case 'text':
+        return {...sh, at: {x: sh.at.x + dx, y: sh.at.y + dy}};
+    }
+  });
+  const width = rect.right - rect.left;
+  const height = rect.bottom - rect.top;
+  return {
+    id: 'overlay',
+    title: '',
+    size: {width, height},
+    shapes: [
+      {
+        kind: 'rect',
+        rect: {left: 0, top: 0, right: width, bottom: height},
+        fill: 0xff,
+      },
+      ...moved,
+    ],
+    cells: [],
+    groups: [],
+    zones: [],
+    areas: {},
   };
 }
 

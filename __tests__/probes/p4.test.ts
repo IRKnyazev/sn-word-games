@@ -1,3 +1,4 @@
+import {MIDI_TAB_ZONES} from '../../src/layout/mini';
 import {probeZones} from '../../src/layout/probe';
 import {armP4, createMotionHandler} from '../../src/probes/p4';
 import {fail, fakeSdk, ok, testContext} from '../helpers/fakes';
@@ -193,5 +194,43 @@ describe('page buttons on puzzle notes', () => {
     await flush();
     expect(actions.reveal).toHaveBeenCalledTimes(1);
     expect(sdk.showDialog).not.toHaveBeenCalled();
+  });
+});
+
+describe('the Midi tabs', () => {
+  const MIDI =
+    '/storage/emulated/0/Note/SupernotePuzzles/Midi - nyt-midi-2026-11-29.note';
+  const MINI = '/storage/emulated/0/Note/SupernotePuzzles/Mini - sample-1.note';
+  const tabCentre = (id: string) => {
+    const r = MIDI_TAB_ZONES.find(z => z.id === id)!.rect;
+    return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2};
+  };
+  const page = (path: string, template: string) =>
+    fakeSdk({
+      getCurrentFilePath: async () => ok(path),
+      getNotePageTemplate: async () => ok({name: template, md5: 'x'}),
+    });
+
+  it('DOWN and ACROSS switch the list on a Midi, quietly', async () => {
+    const sdk = page(MIDI, 'user_midi-L2c150s1-nyt-midi-2026-11-29-0123456789');
+    const ctx = testContext(sdk);
+    const clues = jest.fn(async () => ({ok: true, summary: ''}));
+    const handler = createMotionHandler(ctx, {...noActions(), clues});
+    tapAt(handler, tabCentre('DOWN'));
+    await flush();
+    await flush();
+    expect(clues).toHaveBeenCalledWith('down');
+    expect(sdk.showDialog).not.toHaveBeenCalled();
+  });
+
+  it('are just page on a Mini', async () => {
+    const sdk = page(MINI, 'user_mini-sample-1-0123456789');
+    const ctx = testContext(sdk);
+    const clues = jest.fn(async () => ({ok: true, summary: ''}));
+    const handler = createMotionHandler(ctx, {...noActions(), clues});
+    tapAt(handler, tabCentre('DOWN'));
+    await flush();
+    await flush();
+    expect(clues).not.toHaveBeenCalled();
   });
 });

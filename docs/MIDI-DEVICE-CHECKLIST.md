@@ -1,15 +1,19 @@
-# Midi device test (about 15 minutes)
+# Midi device test: one list at a time (about 15 minutes)
 
 1. Install the newest green CI build from the `midi` branch (Artifacts,
    don't unzip, Add Plugin), restart. Open Puzzles once and allow access.
-2. Wi-Fi on. Puzzles → **Play → Today's Midi**. A "Midi - nyt-midi-<date>"
-   note opens: grid on top, all clues below in two columns, buttons as
-   usual. Note how long it took. Photo, please.
-   - Are the squares big enough to write in? Is the clue text readable?
-3. Fill in a few answers and tap **CHECK**: the prompt shows the grid as
-   read (10 letters a row). Check it: ticks and crosses on the clues.
-4. Tap **REVEAL** with your finger: the reveal screen's grid should fit;
-   reveal one square and close.
-5. Close the note, open Today's Midi again: the same note reopens.
-6. Today's Mini still looks and works as before.
+2. Today's Midi note from before keeps every clue (older layout). To see
+   the new page: delete "Midi - nyt-midi-<date>" and open Puzzles →
+   **Play → Today's Midi** again (or wait for tomorrow's). The page has a
+   bigger grid, the Across clues, and ACROSS / DOWN tabs between REVEAL and
+   CHECK. Photo, please.
+3. Tap **DOWN** (pen or finger): the Down clues replace the Across ones and
+   the DOWN tab turns black. Note how long it takes. Tap **ACROSS**: back.
+4. Fill in some answers and **CHECK** (while Down is on show): ticks and
+   crosses appear on the Down clues; Down stays on show. Switch to ACROSS:
+   the ticks follow.
+5. Is the recognition better with the bigger squares? Any misreads at the
+   prompt?
+6. REVEAL → reveal a square → Done: the grey triangle appears and the list
+   on show stays.
 7. Send log.txt and the photo.

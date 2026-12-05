@@ -1,12 +1,30 @@
 import {intersects} from '../../src/layout/geometry';
-import {MIDI_MIN_CELL, miniLayout, planMidi} from '../../src/layout/mini';
+import {
+  MIDI_LAYOUT_VERSION,
+  MIDI_MIN_CELL,
+  MIDI_TAB_ZONES,
+  miniLayout,
+  overlayLayout,
+  planMidi,
+  planMidiPanel,
+} from '../../src/layout/mini';
 import {buildGridPuzzle} from '../../src/model/grid';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
 import {MIDI_DEF} from '../helpers/midi';
 
-describe('the Midi on one page', () => {
+// Layout version 1 (every clue printed): the first Midis made.
+const v1 = (q: ReturnType<typeof buildGridPuzzle>) => {
+  const pl = planMidi(q);
+  return miniLayout(q, undefined, {
+    version: 1,
+    cell: pl.cell,
+    style: pl.styleIndex,
+  });
+};
+
+describe('the Midi on one page, every clue printed (version 1)', () => {
   const p = buildGridPuzzle({...MIDI_DEF, id: 'nyt-midi-2026-11-29'});
-  const lay = miniLayout(p);
+  const lay = v1(p);
   const plan = planMidi(p);
 
   it('fits a 10×9 grid and 39 clues above the buttons', () => {
@@ -48,7 +66,7 @@ describe('the Midi on one page', () => {
   });
 
   it('is the same every time (CHECK must match the printed page)', () => {
-    expect(miniLayout(p)).toEqual(lay);
+    expect(v1(p)).toEqual(lay);
   });
 
   it('leaves the Mini as it was', () => {
@@ -68,7 +86,7 @@ describe('the Midi on one page', () => {
         Object.entries(MIDI_DEF.down).map(([k, v]) => [k, `${v} ${v} ${v}`]),
       ),
     });
-    expect(miniLayout(huge).cluesFit).toBe(false);
+    expect(v1(huge).cluesFit).toBe(false);
   });
 });
 
@@ -94,14 +112,77 @@ describe('Midi layout limits', () => {
   });
 
   it('keeps tick boxes at least 30 px', () => {
-    for (const b of Object.values(miniLayout(p).clueBoxes)) {
+    for (const b of Object.values(v1(p).clueBoxes)) {
       expect(b.right - b.left).toBeGreaterThanOrEqual(30);
     }
   });
 
   it('uses a recorded square size and style as given', () => {
-    const fixed = miniLayout(p, undefined, {cell: 105, style: 2});
+    const fixed = miniLayout(p, undefined, {version: 1, cell: 105, style: 2});
     const r = fixed.page.cells[0].rect;
     expect(r.right - r.left).toBe(105);
+  });
+});
+
+describe('the Midi with one list at a time (version 2, new pages)', () => {
+  const p = buildGridPuzzle({...MIDI_DEF, id: 'nyt-midi-2026-11-29'});
+  const lay = miniLayout(p);
+  const panel = lay.cluePanel!;
+
+  it('is what new Midi pages get, with bigger squares than version 1', () => {
+    expect(MIDI_LAYOUT_VERSION).toBe(2);
+    expect(panel).toBeDefined();
+    const c = lay.page.cells[0].rect;
+    expect(c.right - c.left).toBeGreaterThan(planMidi(p).cell);
+    expect(c.right - c.left).toBeGreaterThanOrEqual(145);
+    expect(lay.cluesFit).toBe(true);
+    expect(planMidiPanel(p).style.size).toBeGreaterThanOrEqual(28);
+  });
+
+  it('puts the panel below the grid and above the buttons, the tabs between them', () => {
+    const gridBottom = Math.max(...lay.page.cells.map(c => c.rect.bottom));
+    expect(panel.rect.top).toBeGreaterThan(gridBottom);
+    const zones = lay.page.zones;
+    expect(panel.rect.bottom).toBeLessThan(
+      Math.min(...zones.map(z => z.rect.top)),
+    );
+    const [reveal, check] = [
+      zones.find(z => z.id === 'REVEAL')!,
+      zones.find(z => z.id === 'CHECK')!,
+    ];
+    for (const t of MIDI_TAB_ZONES) {
+      expect(t.rect.left).toBeGreaterThan(reveal.rect.right);
+      expect(t.rect.right).toBeLessThan(check.rect.left);
+    }
+  });
+
+  it('gives each list its own boxes, none overlapping within a list, all in the panel', () => {
+    for (const dir of ['across', 'down'] as const) {
+      const boxes = p.entries
+        .filter(e => e.direction === dir)
+        .map(e => lay.clueBoxes[e.id]);
+      boxes.forEach((b, i) => {
+        expect(b.top).toBeGreaterThanOrEqual(panel.rect.top);
+        expect(b.bottom).toBeLessThanOrEqual(panel.rect.bottom);
+        for (const o of boxes.slice(i + 1)) {
+          expect(intersects(b, o)).toBe(false);
+        }
+      });
+    }
+  });
+
+  it('draws the Down pictures the size of the areas they cover', () => {
+    const o = overlayLayout(panel.downShapes, panel.rect);
+    expect(o.size).toEqual({
+      width: panel.rect.right - panel.rect.left,
+      height: panel.rect.bottom - panel.rect.top,
+    });
+    expect(
+      panel.downShapes.some(sh => sh.kind === 'text' && sh.text === 'Down'),
+    ).toBe(true);
+  });
+
+  it('is the same every time', () => {
+    expect(miniLayout(p)).toEqual(lay);
   });
 });

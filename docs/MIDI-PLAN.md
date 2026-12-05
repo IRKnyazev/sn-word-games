@@ -29,7 +29,7 @@ wrote?"), REVEAL, downloading again after an update.
 - Puzzle `nyt-midi-<date>`, note `Midi - nyt-midi-<date>`, template
   `midi-nyt-midi-<date>-<id>`, kept feed `nyt/midi-<date>.json`.
 
-## Next (owner's idea, 2026-12-05): switch the clue area
+## Done (layout 2): switch the clue area — was the next step
 
 Explore toggling the clue area between Across and Down on the one page,
 so each list gets the whole width (bigger text, bigger squares):
@@ -37,3 +37,7 @@ e.g. an ACROSS/DOWN button that lays a picture of the other list over the
 printed one (pictures sit under the ink; measured in P10). To probe first:
 how the tick and cross marks and the owner's notes in the clue area look
 when the picture is swapped, and how fast the swap is.
+
+Built (layout 2, 2026-12-05): ACROSS / DOWN tabs between REVEAL and CHECK;
+the page prints Across, DOWN lays the Down list (and the tabs' state) over
+it as pictures; squares grow to about 153 px; clue text 28 px.

@@ -25,7 +25,13 @@ import {
   type Rect,
   type Size,
 } from '../layout/geometry';
-import {miniLayout, type MidiFixed, type MiniLayout} from '../layout/mini';
+import {
+  MIDI_TAB_ZONES,
+  miniLayout,
+  overlayLayout,
+  type MidiFixed,
+  type MiniLayout,
+} from '../layout/mini';
 import {MANTA_PAGE} from '../layout/probe';
 import {assignStrokes, type StrokeBox} from '../ink/assign';
 import {detectFrameFromMany, toPagePx} from '../ink/frame';
@@ -54,7 +60,12 @@ import {
   recogniseResilient,
   type RecogniseOutcome,
 } from '../recognise/resilient';
-import {noteDir} from '../sdk/paths';
+import {GLYPH_SETS} from '../assets/glyphs.generated';
+import {encodeBase64} from '../render/base64';
+import {GlyphLibrary} from '../render/glyphs';
+import {contentId10, encodeGreyAsRgbPng} from '../render/png';
+import {renderLayout} from '../render/raster';
+import {noteDir, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import type {ProbeContext} from '../probes/context';
@@ -101,8 +112,10 @@ export function midiLayoutFromTemplate(name: unknown): MidiFixed | null {
   if (typeof name !== 'string') {
     return null;
   }
-  const m = /midi-L1c(\d+)s(\d)-/.exec(name);
-  return m ? {cell: Number(m[1]), style: Number(m[2])} : null;
+  const m = /midi-L(\d)c(\d+)s(\d)-/.exec(name);
+  return m
+    ? {version: Number(m[1]), cell: Number(m[2]), style: Number(m[3])}
+    : null;
 }
 
 export function isPuzzleNotePath(path: string | null | undefined): boolean {
@@ -532,12 +545,143 @@ export interface MarksTarget {
 }
 
 export function miniTarget(w: PuzzlePage): MarksTarget {
+  const tabs = w.layout.cluePanel ? MIDI_TAB_ZONES : [];
   return {
     path: w.path,
     page: w.page,
-    buttons: w.layout.page.zones.map(z => outset(z.rect, 4)),
-    isOurs: i => isOurMark(w, i),
+    buttons: [...w.layout.page.zones, ...tabs].map(z => outset(z.rect, 4)),
+    isOurs: i => isOurMark(w, i) || isPanelPicture(w, i),
   };
+}
+
+const sameRect = (a: Rect, b: Rect) =>
+  Math.abs(a.left - b.left) <= 2 &&
+  Math.abs(a.top - b.top) <= 2 &&
+  Math.abs(a.right - b.right) <= 2 &&
+  Math.abs(a.bottom - b.bottom) <= 2;
+
+/**
+ * A picture laid over a Midi's clue panel or tabs (Down on show). Found by
+ * position, as the note keeps its own copy of a picture (M3.1).
+ */
+export function isPanelPicture(w: PuzzlePage, i: ElementInfo): boolean {
+  const cp = w.layout.cluePanel;
+  return (
+    !!cp &&
+    i.type === ELEMENT_TYPE.picture &&
+    i.bounds !== null &&
+    (i.numInPage ?? 0) >= 1 &&
+    (i.layer === undefined || i.layer === 0) &&
+    (sameRect(i.bounds, cp.rect) || sameRect(i.bounds, cp.tabsRect))
+  );
+}
+
+/** Which list a Midi page shows now: Down if its pictures are there. */
+export function shownList(
+  w: PuzzlePage,
+  ours: readonly ElementInfo[],
+): 'across' | 'down' {
+  return ours.some(i => isPanelPicture(w, i)) ? 'down' : 'across';
+}
+
+const panelPaths = new Map<string, string>();
+
+/** The Down list's two pictures, drawn on the device once and kept. */
+async function panelPictures(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+): Promise<ElementLike[] | null> {
+  const cp = w.layout.cluePanel;
+  if (!cp) {
+    return [];
+  }
+  const out: ElementLike[] = [];
+  for (const [what, shapes, rect] of [
+    ['list', cp.downShapes, cp.rect],
+    ['tabs', cp.downTabShapes, cp.tabsRect],
+  ] as const) {
+    const k = `${w.puzzle.id}-${what}-${rect.top}-${rect.bottom}`;
+    let path = panelPaths.get(k);
+    if (!path || !(await ctx.files.exists(path))) {
+      ctx.state.heartbeat(ctx.now());
+      panelGlyphs ??= new GlyphLibrary(GLYPH_SETS);
+      const c = renderLayout(overlayLayout(shapes, rect), panelGlyphs);
+      const png = encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+      const root = ctx.files.externalRoot;
+      path = `${templateDir(root)}/mpanel-${contentId10(png)}.png`;
+      if (!(await ctx.files.exists(path))) {
+        await ctx.files.mkdir(templateDir(root));
+        await ctx.files.writeBase64(path, encodeBase64(png));
+      }
+      panelPaths.set(k, path);
+    }
+    const el = await ctx.sdk.createPictureElement(path, rect, w.page);
+    if (!el.ok) {
+      ctx.log.warn(TAG, `panel picture failed (${el.code ?? '-'})`);
+      ctx.sdk.recycle(out);
+      return null;
+    }
+    out.push(el.value);
+  }
+  return out;
+}
+
+let panelGlyphs: GlyphLibrary | null = null;
+
+/** Geometry marks, plus the Down list's pictures when Down is on show. */
+async function createPageMarks(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  marks: readonly MarkSpec[],
+  shown: 'across' | 'down',
+): Promise<ElementLike[]> {
+  const pics = shown === 'down' ? await panelPictures(ctx, w) : [];
+  if (pics === null) {
+    return [];
+  }
+  return [...pics, ...(await createGeometry(ctx, w.page, marks))];
+}
+
+/**
+ * ACROSS or DOWN on a Midi page with one list at a time: shows that list
+ * (the Down list is laid over the printed Across one) and redraws the
+ * ticks and crosses for it. Returns '' when done, else why not.
+ */
+export async function switchClues(
+  ctx: ProbeContext,
+  to: 'across' | 'down',
+): Promise<string> {
+  const w = await currentPuzzlePage(ctx);
+  if (typeof w === 'string') {
+    return w;
+  }
+  if (!w.layout.cluePanel) {
+    // An older Midi with every clue printed: nothing to switch.
+    ctx.log.info(TAG, 'switch: this page shows every clue');
+    return '';
+  }
+  const found = await scanMarks(ctx, miniTarget(w), {dots: false});
+  const state = await loadStateOrNull(ctx, w);
+  const revealed = new Set([
+    ...(state?.revealed ?? []),
+    ...revealedFrom(w, found?.ours ?? []),
+  ]);
+  const outcome = await writeMarks(
+    ctx,
+    miniTarget(w),
+    () =>
+      createPageMarks(
+        ctx,
+        w,
+        marksFor(w.puzzle, w.layout, state?.lastCheck ?? null, revealed, to),
+        to,
+      ),
+    {verify: true},
+  );
+  ctx.log.info(TAG, `switch to ${to}: ${outcome}`);
+  return outcome === 'done' || outcome === 'unverified'
+    ? ''
+    : `Couldn't show the ${to === 'down' ? 'Down' : 'Across'} clues.`;
 }
 
 export interface PageMarks {
@@ -759,10 +903,11 @@ export async function replaceMarks(
   ctx: ProbeContext,
   w: PuzzlePage,
   marks: MarkSpec[],
+  shown: 'across' | 'down' = 'across',
 ): Promise<boolean> {
   return (
     (await writeMarks(ctx, miniTarget(w), () =>
-      createGeometry(ctx, w.page, marks),
+      createPageMarks(ctx, w, marks, shown),
     )) === 'done'
   );
 }
@@ -1024,6 +1169,8 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     ...state.revealed,
     ...revealedFrom(w, onPage?.ours ?? []),
   ]);
+  // A Midi keeps the list it shows.
+  const onShow = shownList(w, onPage?.ours ?? []);
   // Log statuses; letters only where they differ from the answer (the
   // owner's own wrong ink), never the answer itself.
   for (const [k, v] of Object.entries(result.cells)) {
@@ -1049,7 +1196,8 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
   const marked = await replaceMarks(
     ctx,
     w,
-    marksFor(w.puzzle, w.layout, result, revealed),
+    marksFor(w.puzzle, w.layout, result, revealed, onShow),
+    onShow,
   );
   state.revealed = [...revealed];
   state.lastCheck = result;
@@ -1107,10 +1255,13 @@ export async function revealSquares(
   state.revealed = [...revealed];
   await saveState(ctx, state);
   ctx.log.info(TAG, `revealed ${keys.length} squares`, {total: revealed.size});
+  const onPage = await scanMarks(ctx, miniTarget(w), {dots: false});
+  const shown = shownList(w, onPage?.ours ?? []);
   const ok = await replaceMarks(
     ctx,
     w,
-    marksFor(w.puzzle, w.layout, state.lastCheck, revealed),
+    marksFor(w.puzzle, w.layout, state.lastCheck, revealed, shown),
+    shown,
   );
   return ok
     ? 'Revealed squares are marked with a grey triangle.'
@@ -1144,14 +1295,16 @@ export async function tidyTapMarks(
     return "Couldn't load this puzzle's saved state, so nothing was tidied.";
   }
   const revealed = new Set([...state.revealed, ...revealedFrom(w, found.ours)]);
+  const shown = shownList(w, found.ours);
   const outcome = await writeMarks(
     ctx,
     miniTarget(w),
     () =>
-      createGeometry(
+      createPageMarks(
         ctx,
-        w.page,
-        marksFor(w.puzzle, w.layout, state.lastCheck, revealed),
+        w,
+        marksFor(w.puzzle, w.layout, state.lastCheck, revealed, shown),
+        shown,
       ),
     {onlyIfTapMarks: true},
   );

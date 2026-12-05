@@ -7,7 +7,7 @@
  */
 import {isGameNotePath, onGamePage} from '../app/games';
 import {contains} from '../layout/geometry';
-import {miniLayout} from '../layout/mini';
+import {miniLayout, MIDI_TAB_ZONES} from '../layout/mini';
 import {MANTA_PAGE, probeZones} from '../layout/probe';
 import type {Zone} from '../layout/types';
 import {SAMPLE_MINI} from '../puzzles/sample';
@@ -27,6 +27,8 @@ export interface TapActions {
   check: () => Promise<RunResult>;
   /** REVEAL on a puzzle note: opens the Puzzles view on the reveal screen. */
   reveal: () => Promise<void>;
+  /** ACROSS / DOWN on a Midi with one list at a time. */
+  clues?: (to: 'across' | 'down') => Promise<RunResult>;
 }
 
 /**
@@ -51,6 +53,7 @@ export function createMotionHandler(
   const detector = new TapDetector([
     ...probeZones(MANTA_PAGE),
     ...PUZZLE_ZONES,
+    ...MIDI_TAB_ZONES,
   ]);
   return ev => {
     // Hot path: only down, up and cancel matter (moves, hovers, others don't).
@@ -123,7 +126,14 @@ export async function handleTap(
     kind === 'probe'
       ? probeZones(MANTA_PAGE)
       : kind === 'puzzle'
-      ? PUZZLE_ZONES
+      ? [
+          ...PUZZLE_ZONES,
+          // The tabs only on a Midi (they print on newer Midi pages; on
+          // others switchClues does nothing).
+          ...(path.ok && /\/Midi - [^/]+\.note$/.test(path.value)
+            ? MIDI_TAB_ZONES
+            : []),
+        ]
       : [];
   const hit = zones.find(z => contains(z.rect, tap.at))?.id ?? null;
   // On a game note, only the game's own page has the buttons.
@@ -174,6 +184,15 @@ export async function handleTap(
   if (button === 'REVEAL') {
     await actions.reveal();
     await ctx.log.flush();
+    return;
+  }
+  if ((button === 'ACROSS' || button === 'DOWN') && actions.clues) {
+    const res = await actions.clues(button === 'ACROSS' ? 'across' : 'down');
+    ctx.state.lastFireAt = ctx.now();
+    // Quiet when it worked: the page shows it.
+    if (!res.ok || res.summary) {
+      await ctx.sdk.showDialog(res.summary, res.ok);
+    }
     return;
   }
   const shown = await ctx.sdk.showDialog(`TAP received (${tap.tool}).`);
