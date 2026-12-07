@@ -11,6 +11,7 @@ import {
   type CellVerdict,
 } from '../recognise/entries';
 import type {GeometrySpec} from '../sdk/types';
+import {TICK_MEMORY_ZONE, tickMemoryMarks} from './ticks';
 
 export type EntryStatus = 'right' | 'wrong' | 'incomplete';
 
@@ -122,7 +123,10 @@ function line(
   };
 }
 
-export function tickMarks(b: Rect): GeometrySpec[] {
+export function tickMarks(
+  b: Rect,
+  style: typeof INK | typeof GREY = INK,
+): GeometrySpec[] {
   const w = b.right - b.left;
   const h = b.bottom - b.top;
   const p = (fx: number, fy: number): [number, number] => [
@@ -130,9 +134,14 @@ export function tickMarks(b: Rect): GeometrySpec[] {
     Math.round(b.top + fy * h),
   ];
   return [
-    line(p(0.18, 0.55), p(0.42, 0.8), INK),
-    line(p(0.42, 0.8), p(0.85, 0.2), INK),
+    line(p(0.18, 0.55), p(0.42, 0.8), style),
+    line(p(0.42, 0.8), p(0.85, 0.2), style),
   ];
+}
+
+/** The owner's tick, redrawn by the plugin (grey: not CHECK's verdict). */
+export function ownerTickMarks(b: Rect): GeometrySpec[] {
+  return tickMarks(b, GREY);
 }
 
 export function crossMarks(b: Rect): GeometrySpec[] {
@@ -195,8 +204,27 @@ export function marksFor(
   revealed: ReadonlySet<string>,
   /** On a Midi with one list at a time: the list on show. */
   shown?: 'across' | 'down',
+  /** The owner's ticked clues (Midi, one list at a time; see ticks.ts). */
+  ticked?: ReadonlySet<string>,
 ): GeometrySpec[] {
   const out: GeometrySpec[] = [...anchorMark(layout.anchorZone)];
+  if (ticked && shown && layout.cluePanel?.version === 3) {
+    out.push(...tickMemoryMarks(p, ticked));
+    for (const e of p.entries) {
+      const b = layout.clueBoxes[e.id];
+      const verdict = result?.entries[e.id];
+      // CHECK's tick or cross wins over the owner's.
+      if (
+        b &&
+        e.direction === shown &&
+        ticked.has(e.id) &&
+        verdict !== 'right' &&
+        verdict !== 'wrong'
+      ) {
+        out.push(...ownerTickMarks(b));
+      }
+    }
+  }
   if (result) {
     for (const e of p.entries) {
       const b = layout.clueBoxes[e.id];
@@ -227,6 +255,7 @@ export function marksFor(
 export function inMarkZone(layout: MiniLayout, bounds: Rect): boolean {
   const zones = [
     layout.anchorZone,
+    ...(layout.cluePanel?.version === 3 ? [TICK_MEMORY_ZONE] : []),
     ...Object.values(layout.clueBoxes),
     ...Object.values(layout.wrongZones),
     ...Object.values(layout.revealZones),

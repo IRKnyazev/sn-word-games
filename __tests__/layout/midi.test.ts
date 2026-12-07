@@ -1,3 +1,4 @@
+import {TICK_MEMORY_ZONE} from '../../src/games/ticks';
 import {intersects} from '../../src/layout/geometry';
 import {
   MIDI_LAYOUT_VERSION,
@@ -185,6 +186,38 @@ describe('the Midi with one list at a time (version 3, new pages)', () => {
     expect(
       panel.downShapes.some(sh => sh.kind === 'text' && sh.text === 'Down'),
     ).toBe(true);
+  });
+
+  it('leaves the right margin free for the ticks the page remembers', () => {
+    // The widest Midi: 15 squares across.
+    const wide = buildGridPuzzle({
+      id: 'nyt-midi-2026-11-30',
+      kind: 'midi',
+      title: 'Wide',
+      byline: 'Invented',
+      rows: Array.from({length: 5}, () => 'ABCDEFGHIJKLMNO'),
+      across: {1: 'One', 16: 'Two', 17: 'Three', 18: 'Four', 19: 'Five'},
+      down: Object.fromEntries(
+        Array.from({length: 15}, (_, i) => [i + 1, `Down ${i + 1}`]),
+      ),
+    });
+    for (const l of [lay, miniLayout(wide)]) {
+      const right = (sh: (typeof l.page.shapes)[number]) =>
+        sh.kind === 'rect'
+          ? sh.rect.right
+          : sh.kind === 'line'
+          ? Math.max(sh.from.x, sh.to.x)
+          : sh.at.x;
+      const shapes = [
+        ...l.page.shapes,
+        ...l.cluePanel!.lists.across,
+        ...l.cluePanel!.lists.down,
+      ];
+      for (const sh of shapes) {
+        expect(right(sh)).toBeLessThan(TICK_MEMORY_ZONE.left);
+      }
+      expect(l.cluePanel!.rect.right).toBeLessThan(TICK_MEMORY_ZONE.left);
+    }
   });
 
   it('is the same every time', () => {

@@ -259,7 +259,7 @@ describe('switching the Midi clue list (one list at a time)', () => {
     expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.across.rect]);
   });
 
-  it("removes a pen tap's dot in a write of its own, after the list (device: removed together, the screen kept the old list)", async () => {
+  it("removes a pen tap's dot first, then shows the list in a write that removes no stroke (device: removed together, the screen kept the old list)", async () => {
     const {ctx, live, sdk} = onMidi();
     const cp = layout.cluePanel!;
     expect(await switchClues(ctx, 'across')).toBe('');
@@ -274,24 +274,154 @@ describe('switching the Midi clue list (one list at a time)', () => {
     expect(await switchClues(ctx, 'down')).toBe('');
     expect(batch).toHaveBeenCalledTimes(2);
     const [first, second] = batch.mock.calls;
-    // First the list, the tab and the marks; the dot stays.
-    expect(first[0]).not.toContain(dot.numInPage);
-    expect(first[1].filter((e: ElementLike) => e.type === 200)).toHaveLength(
-      2,
+    const rects = (els: ElementLike[]) =>
+      els.filter(e => e.type === 200).map(e => e.picture!.rect);
+    // First the dot goes, with Across still on show.
+    expect(first[0]).toContain(dot.numInPage);
+    expect(rects(first[1])).toEqual([cp.rect, cp.tabs.across.rect]);
+    // Then Down, removing only our own marks.
+    expect(rects(second[1])).toEqual([cp.rect, cp.tabs.down.rect]);
+    const strokes = new Set(
+      live.els.filter(e => e.type === 0).map(e => e.numInPage),
     );
-    // Then the dot, with the hairline replaced (a batch can't be empty).
-    expect(second[0]).toContain(dot.numInPage);
-    expect(second[0]).toHaveLength(2);
-    expect(second[1].map((e: ElementLike) => e.type)).toEqual([700]);
+    expect(second[0].some((n: number) => strokes.has(n))).toBe(false);
     expect(live.els.some(e => e.type === 0)).toBe(false);
     expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.down.rect]);
-    expect(
-      live.els.filter(e => e.type === 700 && e.geometry?.penColor === 0xfe),
-    ).toHaveLength(1);
     // No dot (a finger tap): one write only.
     batch.mockClear();
     expect(await switchClues(ctx, 'across')).toBe('');
     expect(batch).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the owner's ticks follow the list", () => {
+    const across = puzzle.entries.filter(e => e.direction === 'across');
+    const downs = puzzle.entries.filter(e => e.direction === 'down');
+    /** A pen tick drawn in a clue's box, overshooting up and right. */
+    const tickIn = (id: string) => {
+      const b = layout.clueBoxes[id];
+      return strokeWithPoints([
+        {x: b.left + 4, y: b.top + 18},
+        {x: b.left + 14, y: b.bottom - 3},
+        {x: b.right + 10, y: b.top - 8},
+      ]);
+    };
+    const greyTicksIn = (els: ElementLike[], id: string) => {
+      const b = layout.clueBoxes[id];
+      return els.filter(
+        e =>
+          e.type === 700 &&
+          e.geometry!.penColor === 0x9d &&
+          e.geometry!.points!.every(
+            (q: any) =>
+              q.x >= b.left &&
+              q.x <= b.right &&
+              q.y >= b.top &&
+              q.y <= b.bottom,
+          ),
+      ).length;
+    };
+    const hairlines = (els: ElementLike[]) =>
+      els.filter(
+        e =>
+          e.type === 700 &&
+          e.geometry!.penColor === 0xfe &&
+          e.geometry!.points![0].x > 1820,
+      ).length;
+
+    it('takes the ink ticks off, remembers them on the page, and draws them grey when their list is back', async () => {
+      const {ctx, live} = onMidi();
+      expect(await switchClues(ctx, 'across')).toBe('');
+      const [a1, a2] = [across[0].id, across[1].id];
+      live.els.push(tickIn(a1), tickIn(a2));
+      expect(await switchClues(ctx, 'down')).toBe('');
+      // The ink is gone and nothing shows on the Down list.
+      expect(live.els.some(e => e.type === 0)).toBe(false);
+      expect(downs.every(e => greyTicksIn(live.els, e.id) === 0)).toBe(true);
+      expect(hairlines(live.els)).toBe(2);
+      expect(await switchClues(ctx, 'across')).toBe('');
+      expect(greyTicksIn(live.els, a1)).toBe(2);
+      expect(greyTicksIn(live.els, a2)).toBe(2);
+      expect(greyTicksIn(live.els, across[2].id)).toBe(0);
+      // A Down tick joins them; Across keeps its own.
+      expect(await switchClues(ctx, 'down')).toBe('');
+      live.els.push(tickIn(downs[0].id));
+      expect(await switchClues(ctx, 'across')).toBe('');
+      expect(hairlines(live.els)).toBe(3);
+      expect(greyTicksIn(live.els, a1)).toBe(2);
+      expect(await switchClues(ctx, 'down')).toBe('');
+      expect(greyTicksIn(live.els, downs[0].id)).toBe(2);
+    });
+
+    it('ticking a grey tick again, or erasing it, unticks the clue', async () => {
+      const {ctx, live} = onMidi();
+      expect(await switchClues(ctx, 'across')).toBe('');
+      const [a1, a2] = [across[0].id, across[1].id];
+      live.els.push(tickIn(a1), tickIn(a2));
+      expect(await switchClues(ctx, 'across')).toBe('');
+      expect(greyTicksIn(live.els, a1)).toBe(2);
+      // Tick 1 again; erase 2's grey tick.
+      live.els.push(tickIn(a1));
+      const b2 = layout.clueBoxes[a2];
+      for (let i = live.els.length - 1; i >= 0; i--) {
+        const e = live.els[i];
+        if (
+          e.type === 700 &&
+          e.geometry!.penColor === 0x9d &&
+          e.geometry!.points![0].y >= b2.top &&
+          e.geometry!.points![0].y <= b2.bottom
+        ) {
+          live.els.splice(i, 1);
+        }
+      }
+      expect(await switchClues(ctx, 'down')).toBe('');
+      expect(hairlines(live.els)).toBe(0);
+      expect(await switchClues(ctx, 'across')).toBe('');
+      expect(greyTicksIn(live.els, a1)).toBe(0);
+      expect(greyTicksIn(live.els, a2)).toBe(0);
+    });
+
+    it('leaves larger writing in the panel alone', async () => {
+      const {ctx, live} = onMidi();
+      expect(await switchClues(ctx, 'across')).toBe('');
+      const b = layout.clueBoxes[across[0].id];
+      const note = strokeWithPoints([
+        {x: b.left + 4, y: b.top + 10},
+        {x: b.left + 400, y: b.top + 20},
+      ]);
+      live.els.push(note);
+      expect(await switchClues(ctx, 'down')).toBe('');
+      expect(live.els).toContain(note);
+      expect(hairlines(live.els)).toBe(0);
+    });
+
+    it("CHECK takes them in too; CHECK's tick wins in the box", async () => {
+      const strokes = layout.page.cells.map(c =>
+        strokeIn(c.rect, {tag: c.expected}),
+      );
+      const {ctx, live} = onMidi(strokes);
+      expect(await switchClues(ctx, 'across')).toBe('');
+      const a1 = across[0].id;
+      const tick = tickIn(a1);
+      live.els.push(tick);
+      expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
+      expect(live.els).not.toContain(tick);
+      expect(hairlines(live.els)).toBe(1);
+      // Right: CHECK's black tick, not the grey one.
+      expect(greyTicksIn(live.els, a1)).toBe(0);
+    });
+
+    it("doesn't switch (or forget the ticks) when the page can't be read", async () => {
+      const {ctx, sdk} = onMidi();
+      (sdk.getElements as jest.Mock).mockResolvedValue({
+        ok: false,
+        code: 206,
+        message: 'x',
+        ms: 1,
+      });
+      expect(await switchClues(ctx, 'down')).toMatch(/Couldn't read the page/);
+      expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+      expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    });
   });
 
   it("doesn't use pure white in the chosen tab (a picture's white is see-through)", () => {

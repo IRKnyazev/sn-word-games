@@ -5,6 +5,39 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — Midi: the owner's ticks follow the list
+
+- **Owner:** wants to tick off the clues they've tried, with the pen. With one
+  list at a time, ink ticks stay where they were written when the list
+  changes (a placed picture can't cover ink), so they end up on the other
+  list.
+- **Decision (owner's choice, of three):** ticks follow the list.
+  - When the list is switched (or CHECK runs), a small stroke in a box of
+    the list on show is a tick: no larger than 120 px either way, centred
+    within 28 px of the box, started in the clue panel. It goes to the
+    nearest box.
+  - The plugin removes those strokes and remembers the ticks. It draws a
+    grey tick in each ticked box whenever that list is on show. CHECK's
+    black tick or cross wins in a box it judged.
+  - Ticking a grey tick again unticks it. So does erasing it, if the
+    eraser can erase the plugin's lines (to be measured).
+  - Only the strokes the first read saw are removed; one written since is
+    left alone. Other writing in the panel is never touched.
+- **Remembered on the page:** one white hairline per ticked clue in the right
+  margin (x 1856–1916; Across and Down in their own columns, placed by clue
+  number). Installing a build empties the plugin's folder, and the page
+  keeps them. Nothing is printed right of x = 1820 (tested on the widest
+  Midi).
+- **Order of writes (changes take 3):** first the tick strokes and any tap
+  dot go, with the list on show left as it is (its ticks now grey). Then the
+  other list goes in, in a write that removes no stroke, which is the kind
+  that redraws the page. If the first write fails, the switch stops, so ink
+  ticks never end up over the other list. If the second fails, the page
+  still shows a whole list.
+- **Rejected:** a tap on a clue to tick it (no ink touched, but each tap
+  takes 1–2 s and quick taps are slowed); printing both lists again (smaller
+  squares, a busier page).
+
 ## 2026-12-05 — Midi tabs, take 3: the pen's dot goes in a write of its own
 
 Evidence: the owner's log (build 1068), three photos, and the build 1066 log
@@ -557,7 +590,9 @@ re-run and M1 test on the owner's Manta).
 
 - **Decision (owner's choice):** Tidy pen-tap dots: strokes under 15 px
   inside a printed button area are removed together with our marks whenever
-  CHECK or REVEAL redraws them. No other ink is ever touched.
+  CHECK or REVEAL redraws them. No other ink is ever touched. (Owner's
+  change, 2026-12-07: on a Midi with one list at a time, ticks in the clue
+  boxes are taken in too; see that entry.)
 
 - **Decision:** Drop the "fineliner" recognition experiment.
 - **Why:** 0 of 52 squares read differently: the firmware ignores a pen

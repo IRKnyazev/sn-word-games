@@ -179,7 +179,7 @@ Requires firmware Chauvet **3.30.45 or later**; developed on 3.31.45.
 
 | Game | Template shows | You do | CHECK does | Phase |
 |---|---|---|---|---|
-| Mini / Midi | Grid, clues (the Midi on one page, smaller squares) | Write letters | Reads squares; asks "Is this what you wrote?"; ✓/✗ per word; REVEAL square/word/all | M1–M2; Midi after M3 |
+| Mini / Midi | Grid, clues (the Midi: one list at a time, ACROSS / DOWN tabs) | Write letters; tick clues with the pen (the Midi's ticks follow the list) | Reads squares; asks "Is this what you wrote?"; ✓/✗ per word; REVEAL square/word/all | M1–M2; Midi after M3 |
 | Wordle | Legend, 6 rows × 5 squares, keyboard, CHECK, REVEAL | Write a guess per row, tap CHECK | Reads each row, scores it (no word list), shades squares and tried keys with grey pictures; REVEAL shows the answer on screen | M3 |
 | Crossword | Grid page + clues page | Same as Mini | Same | M4 |
 | Minute Cryptic | Clue + letter boxes + HINT | Write the answer | Check; hints one step at a time | after M3 (website's own data) |
