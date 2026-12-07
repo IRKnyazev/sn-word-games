@@ -5,7 +5,7 @@
  * note and when canHandwrite() isn't false (taps through the top menu).
  * Silent on other notes unless P4 logging is armed.
  */
-import {isGameNotePath, onGamePage} from '../app/games';
+import {isGameNotePath, isMidiNotePath, onGamePage} from '../app/games';
 import {contains, type Point} from '../layout/geometry';
 import {miniLayout, MIDI_TAB_ZONES} from '../layout/mini';
 import {MANTA_PAGE, probeZones} from '../layout/probe';
@@ -29,9 +29,14 @@ export interface TapActions {
   reveal: () => Promise<void>;
   /**
    * ACROSS / DOWN on a Midi with one list at a time; `penAt` where a pen
-   * tap touched (its dot is waited for).
+   * tap touched (its dot is waited for, unless the tap `waited` behind
+   * another: that one has usually tidied the dot already).
    */
-  clues?: (to: 'across' | 'down', penAt?: Point) => Promise<RunResult>;
+  clues?: (
+    to: 'across' | 'down',
+    penAt?: Point,
+    waited?: boolean,
+  ) => Promise<RunResult>;
 }
 
 /**
@@ -163,9 +168,7 @@ export async function handleTap(
           ...PUZZLE_ZONES,
           // The tabs only on a Midi (they print on newer Midi pages; on
           // others switchClues does nothing).
-          ...(path.ok && /\/Midi - [^/]+\.note$/.test(path.value)
-            ? MIDI_TAB_ZONES
-            : []),
+          ...(path.ok && isMidiNotePath(path.value) ? MIDI_TAB_ZONES : []),
         ]
       : [];
   const hit = zones.find(z => contains(z.rect, tap.at))?.id ?? null;
@@ -228,6 +231,7 @@ export async function handleTap(
     const res = await actions.clues(
       button === 'ACROSS' ? 'across' : 'down',
       tap.tool === 'pen' ? tap.at : undefined,
+      ...(extra.waited ? [true] : []),
     );
     ctx.state.lastFireAt = ctx.now();
     // Quiet when it worked: the page shows it.

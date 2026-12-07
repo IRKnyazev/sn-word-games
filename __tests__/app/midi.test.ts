@@ -396,6 +396,23 @@ describe('switching the Midi clue list (one list at a time)', () => {
       ]);
     });
 
+    it('a tap that waited behind another switch reads once for its dot (build 1074: 1.2 s lost each time)', async () => {
+      const {ctx, live} = onMidi();
+      expect(await switchClues(ctx, 'across')).toBe('');
+      const r = layout.cluePanel!.tabs.down.rect;
+      const at = {x: r.left + 120, y: r.top + 50};
+      expect(await switchClues(ctx, 'down', {penAt: at, waited: true})).toBe(
+        '',
+      );
+      expect(ctx.lines().join('\n')).toMatch(
+        /the pen's dot not seen after \d+ ms \(1 reads\)/,
+      );
+      expect(pictures(live.els)).toEqual([
+        layout.cluePanel!.rect,
+        layout.cluePanel!.tabs.down.rect,
+      ]);
+    });
+
     it('a finger tap waits for nothing', async () => {
       const {ctx, sdk} = onMidi();
       expect(await switchClues(ctx, 'across')).toBe('');
@@ -535,6 +552,26 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(await switchClues(ctx, 'across')).toBe('');
       expect(greyTicksIn(live.els, a1)).toBe(0);
       expect(greyTicksIn(live.els, a2)).toBe(0);
+    });
+
+    it('reads again when a tick it read is gone at the write, so only real ticks are kept', async () => {
+      const {ctx, live, sdk} = onMidi();
+      expect(await switchClues(ctx, 'across')).toBe('');
+      const [a1, a2, a3] = [across[0].id, across[1].id, across[2].id];
+      live.els.push(tickIn(a1), tickIn(a2));
+      (sdk.getElements as jest.Mock).mockImplementationOnce(async () =>
+        ok([...live.els, tickIn(a3)]),
+      );
+      expect(await switchClues(ctx, 'down')).toBe('');
+      expect(ctx.lines().join('\n')).toMatch(
+        /1 of 3 tick strokes read earlier weren't found; page left alone/,
+      );
+      expect(live.els.some(e => e.type === 0)).toBe(false);
+      expect(hairlines(live.els)).toBe(2);
+      expect(await switchClues(ctx, 'across')).toBe('');
+      expect(greyTicksIn(live.els, a1)).toBe(2);
+      expect(greyTicksIn(live.els, a2)).toBe(2);
+      expect(greyTicksIn(live.els, a3)).toBe(0);
     });
 
     it('leaves larger writing in the panel alone', async () => {

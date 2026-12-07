@@ -761,6 +761,11 @@ export async function switchClues(
     penAt?: Point;
     /** The note was just made: nothing of the owner's is on it yet. */
     fresh?: boolean;
+    /**
+     * The tap waited behind another switch, which has usually taken its dot
+     * out already: one read, no wait (build 1074: 1.2 s lost each time).
+     */
+    waited?: boolean;
   } = {},
 ): Promise<string> {
   const w = await currentPuzzlePage(ctx);
@@ -780,7 +785,9 @@ export async function switchClues(
   }
   const label = to === 'down' ? 'Down' : 'Across';
   const dotSeen =
-    opts.penAt && hasTicks(w) ? await waitForTapDot(ctx, w, opts.penAt) : true;
+    opts.penAt && hasTicks(w)
+      ? await waitForTapDot(ctx, w, opts.penAt, opts.waited ? 1 : TAP_DOT_TRIES)
+      : true;
   const fresh = opts.fresh === true;
   let shown = await showList(ctx, w, to, fresh);
   if (shown.kind === 'read again') {
@@ -953,10 +960,11 @@ async function waitForTapDot(
   ctx: ProbeContext,
   w: PuzzlePage,
   at: Point,
+  tries: number,
 ): Promise<boolean> {
   const t0 = ctx.now();
   let reads = 0;
-  while (reads < TAP_DOT_TRIES) {
+  while (reads < tries) {
     reads++;
     if (await hasStrokeStartingAt(ctx, w, at)) {
       if (reads > 1) {
@@ -1338,6 +1346,18 @@ export async function writeMarks(
     const inkNums = scanned.ink
       .filter(s => removeInk.some(r => sameStroke(r, s)))
       .map(s => s.num);
+    // Every tick read earlier must go: one left as ink would be read again
+    // and untick its clue (the caller reads the page again).
+    const gone = removeInk.filter(
+      r => !scanned.ink.some(s => sameStroke(r, s)),
+    ).length;
+    if (gone > 0) {
+      ctx.log.info(
+        TAG,
+        `marks: ${gone} of ${removeInk.length} tick strokes read earlier weren't found; page left alone`,
+      );
+      return 'no tap marks';
+    }
     const found = {...scanned, nums: [...scanned.nums, ...inkNums]};
     if (opts.onlyIfTapMarks && found.dots === 0 && inkNums.length === 0) {
       ctx.log.info(TAG, 'marks: no tap marks to tidy; page left alone');

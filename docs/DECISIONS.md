@@ -5,6 +5,25 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — Midi close-out review: ticks kept only when their ink goes
+
+The final review of the `midi` branch, before its PR.
+
+- **Fixed:** a write that takes in the owner's tick strokes now leaves the
+  page alone if any stroke the read saw isn't there at the write (the page
+  changed, or a tick was erased in between). Before, the ink that was left
+  was still remembered as a tick, so the next switch read it again and
+  unticked the clue. A switch then reads the page again; CHECK says the
+  marks weren't updated.
+- **Faster:** a tab tap that waited behind another switch reads once for
+  its dot instead of for up to 1.5 s. The switch before it has usually
+  removed that dot already (build 1074: 3 taps lost about 1.2 s each). If
+  the dot lands during the write, the after-write check still draws again.
+- **Tidied:** one `isMidiNotePath` for the menu and the tab taps.
+- **Left for the device:** a note just made is still read once by the list
+  write. Build 1073 suggests that first read can show the old note; 1074
+  laid Across in every time.
+
 ## 2026-12-07 — Midi tabs, take 6: the dot goes first again; no timers
 
 Evidence: the owner's log (build 1073) and a screenshot ("no clues are

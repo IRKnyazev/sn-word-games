@@ -82,9 +82,14 @@ async function currentGame(ctx: ProbeContext): Promise<Game | null> {
   return gameOf(path.value);
 }
 
+/** A Midi's note (its tabs switch the clue list). */
+export function isMidiNotePath(path: string): boolean {
+  return /\/Midi - [^/]+\.note$/.test(path);
+}
+
 async function isMidiOpen(ctx: ProbeContext): Promise<boolean> {
   const path = await ctx.sdk.getCurrentFilePath();
-  return path.ok && /\/Midi - [^/]+\.note$/.test(path.value);
+  return path.ok && isMidiNotePath(path.value);
 }
 
 /** CHECK on whichever game is open (the Mini's message if none is). */

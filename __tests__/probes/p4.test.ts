@@ -268,7 +268,7 @@ describe('the Midi tabs', () => {
       finish[0]();
       await settle();
       expect(clues).toHaveBeenCalledTimes(2);
-      expect(clues).toHaveBeenLastCalledWith('across', undefined);
+      expect(clues).toHaveBeenLastCalledWith('across', undefined, true);
       expect(ctx.lines().join('\n')).toMatch(
         /tap ACROSS .*FIRE.*"waited":true/,
       );
@@ -288,7 +288,8 @@ describe('the Midi tabs', () => {
       finish[0]();
       await settle();
       expect(clues).toHaveBeenCalledTimes(2);
-      expect(clues).toHaveBeenLastCalledWith('down', tabCentre('DOWN'));
+      // It waited, so its switch reads once for the dot, not for 1.5 s.
+      expect(clues).toHaveBeenLastCalledWith('down', tabCentre('DOWN'), true);
       finish[1]();
       await settle();
       expect(ctx.state.tapSince).toBe(0);
