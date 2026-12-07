@@ -80,16 +80,28 @@ export async function fetchJson(
   );
 }
 
-/** GETs a feed URL without the token. Never accepts an off-site answer. */
+export interface FetchOptions {
+  /** Default: the NYT's BASE_HEADERS. */
+  headers?: Readonly<Record<string, string>>;
+  /** The log tag (default 'nyt'). */
+  tag?: string;
+}
+
+/**
+ * GETs a feed URL without the token. Never accepts an off-site answer.
+ * Logs the label, never the URL (it can carry a time zone).
+ */
 export async function fetchUrl(
   ctx: ProbeContext,
   url: string,
   label: string,
+  opts: FetchOptions = {},
 ): Promise<Fetched> {
   const date = label;
+  const tag = opts.tag ?? TAG;
   const t0 = ctx.now();
   try {
-    const res = await ctx.fetch(url, 20000, BASE_HEADERS);
+    const res = await ctx.fetch(url, 20000, opts.headers ?? BASE_HEADERS);
     const offSite = res.url !== undefined && hostOf(res.url) !== hostOf(url);
     const body = await res.text();
     let json: unknown = null;
@@ -105,14 +117,14 @@ export async function fetchUrl(
     }${json !== null ? ', JSON' : ''}, ${body.length} chars, ${
       ctx.now() - t0
     } ms`;
-    ctx.log.info(TAG, `GET ${date}: ${summary}`, {
+    ctx.log.info(tag, `GET ${date}: ${summary}`, {
       contentType: res.contentType,
     });
     return {status: res.status, json, offSite, summary};
   } catch (e) {
     const name = e instanceof Error ? e.name : 'error';
     const summary = `failed (${name}), ${ctx.now() - t0} ms`;
-    ctx.log.warn(TAG, `GET ${date}: ${summary}`);
+    ctx.log.warn(tag, `GET ${date}: ${summary}`);
     return {status: null, json: null, offSite: false, summary};
   }
 }

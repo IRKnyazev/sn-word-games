@@ -15,6 +15,7 @@ import {runNetworkProbe} from './p5';
 import {runDownAsRows} from './p7';
 import {forgetToken, importToken, probeMiniFeed, probeWordleFeed} from './p8';
 import {makeTileTestPage, shadeTileTest} from './p10';
+import {probeMinuteCryptic, showHintStyles} from './p11';
 import {drawSampleOnDevice} from './p9';
 import {
   insertMarks,
@@ -97,6 +98,22 @@ export function menuActions(sdkVersion: string): MenuAction[] {
       label: "Fetch today's Mini (shape only)",
       needs: [PERMISSION.internet],
       run: probeMiniFeed,
+    },
+    {
+      id: 'p11',
+      section: 'P11 Minute Cryptic (M-C.0)',
+      label: "Fetch today's Minute Cryptic (shape only)",
+      needs: [PERMISSION.internet],
+      run: ctx => probeMinuteCryptic(ctx),
+    },
+    {
+      id: 'p11hints',
+      section: 'P11 Minute Cryptic (M-C.0)',
+      label: 'Show hint styles (on the page)',
+      closesView: true,
+      needs: [],
+      run: showHintStyles,
+      logSummary: false,
     },
     {
       id: 'p10make',

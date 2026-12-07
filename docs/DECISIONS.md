@@ -5,6 +5,24 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — M-C.0: the Minute Cryptic probe (P11)
+
+The owner's go-ahead: "finish midi off before moving onto minutecryptic"
+(the Midi's PR is open).
+
+- **Decision:** P11 asks for today's puzzle with the device's zone name,
+  with the clock's offset as `Etc/GMT±N`, and with no zone, so we learn
+  whether the game needs the name at all. It sends no cookies and no NYT
+  headers, and keeps nothing.
+- **Decision (privacy):** the zone's name and the URL that carries it are
+  never logged. The log says only whether the device names a zone and
+  whether it agrees with the clock. `fetchUrl` logs a label, never a URL.
+- **Decision:** the hint prompt's look is chosen on the device: an invented
+  clue marked 7 ways in the firmware dialog, because its font decides
+  what shows (combining underline and Unicode bold may not).
+- **Rejected:** a guessed zone such as `UTC` when the device names none: it
+  could give yesterday's or tomorrow's puzzle near midnight.
+
 ## 2026-12-07 — Midi close-out review: ticks kept only when their ink goes
 
 The final review of the `midi` branch, before its PR.

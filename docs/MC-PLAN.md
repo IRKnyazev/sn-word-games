@@ -42,6 +42,19 @@ wrong, **REVEAL** gives letters. Source and shape: `docs/DECISIONS.md`
 2. Decide with the owner how the hint prompt marks the clue's
    highlighted parts.
 
+P11 does both (`docs/MC.0-DEVICE-CHECKLIST.md`):
+
+- **Fetch** asks for today three ways: with the zone the device names
+  (Intl), with the clock's offset as an `Etc/GMT±N` zone, and with no zone.
+  It logs each status, whether each is the same puzzle as the first, the
+  first one's shape, whether its date is the device's date, and lengths
+  that show what the hints' highlight ranges count. If no zone (or the
+  offset) gives the same puzzle, the game can send less.
+- **Hint styles** shows an invented clue in the firmware dialog, its
+  marked part shown 7 ways: [brackets], CAPITALS, «guillemets», combining
+  underline, Unicode bold, ▶arrows◀, and the part repeated below. The
+  owner picks one; the device shows which characters its font has.
+
 ## Open
 
 - An older puzzle whose kept copy an update cleared can't be fetched again
