@@ -1,22 +1,24 @@
-# Midi device test: quick taps on the tabs (about 5 minutes)
+# Midi device test: pen and finger on the tabs (about 5 minutes)
 
-Build 1072: quick pen taps left grey squares on ACROSS that stayed. Each
-square is where the plugin removed a pen tap's dot. Taps during a switch,
-or within 2 s after one, were dropped.
+Build 1073 left the pen's dot on the tab, and then the screen never showed
+the switch. Its first tap also hung for 75 s: the plugin waited with a timer,
+and timers don't run while the Puzzles view is closed. On the note just made
+again, it read old ticks and laid in no list.
 
-Now a switch leaves the pen's dots on the tabs (CHECK and REVEAL tidy them).
-A tab tap during a switch waits and runs next instead of being dropped.
+Build 1074 takes the dot out first again (a small, quick write), then shows
+the list, as in 1070/1072. There are no timers. A note just made gets its
+Across list straight away. Taps during a switch still wait their turn.
 
-0. Before installing, if the old grey squares are still on today's Midi:
-   open Puzzles from the toolbar and close it again. Are they gone? If not,
-   close the note and open it again (Today's Midi). Are they gone now?
 1. Install the newest green CI build from the `midi` branch (Artifacts,
    don't unzip, Add Plugin), restart. Open Puzzles once and allow access.
-2. Open today's Midi.
+2. Puzzles → Play → Today's Midi. Optional, if you don't mind starting the
+   note over: delete today's Midi note first, so it is made again; the
+   Across list should be there when it opens.
 3. Tap ACROSS and DOWN with the pen, 15–20 times, some slowly and some in
-   quick runs (tap, tap, tap). Each time, the list should end on the last tab
-   you tapped. Small black dots stay on the tabs; that's expected.
-4. Count any grey squares or lists that don't change.
-5. Tick two clues and switch: do the ticks show only on their own list?
-6. Tap CHECK: the dots on the tabs should be gone after its dialog closes.
-7. Send log.txt, plus a screenshot if a grey square or a wrong tick shows.
+   quick runs. Each time the list should end on the last tab you tapped.
+   Count lists that don't change and grey squares.
+4. A few finger taps.
+5. Tick two clues and switch: the ticks should show only on their own list.
+6. If a grey square stays: open Puzzles from the toolbar and close it. Gone?
+   If not, close the note and open it again. Gone now?
+7. Send log.txt, plus a screenshot of anything wrong.

@@ -61,7 +61,8 @@ export function createMotionHandler(
   /**
    * A tab tap that comes while another tap runs waits for it (build 1072:
    * quick taps were dropped, and the screen didn't change). Only the latest
-   * waits; if it is on the tab that just ran, it is let go (handleTap).
+   * waits. It runs even on the tab that just ran: its switch removes its dot
+   * (build 1073: a tap on that tab was let go).
    */
   let waiting: Tap | null = null;
   function run(tap: Tap, armed: boolean, extra: TapExtra): void {
@@ -73,10 +74,7 @@ export function createMotionHandler(
         waiting = null;
         const now = ctx.now();
         if (next && ctx.state.tryBeginTap(now)) {
-          run(next, ctx.state.isArmed('p4', now), {
-            waited: true,
-            again: next.zone.id === tap.zone.id,
-          });
+          run(next, ctx.state.isArmed('p4', now), {waited: true});
         }
       });
   }
@@ -138,8 +136,6 @@ const TAB_IDS = new Set(['ACROSS', 'DOWN']);
 export interface TapExtra {
   /** The tap came while another tap ran, and waited for it. */
   waited?: boolean;
-  /** …and it is on the same tab as that tap: its list is on show. */
-  again?: boolean;
 }
 
 export async function handleTap(
@@ -188,9 +184,7 @@ export async function handleTap(
   // another tap later shows the list again (build 1072: quick taps were
   // dropped).
   const tab = button === 'ACROSS' || button === 'DOWN';
-  const debounced = tab
-    ? extra.again === true
-    : now - ctx.state.lastFireAt < TAP_DEBOUNCE_MS;
+  const debounced = !tab && now - ctx.state.lastFireAt < TAP_DEBOUNCE_MS;
   const busy = ctx.state.isBusy(now);
   const fire = button !== null && onPage && !debounced && !busy;
   const loud = armed || kind !== 'none';

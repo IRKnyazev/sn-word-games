@@ -5,6 +5,41 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — Midi tabs, take 6: the dot goes first again; no timers
+
+Evidence: the owner's log (build 1073) and a screenshot ("no clues are
+showing for a long time at the start, and the clue swaps work much worse - i
+now need to refresh the page for it to act").
+
+- **Measured:** with the dot left on the tab, no pen switch showed on screen.
+  The log has 12 pen switches written and verified. The screenshot shows an
+  empty clue panel and both tabs white, with three dots. Build 1069 (list
+  first, dot second) failed the same way. Only "dot first, then the list"
+  (1070, 1072) has redrawn after a pen tap. Finger taps redraw either way.
+- **Measured:** the first pen tap waited 75 s. Its dot wasn't there at the
+  first read, and the 150 ms wait used a JS timer. The timer ran only when
+  the owner opened Puzzles, 145 ms after the button press. **A JS timer
+  doesn't run while the plugin's view is closed.**
+- **Measured:** on the Midi note just made again, the first read found 8
+  tick strokes in the clue panel. The write's own read a moment later found
+  none, so the switch stopped and no list was laid in. **Inference:** the
+  first read showed the old note at the same path.
+- **Decision:**
+  - A pen tap's dot goes first, in a small write of its own (the dots and our
+    hairline only), then the list. When there are ticks to take in, the dots
+    go with them, as in 1072.
+  - The wait for the dot is back-to-back reads (up to 15, at most 1.5 s), no
+    timer. If the dot lands during the switch anyway, the dot goes and the
+    list is written again.
+  - A note just made lays Across in without reading the owner's ticks.
+  - If the tick strokes a read saw are gone when the write looks again, the
+    page is read again once.
+  - Every tab tap that waited runs, even on the tab that just ran: its switch
+    removes its dot, so no dot waits long. Dots of taps that never ran are
+    removed by the next switch.
+- **Open:** a removed dot can still leave a grey square that stays (1072).
+  The owner's test of what clears it is still to come.
+
 ## 2026-12-07 — Midi tabs, take 5: switches leave the pen's dots; quick taps wait
 
 Evidence: the owner's log (build 1072) and a screenshot ("clicks that

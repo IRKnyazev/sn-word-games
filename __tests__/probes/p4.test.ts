@@ -277,7 +277,7 @@ describe('the Midi tabs', () => {
       expect(ctx.state.tapSince).toBe(0);
     });
 
-    it('a second tap on the tab that is switching is let go', async () => {
+    it('a second pen tap on the tab that is switching runs too (its switch removes its dot; build 1073)', async () => {
       const sdk = page(MIDI, L3);
       const ctx = testContext(sdk);
       const {clues, finish} = slowClues();
@@ -287,8 +287,10 @@ describe('the Midi tabs', () => {
       tapAt(handler, tabCentre('DOWN'), 2);
       finish[0]();
       await settle();
-      expect(clues).toHaveBeenCalledTimes(1);
-      expect(ctx.lines().join('\n')).toMatch(/tap DOWN by pen.*ignored/);
+      expect(clues).toHaveBeenCalledTimes(2);
+      expect(clues).toHaveBeenLastCalledWith('down', tabCentre('DOWN'));
+      finish[1]();
+      await settle();
       expect(ctx.state.tapSince).toBe(0);
     });
 

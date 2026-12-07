@@ -260,40 +260,41 @@ describe('switching the Midi clue list (one list at a time)', () => {
     expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.across.rect]);
   });
 
-  it("leaves a pen tap's dot on the tab and shows the list in one write that removes no stroke (build 1072: a removed dot left a grey square)", async () => {
+  it("removes a pen tap's dot first, in a small write, then shows the list in a write that removes no stroke (builds 1068 and 1073: otherwise the screen kept the old list)", async () => {
     const {ctx, live, sdk} = onMidi();
     const cp = layout.cluePanel!;
     expect(await switchClues(ctx, 'across')).toBe('');
     const down = cp.tabs.down.rect;
-    const dot = strokeWithPoints([
-      {x: down.left + 150, y: down.top + 60},
-      {x: down.left + 153, y: down.top + 62},
-    ]);
+    const at = {x: down.left + 150, y: down.top + 60};
+    const dot = strokeWithPoints([at, {x: at.x + 3, y: at.y + 2}]);
     live.els.push(dot);
     const batch = sdk.batchUpdatePageElements as jest.Mock;
     batch.mockClear();
-    expect(
-      await switchClues(ctx, 'down', {
-        penAt: {x: down.left + 150, y: down.top + 60},
-      }),
-    ).toBe('');
-    expect(batch).toHaveBeenCalledTimes(1);
-    const [nums, created] = batch.mock.calls[0];
-    expect(nums).not.toContain(dot.numInPage);
-    expect(
-      created
-        .filter((e: ElementLike) => e.type === 200)
-        .map((e: ElementLike) => e.picture!.rect),
-    ).toEqual([cp.rect, cp.tabs.down.rect]);
-    expect(live.els).toContain(dot);
+    expect(await switchClues(ctx, 'down', {penAt: at})).toBe('');
+    expect(batch).toHaveBeenCalledTimes(2);
+    const [first, second] = batch.mock.calls;
+    // First the dot goes, with only our hairline replaced.
+    expect(first[0]).toContain(dot.numInPage);
+    expect(first[0]).toHaveLength(2);
+    expect(first[1]).toHaveLength(1);
+    expect(first[1][0].type).toBe(700);
+    // Then Down, removing only our own marks.
+    const rects = (els: ElementLike[]) =>
+      els.filter(e => e.type === 200).map(e => e.picture!.rect);
+    expect(rects(second[1])).toEqual([cp.rect, cp.tabs.down.rect]);
+    expect(live.els.some(e => e.type === 0)).toBe(false);
     expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.down.rect]);
+    // No dot (a finger tap): one write only.
+    batch.mockClear();
+    expect(await switchClues(ctx, 'across')).toBe('');
+    expect(batch).toHaveBeenCalledTimes(1);
   });
 
   describe("a pen tap's dot lands late (build 1070: then the screen kept the old list)", () => {
     const dotAt = (p: {x: number; y: number}) =>
       strokeWithPoints([p, {x: p.x + 2, y: p.y + 1}]);
 
-    it('waits for the dot, then shows the list (the dot stays)', async () => {
+    it('reads again until the dot is there (no timer: build 1073), removes it, then shows the list', async () => {
       const {ctx, live, sdk} = onMidi();
       expect(await switchClues(ctx, 'across')).toBe('');
       const r = layout.cluePanel!.tabs.down.rect;
@@ -306,21 +307,21 @@ describe('switching the Midi clue list (one list at a time)', () => {
         }
         return live.getElements();
       });
-      const slept: number[] = [];
-      ctx.sleep = async ms => {
-        slept.push(ms);
-      };
+      const timer = jest.spyOn(global, 'setTimeout');
       const batch = sdk.batchUpdatePageElements as jest.Mock;
       batch.mockClear();
       expect(await switchClues(ctx, 'down', {penAt: at})).toBe('');
-      expect(slept).toHaveLength(2);
-      expect(batch).toHaveBeenCalledTimes(1);
-      expect(live.els.filter(e => e.type === 0)).toHaveLength(1);
+      expect(timer).not.toHaveBeenCalled();
+      timer.mockRestore();
+      expect(batch).toHaveBeenCalledTimes(2);
+      expect(live.els.some(e => e.type === 0)).toBe(false);
       expect(pictures(live.els)).toEqual([
         layout.cluePanel!.rect,
         layout.cluePanel!.tabs.down.rect,
       ]);
-      expect(ctx.lines().join('\n')).toMatch(/the pen's dot came after/);
+      expect(ctx.lines().join('\n')).toMatch(
+        /the pen's dot came after \d+ ms \(3 reads\)/,
+      );
     });
 
     it("doesn't take another stroke for the dot, and gives up after a while", async () => {
@@ -328,33 +329,53 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(await switchClues(ctx, 'across')).toBe('');
       const r = layout.cluePanel!.tabs.down.rect;
       live.els.push(dotAt({x: r.left + 20, y: r.top + 20}));
-      let slept = 0;
-      ctx.sleep = async () => {
-        slept++;
-      };
-      const batch = sdk.batchUpdatePageElements as jest.Mock;
-      batch.mockClear();
+      const reads = (sdk.getElements as jest.Mock).mock.calls.length;
       expect(
         await switchClues(ctx, 'down', {
           penAt: {x: r.left + 200, y: r.top + 90},
         }),
       ).toBe('');
-      expect(slept).toBe(TAP_DOT_TRIES - 1);
-      expect(ctx.lines().join('\n')).toMatch(/the pen's dot not seen/);
-      // The switch still happens, once (the dot never came).
-      expect(batch).toHaveBeenCalledTimes(1);
+      expect(
+        (sdk.getElements as jest.Mock).mock.calls.length - reads,
+      ).toBeGreaterThanOrEqual(TAP_DOT_TRIES);
+      expect(ctx.lines().join('\n')).toMatch(
+        new RegExp(
+          `the pen's dot not seen after \\d+ ms \\(${TAP_DOT_TRIES} reads\\)`,
+        ),
+      );
+      // The switch still happens (and the other dot is tidied).
+      expect(live.els.some(e => e.type === 0)).toBe(false);
       expect(pictures(live.els)).toEqual([
         layout.cluePanel!.rect,
         layout.cluePanel!.tabs.down.rect,
       ]);
     });
 
-    it('draws the list again if the dot lands during the write', async () => {
+    it('stops waiting after 1.5 s, however few reads', async () => {
+      let t = 0;
+      const {ctx, sdk} = onMidi();
+      ctx.now = () => t;
+      expect(await switchClues(ctx, 'across')).toBe('');
+      const r = layout.cluePanel!.tabs.down.rect;
+      const reads = (sdk.getElements as jest.Mock).mock.calls.length;
+      (sdk.getElements as jest.Mock).mockImplementation(async () => {
+        t += 800;
+        return ok([]);
+      });
+      await switchClues(ctx, 'down', {penAt: {x: r.left + 100, y: r.top + 50}});
+      expect(ctx.lines().join('\n')).toMatch(
+        /not seen after 1600 ms \(2 reads\)/,
+      );
+      expect(
+        (sdk.getElements as jest.Mock).mock.calls.length - reads,
+      ).toBeLessThan(TAP_DOT_TRIES);
+    });
+
+    it('if the dot lands during the write, takes it out and draws the list again', async () => {
       const {ctx, live, sdk} = onMidi();
       expect(await switchClues(ctx, 'across')).toBe('');
       const r = layout.cluePanel!.tabs.down.rect;
       const at = {x: r.left + 120, y: r.top + 50};
-      ctx.sleep = async () => undefined;
       const batch = sdk.batchUpdatePageElements as jest.Mock;
       batch.mockClear();
       batch.mockImplementationOnce(
@@ -365,8 +386,10 @@ describe('switching the Midi clue list (one list at a time)', () => {
         },
       );
       expect(await switchClues(ctx, 'down', {penAt: at})).toBe('');
-      expect(batch).toHaveBeenCalledTimes(2);
+      // The list, then the dot alone, then the list again.
+      expect(batch).toHaveBeenCalledTimes(3);
       expect(ctx.lines().join('\n')).toMatch(/landed during it; drawing again/);
+      expect(live.els.some(e => e.type === 0)).toBe(false);
       expect(pictures(live.els)).toEqual([
         layout.cluePanel!.rect,
         layout.cluePanel!.tabs.down.rect,
@@ -374,11 +397,56 @@ describe('switching the Midi clue list (one list at a time)', () => {
     });
 
     it('a finger tap waits for nothing', async () => {
-      const {ctx} = onMidi();
-      const sleep = jest.fn(async () => undefined);
-      ctx.sleep = sleep;
+      const {ctx, sdk} = onMidi();
+      expect(await switchClues(ctx, 'across')).toBe('');
+      (sdk.getElements as jest.Mock).mockClear();
       expect(await switchClues(ctx, 'down')).toBe('');
-      expect(sleep).not.toHaveBeenCalled();
+      expect(ctx.lines().join('\n')).not.toMatch(/the pen's dot/);
+    });
+  });
+
+  describe('a note just made', () => {
+    it("lays Across in without reading the owner's ticks (build 1073: the first read showed the old note's)", async () => {
+      const {ctx, live, sdk} = onMidi();
+      const cp = layout.cluePanel!;
+      // What a read right after opening can show: strokes from before.
+      const stale = [
+        strokeWithPoints([
+          {x: cp.rect.left + 10, y: cp.rect.top + 10},
+          {x: cp.rect.left + 30, y: cp.rect.top + 30},
+        ]),
+      ];
+      (sdk.getElements as jest.Mock).mockImplementationOnce(async () =>
+        ok([...stale]),
+      );
+      expect(await switchClues(ctx, 'across', {fresh: true})).toBe('');
+      expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.across.rect]);
+      expect(ctx.lines().join('\n')).not.toMatch(/took in/);
+    });
+
+    it('reads again when the tick strokes it read are gone at the write', async () => {
+      const {ctx, live, sdk} = onMidi();
+      expect(await switchClues(ctx, 'across')).toBe('');
+      const a1 =
+        layout.clueBoxes[
+          puzzle.entries.find(e => e.direction === 'across')!.id
+        ];
+      const ghost = strokeWithPoints([
+        {x: a1.left + 6, y: a1.top + 14},
+        {x: a1.left + 14, y: a1.bottom - 6},
+        {x: a1.right - 4, y: a1.top + 4},
+      ]);
+      (sdk.getElements as jest.Mock).mockImplementationOnce(async () =>
+        ok([...live.els, ghost]),
+      );
+      expect(await switchClues(ctx, 'down')).toBe('');
+      expect(ctx.lines().join('\n')).toMatch(
+        /weren't there to take in; reading again/,
+      );
+      expect(pictures(live.els)).toEqual([
+        layout.cluePanel!.rect,
+        layout.cluePanel!.tabs.down.rect,
+      ]);
     });
   });
 
@@ -555,7 +623,7 @@ describe('switching the Midi clue list (one list at a time)', () => {
     expect(pictures(live.els)).toEqual([]);
   });
 
-  it('CHECK tidies the dots pen taps left on the tabs', async () => {
+  it('CHECK tidies dots pen taps left on the tabs', async () => {
     const strokes = layout.page.cells.map(c =>
       strokeIn(c.rect, {tag: c.expected}),
     );
@@ -568,9 +636,6 @@ describe('switching the Midi clue list (one list at a time)', () => {
       ]),
     );
     live.els.push(...dots);
-    ctx.sleep = async () => undefined;
-    expect(await switchClues(ctx, 'down')).toBe('');
-    expect(live.els).toEqual(expect.arrayContaining(dots));
     expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
     for (const d of dots) {
       expect(live.els).not.toContain(d);

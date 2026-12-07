@@ -53,6 +53,16 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   lifts: usually before a read 0.3–0.5 s later, sometimes not for seconds.
   If it lands during a plugin write, the screen redraws only its patch
   (Midi tabs, build 1070).
+- After a pen tap, a plugin write is redrawn on screen only if a stroke was
+  removed in it or a write before it (builds 1069 and 1073: the list written
+  with the dot left, and the screen didn't change). Finger taps redraw.
+- **A JS timer (`setTimeout`) doesn't run while the plugin's view is
+  closed**: a 150 ms wait took 75 s, until Puzzles was opened (build 1073).
+  Wait by reading again instead. The SDK-call timeouts in `sdk/result.ts`
+  don't fire then either.
+- Right after a note at a reused path is made and opened, the first
+  `getElements` showed strokes the new note didn't have; a read a moment
+  later was right (build 1073; inference: the old note at that path).
 - A pen stroke the plugin removes can leave its patch (about 48 px around a
   tap's dot) on screen as it looked at some moment, sometimes with the dot
   still in it. Later redraws, finger tab switches included, don't clear it

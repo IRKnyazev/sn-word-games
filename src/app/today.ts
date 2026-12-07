@@ -173,7 +173,8 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
   const root = ctx.files.externalRoot;
   const notePath = puzzleNotePath(puzzle, root);
   await ctx.files.mkdir(noteDir(root));
-  if (await ctx.files.exists(notePath)) {
+  const made = !(await ctx.files.exists(notePath));
+  if (!made) {
     ctx.log.info(TAG, 'note exists, reopening');
   } else {
     if (!miniCluesFit(puzzle)) {
@@ -205,7 +206,7 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
     // The Midi's panel is printed empty: lay the Across list into it (the
     // list on show is kept from then on). If the note isn't open yet, the
     // ACROSS tab does it.
-    const shown = await switchClues(ctx, 'across');
+    const shown = await switchClues(ctx, 'across', {fresh: made});
     if (shown) {
       ctx.log.info(TAG, 'Across not laid in yet');
       lead += 'Tap ACROSS or DOWN to show the clues.\n';

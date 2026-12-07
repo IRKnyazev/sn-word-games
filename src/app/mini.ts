@@ -19,6 +19,7 @@ import {
   type InkStroke,
 } from '../games/ticks';
 import {
+  anchorMark,
   checkSummary,
   inMarkZone,
   judgePuzzle,
@@ -77,7 +78,7 @@ import {renderLayout} from '../render/raster';
 import {noteDir, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
-import {sleep, type ProbeContext} from '../probes/context';
+import type {ProbeContext} from '../probes/context';
 import {describeAll, type ElementInfo} from '../probes/elements';
 import {ensurePng} from '../probes/note';
 import {loadOrRecoverMini} from '../puzzles/recover';
@@ -755,7 +756,12 @@ export function ticksOnPage(
 export async function switchClues(
   ctx: ProbeContext,
   to: 'across' | 'down',
-  opts: {penAt?: Point} = {},
+  opts: {
+    /** Where a pen tap touched (its dot is waited for, then removed). */
+    penAt?: Point;
+    /** The note was just made: nothing of the owner's is on it yet. */
+    fresh?: boolean;
+  } = {},
 ): Promise<string> {
   const w = await currentPuzzlePage(ctx);
   if (typeof w === 'string') {
@@ -772,21 +778,88 @@ export async function switchClues(
   if (old) {
     to = 'across';
   }
-  const ticking = hasTicks(w);
   const label = to === 'down' ? 'Down' : 'Across';
   const dotSeen =
-    opts.penAt && ticking ? await waitForTapDot(ctx, w, opts.penAt) : true;
-  // Pen-tap dots on the buttons stay until CHECK or REVEAL tidies them (a
-  // dialog or the Puzzles view redraws the page after): removing one here
-  // left a grey square on the tab that later redraws didn't clear (build
-  // 1072).
-  const found = await scanMarks(ctx, tickTarget(w), {
-    dots: false,
-    ink: ticking,
-  });
+    opts.penAt && hasTicks(w) ? await waitForTapDot(ctx, w, opts.penAt) : true;
+  const fresh = opts.fresh === true;
+  let shown = await showList(ctx, w, to, fresh);
+  if (shown.kind === 'read again') {
+    // A read right after a note opens can show the note open before it
+    // (build 1073: 8 tick strokes on a note just made).
+    ctx.log.info(
+      TAG,
+      "switch: the tick strokes read weren't there to take in; reading again",
+    );
+    shown = await showList(ctx, w, to, fresh);
+  }
+  if (shown.kind === 'read again') {
+    return `Couldn't take in your ticks, so the ${label} clues weren't shown. Try again.`;
+  }
+  if (shown.kind === 'stopped') {
+    return shown.why;
+  }
+  if (
+    !dotSeen &&
+    opts.penAt &&
+    written(shown.outcome) &&
+    (await hasStrokeStartingAt(ctx, w, opts.penAt))
+  ) {
+    // The dot landed during the switch, and the screen kept the old list
+    // (build 1070). Again: the dot out, then the list.
+    ctx.log.info(TAG, "switch: the pen's dot landed during it; drawing again");
+    const again = await showList(ctx, w, to, fresh);
+    if (again.kind === 'written') {
+      shown = again;
+    }
+  }
+  ctx.log.info(
+    TAG,
+    `switch to ${to}: ${shown.outcome}`,
+    shown.ticked === undefined ? undefined : {ticked: shown.ticked},
+  );
+  if (old) {
+    return "This Midi page was made by an earlier build and can't switch lists. Delete the note and open Today's Midi again.";
+  }
+  return written(shown.outcome) ? '' : `Couldn't show the ${label} clues.`;
+}
+
+const written = (o: MarksOutcome) => o === 'done' || o === 'unverified';
+
+type Shown =
+  | {kind: 'written'; outcome: MarksOutcome; ticked?: number}
+  | {kind: 'stopped'; why: string}
+  /** The tick strokes the read saw weren't there to take in. */
+  | {kind: 'read again'};
+
+/**
+ * One go at showing a list: reads the page, takes in the owner's ticks and
+ * removes pen-tap dots, then writes the list.
+ *
+ * After a pen tap, a write is redrawn on screen only once a stroke has been
+ * removed (builds 1069 and 1073: the list written with the dot left on the
+ * tab, and the screen didn't change; finger taps, with no dot, redraw). A
+ * write that removes a stroke redraws only that stroke's patch (1066, 1068).
+ * So the strokes go first, with the list on show left as it is (its ticks
+ * now grey), and the new list goes in a second write that removes none.
+ * Either write failing leaves a whole page.
+ */
+async function showList(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  to: 'across' | 'down',
+  fresh: boolean,
+): Promise<Shown> {
+  const label = to === 'down' ? 'Down' : 'Across';
+  const ticking = hasTicks(w) && !fresh;
+  const found = fresh
+    ? null
+    : await scanMarks(ctx, tickTarget(w), {dots: true, ink: ticking});
   if (ticking && !found) {
     // Writing without knowing the ticks would forget them.
-    return `Couldn't read the page, so the ${label} clues weren't shown. Try again.`;
+    return {
+      kind: 'stopped',
+      why: `Couldn't read the page, so the ${label} clues weren't shown. Try again.`,
+    };
   }
   const state = await loadStateOrNull(ctx, w);
   const revealed = new Set([
@@ -810,58 +883,56 @@ export async function switchClues(
       ),
       list,
     );
-  // A write that removes a stroke (the owner's ticks) redraws only that
-  // stroke's patch: the screen kept the old list (device, builds 1066 and
-  // 1068, with a pen tap's dot; finger taps, with no dot, redrew the page).
-  // So first the ticks go, with the list on show left as it is (its ticks
-  // now grey); then the new list goes in a write that removes no stroke.
-  // Either write failing leaves a whole page.
   const harvest = ticks?.harvest ?? [];
-  if (harvest.length > 0) {
+  if (found && harvest.length > 0) {
     const tidied = await writeMarks(ctx, tickTarget(w), marks(from), {
       onlyIfTapMarks: true,
-      keepDots: true,
       removeInk: harvest,
     });
     ctx.log.info(
       TAG,
-      `switch: took in ${harvest.length} tick strokes: ${tidied}`,
+      `switch: took in ${harvest.length} tick strokes and the tap dots: ${tidied}`,
     );
+    if (tidied === 'no tap marks') {
+      return {kind: 'read again'};
+    }
     if (tidied !== 'done') {
       // The ticks are still ink; showing the other list now would leave
       // them over it.
-      return `Couldn't take in your ticks, so the ${label} clues weren't shown. Try again.`;
+      return {
+        kind: 'stopped',
+        why: `Couldn't take in your ticks, so the ${label} clues weren't shown. Try again.`,
+      };
     }
+  } else if (found && found.dots > 0) {
+    // Only the dots and our hairline (a batch can't be empty): a small,
+    // quick write.
+    const tidied = await writeMarks(
+      ctx,
+      hairlineTarget(w),
+      () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+      {onlyIfTapMarks: true},
+    );
+    ctx.log.info(TAG, `switch: removed the tap dots: ${tidied}`);
   }
-  let outcome = await writeMarks(ctx, miniTarget(w), marks(to), {
+  const outcome = await writeMarks(ctx, miniTarget(w), marks(to), {
     verify: true,
     keepDots: true,
   });
-  if (
-    !dotSeen &&
-    opts.penAt &&
-    (outcome === 'done' || outcome === 'unverified') &&
-    (await hasStrokeStartingAt(ctx, w, opts.penAt))
-  ) {
-    // The dot landed during the write, which then redraws only the dot's
-    // patch (build 1070). Writing the list again redraws the page.
-    ctx.log.info(TAG, "switch: the pen's dot landed during it; drawing again");
-    outcome = await writeMarks(ctx, miniTarget(w), marks(to), {
-      verify: true,
-      keepDots: true,
-    });
-  }
-  ctx.log.info(
-    TAG,
-    `switch to ${to}: ${outcome}`,
-    ticks ? {ticked: ticks.ticked.size} : undefined,
-  );
-  if (old) {
-    return "This Midi page was made by an earlier build and can't switch lists. Delete the note and open Today's Midi again.";
-  }
-  return outcome === 'done' || outcome === 'unverified'
-    ? ''
-    : `Couldn't show the ${label} clues.`;
+  return {kind: 'written', outcome, ticked: ticks?.ticked.size};
+}
+
+/** Only our white hairline: tidying tap dots leaves every other mark. */
+function hairlineTarget(w: PuzzlePage): MarksTarget {
+  const zone = outset(w.layout.anchorZone, 4);
+  return {
+    ...miniTarget(w),
+    isOurs: i =>
+      isOurMark(w, i) &&
+      i.penColor === 0xfe &&
+      i.bounds !== null &&
+      containsRect(zone, i.bounds),
+  };
 }
 
 /**
@@ -869,11 +940,13 @@ export async function switchClues(
  * lands while the list is being switched, the screen redraws only the dot's
  * patch (build 1070: the two taps whose own dot wasn't there yet when the
  * page was read left a grey square and the old list). So a pen tap waits
- * for its dot, a stroke starting where the pen touched, for up to
- * TAP_DOT_TRIES reads. Only the newest strokes are looked at.
+ * for its dot, a stroke starting where the pen touched: up to TAP_DOT_TRIES
+ * reads, back to back, for at most TAP_DOT_WAIT_MS. Only the newest strokes
+ * are looked at. No timer: a JS timer doesn't run while the plugin's view is
+ * closed (build 1073: a 150 ms wait took 75 s, until Puzzles was opened).
  */
-export const TAP_DOT_TRIES = 10;
-const TAP_DOT_GAP_MS = 150;
+export const TAP_DOT_TRIES = 15;
+const TAP_DOT_WAIT_MS = 1500;
 const TAP_DOT_NEAR_PX = 24;
 
 async function waitForTapDot(
@@ -882,23 +955,29 @@ async function waitForTapDot(
   at: Point,
 ): Promise<boolean> {
   const t0 = ctx.now();
-  for (let i = 1; i <= TAP_DOT_TRIES; i++) {
+  let reads = 0;
+  while (reads < TAP_DOT_TRIES) {
+    reads++;
     if (await hasStrokeStartingAt(ctx, w, at)) {
-      if (i > 1) {
+      if (reads > 1) {
         ctx.log.info(
           TAG,
-          `switch: the pen's dot came after ${ctx.now() - t0} ms`,
+          `switch: the pen's dot came after ${
+            ctx.now() - t0
+          } ms (${reads} reads)`,
         );
       }
       return true;
     }
-    if (i < TAP_DOT_TRIES) {
-      await sleep(ctx, TAP_DOT_GAP_MS);
+    if (ctx.now() - t0 >= TAP_DOT_WAIT_MS) {
+      break;
     }
   }
   ctx.log.info(
     TAG,
-    `switch: the pen's dot not seen after ${ctx.now() - t0} ms`,
+    `switch: the pen's dot not seen after ${
+      ctx.now() - t0
+    } ms (${reads} reads)`,
   );
   return false;
 }
