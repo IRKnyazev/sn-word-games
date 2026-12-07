@@ -774,11 +774,14 @@ export async function switchClues(
   }
   const ticking = hasTicks(w);
   const label = to === 'down' ? 'Down' : 'Across';
-  if (opts.penAt && ticking) {
-    await waitForTapDot(ctx, w, opts.penAt);
-  }
+  const dotSeen =
+    opts.penAt && ticking ? await waitForTapDot(ctx, w, opts.penAt) : true;
+  // Pen-tap dots on the buttons stay until CHECK or REVEAL tidies them (a
+  // dialog or the Puzzles view redraws the page after): removing one here
+  // left a grey square on the tab that later redraws didn't clear (build
+  // 1072).
   const found = await scanMarks(ctx, tickTarget(w), {
-    dots: true,
+    dots: false,
     ink: ticking,
   });
   if (ticking && !found) {
@@ -807,32 +810,47 @@ export async function switchClues(
       ),
       list,
     );
-  // A write that removes a stroke (a pen tap's dot, the owner's ticks)
-  // redraws only that stroke's patch: the screen kept the old list (device,
-  // builds 1066 and 1068: a small grey square on the tab; finger taps, with
-  // no dot, redrew the page). So first the strokes go, with the list on show
-  // left as it is (its ticks now grey); then the new list goes in a write
-  // that removes no stroke. Either write failing leaves a whole page.
+  // A write that removes a stroke (the owner's ticks) redraws only that
+  // stroke's patch: the screen kept the old list (device, builds 1066 and
+  // 1068, with a pen tap's dot; finger taps, with no dot, redrew the page).
+  // So first the ticks go, with the list on show left as it is (its ticks
+  // now grey); then the new list goes in a write that removes no stroke.
+  // Either write failing leaves a whole page.
   const harvest = ticks?.harvest ?? [];
-  if (found && (found.dots > 0 || harvest.length > 0)) {
+  if (harvest.length > 0) {
     const tidied = await writeMarks(ctx, tickTarget(w), marks(from), {
       onlyIfTapMarks: true,
+      keepDots: true,
       removeInk: harvest,
     });
     ctx.log.info(
       TAG,
-      `switch: took in ${harvest.length} tick strokes and the tap dots: ${tidied}`,
+      `switch: took in ${harvest.length} tick strokes: ${tidied}`,
     );
-    if (harvest.length > 0 && tidied !== 'done') {
+    if (tidied !== 'done') {
       // The ticks are still ink; showing the other list now would leave
       // them over it.
       return `Couldn't take in your ticks, so the ${label} clues weren't shown. Try again.`;
     }
   }
-  const outcome = await writeMarks(ctx, miniTarget(w), marks(to), {
+  let outcome = await writeMarks(ctx, miniTarget(w), marks(to), {
     verify: true,
     keepDots: true,
   });
+  if (
+    !dotSeen &&
+    opts.penAt &&
+    (outcome === 'done' || outcome === 'unverified') &&
+    (await hasStrokeStartingAt(ctx, w, opts.penAt))
+  ) {
+    // The dot landed during the write, which then redraws only the dot's
+    // patch (build 1070). Writing the list again redraws the page.
+    ctx.log.info(TAG, "switch: the pen's dot landed during it; drawing again");
+    outcome = await writeMarks(ctx, miniTarget(w), marks(to), {
+      verify: true,
+      keepDots: true,
+    });
+  }
   ctx.log.info(
     TAG,
     `switch to ${to}: ${outcome}`,

@@ -5,6 +5,43 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — Midi tabs, take 5: switches leave the pen's dots; quick taps wait
+
+Evidence: the owner's log (build 1072) and a screenshot ("clicks that
+shortly follow each other cause problems").
+
+- **Measured:** the screenshot (Down on show) has four grey squares on the
+  white ACROSS tab, about 48 px each. Each sits where a pen tap touched
+  ACROSS while Across was on show, and the plugin later removed that tap's
+  dot. Two squares still show the dot. They stayed through every later
+  switch, finger switches too.
+- **Measured:** four tab taps were dropped: one during Today's Midi, and three
+  within 2 s of a switch. The log shows more dots removed than taps logged,
+  so some taps during a running switch were dropped without a log line. A
+  dropped pen tap leaves its dot, and the next switch removed it.
+- **Inference:** removing a pen stroke can leave its patch on screen as it
+  looked at some moment, and later redraws don't clear it. The screenshot
+  ticks Down 2, 17 and 22, but the last write drew one grey tick in the Down
+  list. The other two may be the same kind of stuck patch, left where tick
+  strokes were removed.
+- **Decision:**
+  - A list switch no longer removes pen-tap dots from the buttons. CHECK and
+    REVEAL tidy them, as before; their dialog or the Puzzles view redraws the
+    page afterwards. Only the owner's tick strokes are removed during a
+    switch, in a write of their own as before. This takes back take 3's
+    choice: small black dots now gather on the tabs until CHECK, which
+    beats grey squares that stay.
+  - The tabs aren't debounced. A tab tap that comes while another tap runs
+    waits for it, then runs; only the latest waits. A tap on the tab whose
+    switch just ran is let go: its list is on show.
+  - If the pen's dot wasn't seen before the write but has landed by the end,
+    the list is written once more: that write removes no stroke, so it
+    redraws the page.
+- **Rejected for now:** forcing a full redraw after each switch. Nothing has
+  been tested yet that clears the squares. `reloadFile` drops unsaved ink, a
+  dialog needs a tap, and opening the Puzzles view flashes the screen. The
+  owner is asked what clears them on the device.
+
 ## 2026-12-07 — Midi tabs, take 4: a pen tap waits for its own dot
 
 Evidence: the owner's log (build 1070) and photos.

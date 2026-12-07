@@ -53,6 +53,10 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   lifts: usually before a read 0.3–0.5 s later, sometimes not for seconds.
   If it lands during a plugin write, the screen redraws only its patch
   (Midi tabs, build 1070).
+- A pen stroke the plugin removes can leave its patch (about 48 px around a
+  tap's dot) on screen as it looked at some moment, sometimes with the dot
+  still in it. Later redraws, finger tab switches included, don't clear it
+  (Midi tabs, build 1072 screenshot). Untested: what does clear it.
 - The eraser erases plugin-inserted geometry (build 1070).
 - Plugin page writes break the owner's Undo for earlier strokes (M1.3):
   after inserts Undo is offered but does nothing; after
