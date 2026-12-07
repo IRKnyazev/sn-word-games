@@ -55,6 +55,16 @@ P11 does both (`docs/MC.0-DEVICE-CHECKLIST.md`):
   underline, Unicode bold, ▶arrows◀, and the part repeated below. The
   owner picks one; the device shows which characters its font has.
 
+## M-C.0 results (build 1080)
+
+- Send the clock's offset as `Etc/GMT±N` (the zone's name only when the
+  offset isn't whole hours); no zone answers 400.
+- Hints show the highlighted part in bold (owner's choice).
+- Highlight ranges count characters of the clue's parts joined with
+  spaces; M-C.1 checks whether ends are inclusive.
+- `config` gives the word lengths, so the letter boxes can show the gaps
+  between words.
+
 ## Open
 
 - An older puzzle whose kept copy an update cleared can't be fetched again

@@ -5,6 +5,38 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — M-C.0 results: send the clock's offset; hints in bold
+
+Evidence: the owner's log (build 1080, 4 runs of P11) and a screenshot of
+the hint styles ("from the prompts i like 5 the most").
+
+- **Measured:** the Manta names a time zone, and it agrees with the clock.
+  Today's puzzle with that zone and with the clock's offset as
+  `Etc/GMT±N`: HTTP 200, the same puzzle. With no zone: HTTP 400. The
+  puzzle's date was the device's date. Content type `text/plain`; about
+  2 KB.
+- **Decision:** the game sends the clock's offset (`Etc/GMT±N`), not the
+  zone's name: it gives the same "today" and says less about where the
+  owner is. The name is sent only when the offset isn't whole hours (no
+  `Etc` zone exists for it).
+- **Measured (shape only):** `puzzleId` (a 36-character id), `clue` (parts
+  `{text, type}`; type null), `answer`, `config` (the word lengths),
+  `puzzlePieces` (one per letter, keyed: `answer`, `isRevealed`, `input`),
+  `letterRevealOrder`, `hints` (3: `text`, `type`, `colour`,
+  `highlighting` [[start, end], …]), `hint` (null), `par`, `parDetails`
+  (average par, solve counts), `setterName`, `date`, `hasBonus`, and video
+  links (not used).
+- **Measured:** the clue's parts joined with single spaces are 70
+  characters; the highlight ranges run 0–69. So the ranges count
+  characters of the clue joined with spaces. Whether an end is inclusive
+  is checked in M-C.1 (on the device, as yes/no counts).
+- **Decision (owner):** a hint's highlighted part is shown in **bold**
+  (Unicode sans-serif bold letters, style 5): the Manta's dialog shows
+  them. The combining underline (4) came out uneven. Only letters and
+  digits turn bold; punctuation stays as it is.
+- **Fixed:** a probe's result showed at the bottom of the menu, below every
+  button, so it looked as if nothing happened. It is now above the buttons.
+
 ## 2026-12-07 — NYT account sync: what a logged-out web session shows
 
 Evidence: the owner's Burp history of the web Wordle and Mini, logged out
