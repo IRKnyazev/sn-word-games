@@ -19,8 +19,9 @@ Evidence: the owner's log (build 1070) and photos.
     dropped without a log line), and the next tap found two.
   - So: when the tap's own dot lands in the note during the switch, the
     screen redraws only the dot's patch.
-- **Owner:** the eraser can erase the plugin's grey ticks (the log shows one
-  erased and taken as unticked).
+- **Owner:** all else satisfactory. The eraser can erase the plugin's grey
+  ticks: before one switch, two of the plugin's lines (one grey tick) were
+  gone from the page.
 - **Decision:** after a pen tap on a tab, the switch first waits for that
   tap's dot: a stroke among the six newest that starts within 24 px of where
   the pen touched. It reads up to 10 times, 150 ms apart; then the two writes
