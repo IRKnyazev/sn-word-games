@@ -9,6 +9,7 @@ import {
 import {
   asWritten,
   checkMc,
+  clearVerdictCache,
   currentMcPage,
   hintMc,
   hintsUsed,
@@ -17,11 +18,14 @@ import {
   mcNotePath,
   mcTemplateInfo,
   startTodaysMinuteCryptic,
+  verdictImage,
   type McPage,
 } from '../../src/app/mc';
+import {anchorMark, tickMarks} from '../../src/games/mini';
 import {mcLayout} from '../../src/layout/mc';
 import {MC_HOST} from '../../src/mc/feed';
 import {sansBold} from '../../src/mc/hint';
+import {contentId10} from '../../src/render/png';
 import {clearMcCache, mcFeedFile} from '../../src/mc/repository';
 import type {ElementLike, Fetcher} from '../../src/sdk/types';
 import {fail, fakeSdk, ok, strokeIn, testContext} from '../helpers/fakes';
@@ -84,6 +88,8 @@ function livePage(initial: ElementLike[]) {
         add(created);
         return ok(true);
       },
+      createPictureElement: async (path: string, rect: unknown) =>
+        ok({uuid: 'new-pic', type: 200, picture: {picturePath: path, rect}}),
       createGeometryElement: async (spec: any) =>
         ok({
           uuid: 'new-geo',
@@ -151,7 +157,47 @@ function expectQuietLog(lines: string[], more: string[] = []) {
 const geometries = (sdk: ReturnType<typeof setup>['sdk']) =>
   (sdk.createGeometryElement as jest.Mock).mock.calls.map(([s]) => s);
 
-beforeEach(() => clearMcCache());
+const pictures = (sdk: ReturnType<typeof setup>['sdk']) =>
+  (sdk.createPictureElement as jest.Mock).mock.calls.map(([path, rect]) => ({
+    path: path as string,
+    rect,
+  }));
+
+const VERDICT_SIZE = {
+  width: layout.verdict.right - layout.verdict.left,
+  height: layout.verdict.bottom - layout.verdict.top,
+};
+
+/** The picture's file name: its content, nothing else. */
+const markFile = (right: boolean) =>
+  `mcmark-${contentId10(verdictImage(right, VERDICT_SIZE))}.png`;
+
+/** What is on the page: elements by type (strokes 0, pictures 200, lines 700). */
+const onPage = (els: ElementLike[], type: number) =>
+  els.filter(e => e.type === type);
+
+/** A page redraw: the hairline put in, then written again; ink untouched. */
+function expectRedrawOnly(
+  sdk: ReturnType<typeof setup>['sdk'],
+  page: ReturnType<typeof setup>['page'],
+  strokes: number,
+) {
+  expect(sdk.createPictureElement).not.toHaveBeenCalled();
+  expect(geometries(sdk).every(g => g.penColor === 0xfe)).toBe(true);
+  const calls = (sdk.batchUpdatePageElements as jest.Mock).mock.calls;
+  expect(calls.length).toBeGreaterThanOrEqual(1);
+  // The last write removes our hairline only: no stroke, so the page redraws.
+  const [removed, added] = calls[calls.length - 1];
+  expect(removed).toHaveLength(1);
+  expect(added).toHaveLength(1);
+  expect(onPage(page.els, 0)).toHaveLength(strokes);
+  expect(onPage(page.els, 700)).toHaveLength(1);
+}
+
+beforeEach(() => {
+  clearMcCache();
+  clearVerdictCache();
+});
 
 describe('Minute Cryptic notes and pages', () => {
   it('names a note by date and finds the date again', () => {
@@ -346,6 +392,14 @@ describe('HINT', () => {
     expect(sdk.confirm).not.toHaveBeenCalled();
   });
 
+  it('redraws the page before its dialog, leaving the ink alone', async () => {
+    const {ctx, sdk, page} = setup(boxes(['P', 'E', '']));
+    await hintMc(ctx);
+    expectRedrawOnly(sdk, page, 2);
+    expect(ctx.lines().join('\n')).toMatch(/page redrawn.*"second":"done"/);
+    expectQuietLog(ctx.lines());
+  });
+
   it('says so when the puzzle has no hints', async () => {
     const {ctx} = setup([], {}, {feed: {...MC_FEED, hints: []}});
     expect(await hintMc(ctx)).toBe("Today's puzzle came with no hints.");
@@ -365,28 +419,53 @@ describe('HINT', () => {
 
 describe('CHECK', () => {
   it('asks for an answer on an empty page', async () => {
-    const {ctx, sdk} = setup();
+    const {ctx, sdk, page} = setup();
     expect(await checkMc(ctx)).toMatch(/Write your answer in the boxes/);
     expect(sdk.confirm).not.toHaveBeenCalled();
+    expectRedrawOnly(sdk, page, 0);
   });
 
-  it('shows what was read when a box is empty', async () => {
-    const {ctx, sdk} = setup(boxes(['P', 'E', '', 'N', 'I', 'B']));
+  it('shows what was read when a box is empty, and redraws the page', async () => {
+    const {ctx, sdk, page} = setup(boxes(['P', 'E', '', 'N', 'I', 'B']));
     const msg = await checkMc(ctx);
     expect(msg).toMatch(/^Read so far: PE· NIB/);
     expect(sdk.confirm).not.toHaveBeenCalled();
-    expect(sdk.createGeometryElement).not.toHaveBeenCalled();
+    // Build 1086: the letters vanished from the screen until the next write.
+    expectRedrawOnly(sdk, page, 5);
+    expect((await ctx.store.load(`mc-${MC_DATE}`, NOTE)).checks).toBe(0);
+  });
+
+  it('takes the tap dot off when it redraws the page', async () => {
+    const check = layout.page.zones.find(z => z.id === 'CHECK')!.rect;
+    const dot = strokeIn({
+      left: check.left + 100,
+      top: check.top + 50,
+      right: check.left + 112,
+      bottom: check.top + 62,
+    });
+    const {ctx, sdk, page} = setup([...boxes(['P', 'E', '']), dot]);
+    await checkMc(ctx);
+    const calls = (sdk.batchUpdatePageElements as jest.Mock).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0]).toEqual([dot.numInPage]);
+    expect(calls[1][0]).not.toContain(dot.numInPage);
+    expect(page.els).not.toContain(dot);
+    expect(onPage(page.els, 0)).toHaveLength(2);
   });
 
   it('a right answer, once confirmed, gets a tick and is remembered', async () => {
-    const {ctx, sdk} = setup(boxes('PENNIB'));
+    const {ctx, sdk, page} = setup(boxes('PENNIB'));
     const msg = await checkMc(ctx);
     const [[asked]] = (sdk.confirm as jest.Mock).mock.calls;
     expect(asked).toContain('PEN NIB (3,3)');
     expect(msg).toBe('Solved! Hints used: 0 of 3 · par 2.');
-    // A tick (two lines) in the verdict spot and the hairline.
-    const specs = geometries(sdk);
-    expect(specs.length).toBeGreaterThanOrEqual(3);
+    // A tick picture on the verdict spot, and the hairline.
+    const [pic] = pictures(sdk);
+    expect(pic.rect).toEqual(layout.verdict);
+    expect(pic.path).toBe(`${ROOT}/MyStyle/SupernotePuzzles/${markFile(true)}`);
+    expect(geometries(sdk).every(g => g.penColor === 0xfe)).toBe(true);
+    expect(onPage(page.els, 200)).toHaveLength(1);
+    expect(onPage(page.els, 700)).toHaveLength(1);
     const state = await ctx.store.load(`mc-${MC_DATE}`, NOTE);
     expect(state.checks).toBe(1);
     expect(state.solvedAt).not.toBeNull();
@@ -397,6 +476,40 @@ describe('CHECK', () => {
     expect(await checkMc(ctx)).toMatch(/^Solved!/);
     expect(sdk.confirm).not.toHaveBeenCalled();
     expect(sdk.batchUpdatePageElements).toHaveBeenCalled();
+    expect(onPage(page.els, 200)).toHaveLength(1);
+    expect(onPage(page.els, 700)).toHaveLength(1);
+    expect(ctx.lines().join('\n')).toMatch(/2 of 2 found after/);
+    expectQuietLog(ctx.lines());
+  });
+
+  it('replaces a mark drawn as lines (pages checked before 1087)', async () => {
+    const r = layout.verdict;
+    const old = [...tickMarks(r), ...anchorMark(layout.anchorZone)].map(
+      (g, i) => ({
+        uuid: `old-${i}`,
+        type: 700,
+        numInPage: 50 + i,
+        layerNum: 0,
+        geometry: g,
+      }),
+    );
+    const {ctx, page} = setup([...boxes('PENNIT'), ...old]);
+    await checkMc(ctx);
+    expect(onPage(page.els, 700)).toHaveLength(1);
+    expect(page.els.some(e => e.uuid.startsWith('old-'))).toBe(false);
+    expect(onPage(page.els, 200)).toHaveLength(1);
+  });
+
+  it('draws the mark as lines if the picture fails', async () => {
+    const {ctx, sdk, page} = setup(boxes('PENNIB'), {
+      createPictureElement: async () => fail(500, 'no'),
+    });
+    expect(await checkMc(ctx)).toBe('Solved! Hints used: 0 of 3 · par 2.');
+    // A tick's two lines and the hairline.
+    expect(geometries(sdk).filter(g => g.penColor === 0)).toHaveLength(2);
+    expect(onPage(page.els, 700)).toHaveLength(3);
+    expect(onPage(page.els, 200)).toHaveLength(0);
+    expect(ctx.lines().join('\n')).toMatch(/mark drawn as lines/);
     expectQuietLog(ctx.lines());
   });
 
@@ -457,11 +570,11 @@ describe('CHECK', () => {
     expect(removedFirst).toContain(dot.numInPage);
     expect(removedFirst).toHaveLength(2);
     expect(addedFirst).toHaveLength(1);
-    // Then the verdict: our marks only, no stroke.
+    // Then the verdict: our marks only (picture and hairline), no stroke.
     const [removedThen, addedThen] = calls[1];
     expect(removedThen).not.toContain(dot.numInPage);
-    expect(removedThen).toHaveLength(3);
-    expect(addedThen).toHaveLength(3);
+    expect(removedThen).toHaveLength(2);
+    expect(addedThen).toHaveLength(2);
     expect(page.els).not.toContain(dot);
   });
 
@@ -471,18 +584,22 @@ describe('CHECK', () => {
     expect(msg).toBe(
       'Not right yet. Hints used: 0 of 3 · par 2. HINT gives the next hint.',
     );
-    expect(geometries(sdk).length).toBeGreaterThanOrEqual(3);
+    expect(pictures(sdk).map(p => p.path.split('/').pop())).toEqual([
+      markFile(false),
+    ]);
+    expect(markFile(false)).not.toBe(markFile(true));
     const state = await ctx.store.load(`mc-${MC_DATE}`, NOTE);
     expect(state.solvedAt).toBeNull();
     expectQuietLog(ctx.lines(), ['PENNIT', 'PEN NIT']);
   });
 
   it('checks nothing when the owner says it was misread', async () => {
-    const {ctx, sdk} = setup(boxes('PENNIB'), {
+    const {ctx, sdk, page} = setup(boxes('PENNIB'), {
       confirm: async () => ok(false),
     });
     expect(await checkMc(ctx)).toBe(NOTHING_CHECKED);
-    expect(sdk.createGeometryElement).not.toHaveBeenCalled();
+    expect(sdk.createPictureElement).not.toHaveBeenCalled();
+    expectRedrawOnly(sdk, page, 6);
     expect((await ctx.store.load(`mc-${MC_DATE}`, NOTE)).checks).toBe(0);
   });
 
@@ -498,11 +615,23 @@ describe('CHECK', () => {
 });
 
 describe('REVEAL', () => {
-  it('says it comes next', async () => {
-    const {ctx, sdk} = setup();
+  it('says it comes next, after redrawing the page', async () => {
+    const {ctx, sdk, page} = setup(boxes(['P']));
     await openGameReveal(ctx);
     expect((sdk.showDialog as jest.Mock).mock.calls[0][0]).toMatch(
       /REVEAL isn't ready yet for Minute Cryptic/,
+    );
+    expectRedrawOnly(sdk, page, 1);
+  });
+});
+
+describe('the mark as a picture', () => {
+  it('draws a tick and a cross with a round pen, white around them', () => {
+    const tick = verdictImage(true, VERDICT_SIZE);
+    const cross = verdictImage(false, VERDICT_SIZE);
+    expect(contentId10(tick)).not.toBe(contentId10(cross));
+    expect(contentId10(verdictImage(true, VERDICT_SIZE))).toBe(
+      contentId10(tick),
     );
   });
 });

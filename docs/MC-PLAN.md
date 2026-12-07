@@ -93,6 +93,10 @@ P11 does both (`docs/MC.0-DEVICE-CHECKLIST.md`):
   the tap dots now go in a write of their own first. Page version 3 (owner):
   title lower, boxes right under the clue, a bigger wheel in the middle,
   the notes just above the buttons.
+- Build 1086: the mark changed at once. A CHECK with a box empty left the
+  owner's letters off the screen until the next write, and the eraser
+  erased part of a mark. So dialogs that change nothing redraw the page
+  first, and the tick and cross are a picture.
 
 ## Next: M-C.2 REVEAL
 

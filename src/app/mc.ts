@@ -40,7 +40,7 @@ import {recognisedText} from '../recognise/text';
 import {encodeBase64} from '../render/base64';
 import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
-import {renderLayout} from '../render/raster';
+import {GreyCanvas, renderLayout, strokeSegment} from '../render/raster';
 import {localDate, noteDir, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
@@ -254,6 +254,8 @@ export async function hintMc(ctx: ProbeContext): Promise<string> {
   if (typeof w === 'string') {
     return w;
   }
+  // The dialogs change nothing on the page: redraw it first (see redrawPage).
+  await redrawPage(ctx, w);
   const p = w.puzzle;
   if (p.hints.length === 0) {
     return "Today's puzzle came with no hints.";
@@ -424,7 +426,19 @@ export function asWritten(
   return out.join(' ');
 }
 
-/** Our marks: the tick or cross at the verdict spot, and the hairline. */
+/** Same rect within 2 px on every side (the note reads a picture's rect back exactly). */
+const sameRect = (a: Rect, b: Rect) =>
+  Math.abs(a.left - b.left) <= 2 &&
+  Math.abs(a.top - b.top) <= 2 &&
+  Math.abs(a.right - b.right) <= 2 &&
+  Math.abs(a.bottom - b.bottom) <= 2;
+
+/**
+ * Our marks: the tick or cross at the verdict spot, and the hairline. The
+ * mark is a picture exactly on the verdict spot (since 1087; found by where
+ * it sits, as Wordle's tiles: the note keeps its own copy of the file), or
+ * straight lines in our pen and colours inside it (pages checked before).
+ */
 export function mcTarget(w: McPage): MarksTarget {
   const verdict = outset(w.layout.verdict, 8);
   const anchor = outset(w.layout.anchorZone, 4);
@@ -432,17 +446,18 @@ export function mcTarget(w: McPage): MarksTarget {
     path: w.path,
     page: w.page,
     buttons: w.layout.page.zones.map(z => outset(z.rect, 4)),
-    // Straight lines in our pen and colours, as the Mini's marks.
     isOurs: (i: ElementInfo) =>
-      i.type === ELEMENT_TYPE.geometry &&
-      i.geometryType === 'straightLine' &&
-      i.penType === 10 &&
-      MARK_COLOURS.has(i.penColor ?? -1) &&
       i.bounds !== null &&
       (i.numInPage ?? 0) >= 1 &&
       (i.layer === undefined || i.layer === 0) &&
-      (containsRect(verdict, i.bounds) ||
-        (i.penColor === 0xfe && containsRect(anchor, i.bounds))),
+      ((i.type === ELEMENT_TYPE.picture &&
+        sameRect(i.bounds, w.layout.verdict)) ||
+        (i.type === ELEMENT_TYPE.geometry &&
+          i.geometryType === 'straightLine' &&
+          i.penType === 10 &&
+          MARK_COLOURS.has(i.penColor ?? -1) &&
+          (containsRect(verdict, i.bounds) ||
+            (i.penColor === 0xfe && containsRect(anchor, i.bounds))))),
   };
 }
 
@@ -454,18 +469,153 @@ function hairlineTarget(w: McPage): MarksTarget {
     ...t,
     isOurs: i =>
       t.isOurs(i) &&
+      i.type === ELEMENT_TYPE.geometry &&
       i.penColor === 0xfe &&
       i.bounds !== null &&
       containsRect(anchor, i.bounds),
   };
 }
 
+const hairline = (ctx: ProbeContext, w: McPage) =>
+  createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone));
+
+/** The tick or cross as lines (pages before 1087; now only if a picture fails). */
 function verdictMarks(w: McPage, right: boolean) {
   const r: Rect = w.layout.verdict;
   return [
     ...(right ? tickMarks(r) : crossMarks(r)),
     ...anchorMark(w.layout.anchorZone),
   ];
+}
+
+/** The mark's pen in the picture, in page pixels. */
+export const VERDICT_PEN = 10;
+
+/**
+ * The tick or cross as a picture: the Mini's lines, drawn with a round pen.
+ * Its white is see-through on the page.
+ */
+export function verdictImage(right: boolean, size: Size): Uint8Array {
+  const c = new GreyCanvas(size.width, size.height);
+  const box: Rect = {left: 0, top: 0, right: size.width, bottom: size.height};
+  for (const l of right ? tickMarks(box) : crossMarks(box)) {
+    strokeSegment(c, l.points[0], l.points[1], VERDICT_PEN);
+  }
+  return encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+}
+
+const verdictPaths = new Map<string, string>();
+
+/**
+ * The mark's picture, drawn on the device once and kept. Its name is its
+ * content only: the file sits in shared storage (as Wordle's keys).
+ */
+async function verdictPng(
+  ctx: ProbeContext,
+  right: boolean,
+  size: Size,
+): Promise<string> {
+  const k = `${right ? 'tick' : 'cross'}-${size.width}x${size.height}`;
+  const hit = verdictPaths.get(k);
+  if (hit && (await ctx.files.exists(hit))) {
+    return hit;
+  }
+  const png = verdictImage(right, size);
+  const root = ctx.files.externalRoot;
+  const path = `${templateDir(root)}/mcmark-${contentId10(png)}.png`;
+  if (!(await ctx.files.exists(path))) {
+    await ctx.files.mkdir(templateDir(root));
+    await ctx.files.writeBase64(path, encodeBase64(png));
+  }
+  verdictPaths.set(k, path);
+  return path;
+}
+
+/** For tests: forget the mark pictures made so far. */
+export function clearVerdictCache(): void {
+  verdictPaths.clear();
+}
+
+/**
+ * The new marks: the tick or cross as a picture, and the hairline. The pen's
+ * eraser erased part of a mark drawn as lines (build 1086); a placed picture
+ * it shouldn't touch (to be seen on the device). If the picture can't be
+ * made, lines as before: a mark the eraser can reach beats none.
+ */
+async function verdictElements(
+  ctx: ProbeContext,
+  w: McPage,
+  right: boolean,
+): Promise<ElementLike[]> {
+  const r = w.layout.verdict;
+  let picture: ElementLike | null = null;
+  try {
+    const path = await verdictPng(ctx, right, {
+      width: r.right - r.left,
+      height: r.bottom - r.top,
+    });
+    const el = await ctx.sdk.createPictureElement(path, r, w.page);
+    if (el.ok) {
+      picture = el.value;
+    } else {
+      // The code only: a message could name the file.
+      ctx.log.warn(TAG, `createPictureElement failed (${el.code ?? '-'})`);
+    }
+  } catch (e) {
+    ctx.log.warn(TAG, `mark picture: ${e instanceof Error ? e.name : 'error'}`);
+  }
+  if (!picture) {
+    ctx.log.warn(TAG, 'mark drawn as lines');
+    return createGeometry(ctx, w.page, verdictMarks(w, right));
+  }
+  const line = await hairline(ctx, w);
+  if (line.length === 0) {
+    ctx.sdk.recycle([picture]);
+    return [];
+  }
+  return [picture, ...line];
+}
+
+/**
+ * Takes a pen tap's dot off the page in a write of its own (with our
+ * hairline: a batch can't be empty). A write that removes a stroke redraws
+ * only that stroke's patch on screen (SDK-NOTES; build 1085: the old tick
+ * stayed after a cross replaced it), so the write after this one, which
+ * removes no stroke, is the one that redraws the page.
+ */
+async function tidyTapDots(ctx: ProbeContext, w: McPage): Promise<void> {
+  const tidied = await writeMarks(
+    ctx,
+    hairlineTarget(w),
+    () => hairline(ctx, w),
+    {
+      onlyIfTapMarks: true,
+    },
+  );
+  if (tidied !== 'no tap marks') {
+    ctx.log.info(TAG, `tap dots first: ${tidied}`);
+  }
+}
+
+/**
+ * Redraws the page as it is, before a dialog that changes nothing on it.
+ * After a CHECK that wrote nothing, the screen showed the page without the
+ * owner's letters until the next write redrew it (build 1086; the letters
+ * were in the note all along). Two writes: the tap dots and our hairline
+ * out and the hairline back; then the hairline again, a write that removes
+ * no stroke, which is the kind that redraws the page.
+ */
+async function redrawPage(ctx: ProbeContext, w: McPage): Promise<void> {
+  const first = await writeMarks(ctx, hairlineTarget(w), () =>
+    hairline(ctx, w),
+  );
+  const second =
+    first === 'done'
+      ? await writeMarks(ctx, hairlineTarget(w), () => hairline(ctx, w), {
+          keepDots: true,
+        })
+      : 'skipped';
+  ctx.log.info(TAG, 'page redrawn', {first, second});
 }
 
 /** CHECK on a Minute Cryptic page. Returns the text for the dialog. */
@@ -482,6 +632,7 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
   const failed = Object.values(read.failures).reduce((a, b) => a + b, 0);
   if (read.calls > 0 && failed >= read.calls) {
     ctx.log.warn(TAG, 'every recognition call failed', read.failures);
+    await redrawPage(ctx, w);
     return recognitionFailedMessage(read.failures);
   }
   const inked = read.hasInk.filter(Boolean).length;
@@ -497,10 +648,12 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
     ms: read.ms,
   });
   if (inked === 0) {
+    await redrawPage(ctx, w);
     return 'Write your answer in the boxes, one letter per box, then tap CHECK.';
   }
   const written = asWritten(read.letters, read.hasInk, p.words);
   if (known < read.letters.length) {
+    await redrawPage(ctx, w);
     return `Read so far: ${written}\n(? couldn't be read, · is empty.) Fill every box, rewrite any unclear letter, then tap CHECK again.`;
   }
   const {state, loaded} = await loadState(ctx, w);
@@ -510,29 +663,17 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
     ]);
     ctx.log.info(TAG, 'asked to confirm', {answer});
     if (answer !== 'check') {
+      await redrawPage(ctx, w);
       return stoppedMessage(answer);
     }
     state.confirmed.answer = written;
   }
   const right = read.letters.join('') === p.answer;
-  // A write that removes a stroke (a pen tap's dot) redraws only that
-  // stroke's patch on screen (SDK-NOTES; build 1085: the old tick stayed
-  // after a cross replaced it). So the dots go first, in a write of their
-  // own (with our hairline: a batch can't be empty), and the verdict's
-  // write, which removes no stroke, redraws the page.
-  const tidied = await writeMarks(
-    ctx,
-    hairlineTarget(w),
-    () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
-    {onlyIfTapMarks: true},
-  );
-  if (tidied !== 'no tap marks') {
-    ctx.log.info(TAG, `tap dots first: ${tidied}`);
-  }
+  await tidyTapDots(ctx, w);
   const outcome = await writeMarks(
     ctx,
     mcTarget(w),
-    () => createGeometry(ctx, w.page, verdictMarks(w, right)),
+    () => verdictElements(ctx, w, right),
     {verify: true, keepDots: true},
   );
   const hints = Math.min(hintsUsed(state), p.hints.length);
@@ -562,6 +703,10 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
 /** REVEAL: letters come in the next build (M-C.2). */
 export async function revealMc(ctx: ProbeContext): Promise<void> {
   ctx.log.info(TAG, 'reveal: not in this build');
+  const w = await currentMcPage(ctx);
+  if (typeof w !== 'string') {
+    await redrawPage(ctx, w);
+  }
   await ctx.sdk.showDialog(
     "REVEAL isn't ready yet for Minute Cryptic: it comes in the next build. HINT and CHECK work.",
     false,

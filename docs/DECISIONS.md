@@ -5,6 +5,40 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — Minute Cryptic, take 3: redraw after a dialog; the mark as a picture
+
+Evidence: the owner's log (build 1086) and a screenshot ("pressing check
+wiped out previous text when i didnt have all the boxes filled, but then it
+all appeared again later", "the tick/cross can be partially erased using
+the pens eraser").
+
+- **Measured:** the tick and cross changed on screen at once (4 CHECKs,
+  wrong and right in turn, pen and finger). Take 2 works.
+- **Measured:** the first CHECK, by pen with 5 of 6 boxes written, wrote
+  nothing and showed what it read. The owner's letters then went from the
+  screen. The next CHECK, 12 s later, read every stroke (14), wrote its
+  mark, and the letters were back.
+- **Inference:** the letters were in the note all along; the screen showed
+  the page without them until a write redrew it. Every dialog that wrote
+  nothing could do the same: CHECK with a box empty or nothing written,
+  CHECK stopped at "Is this what you wrote?", HINT and REVEAL.
+- **Decision:** before such a dialog, Minute Cryptic redraws the page: two
+  writes of our hairline. The first takes off the tap dots with it; the
+  second removes no stroke, which is the kind that redraws the page. About
+  0.3–0.5 s. The tap dot of a CHECK that judged nothing now goes too.
+- **Decision:** the tick and cross are now a picture (drawn on the device
+  with a round 10 px pen, kept in MyStyle/SupernotePuzzles as
+  `mcmark-<content id>.png`), placed on the verdict spot. The eraser
+  erased the lines; a placed picture it shouldn't (Wordle's tiles are
+  pictures; to be seen on the device). Our picture is found by where it
+  sits, as Wordle's. Marks drawn as lines on pages checked before are
+  removed as before. If the picture can't be made, lines as before.
+- **Rejected:** redrawing after the dialog closes (a hook from the tap
+  handler back to the game): writes before the result dialog are what
+  left the letters showing in take 2, so the same order is used.
+- **Not changed:** the Mini, Midi and Wordle. No one has seen their ink
+  vanish; if it does, the same redraw fits them.
+
 ## 2026-12-07 — Minute Cryptic, take 2: the mark redraws; the page re-laid
 
 Evidence: the owner's log (build 1085) and a screenshot ("the tick or

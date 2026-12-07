@@ -4,7 +4,12 @@ import {PUZZLE_TEMPLATES} from '../../src/assets/templates.generated';
 import {miniLayout} from '../../src/layout/mini';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
 import {GlyphLibrary} from '../../src/render/glyphs';
-import {drawShape, GreyCanvas, renderLayout} from '../../src/render/raster';
+import {
+  drawShape,
+  GreyCanvas,
+  renderLayout,
+  strokeSegment,
+} from '../../src/render/raster';
 
 const glyphs = new GlyphLibrary(GLYPH_SETS);
 
@@ -72,6 +77,31 @@ describe('raster shapes', () => {
     expect(edge).toBeLessThan(255);
     // Round, not square: a corner of its box stays white.
     expect(at(20, 20)).toBe(255);
+  });
+
+  it('draws a pen line with round ends that only darkens', () => {
+    const c = new GreyCanvas(60, 40);
+    const at = (x: number, y: number) => c.pixels[y * 60 + x];
+    strokeSegment(c, {x: 10, y: 10}, {x: 50, y: 30}, 10);
+    // On the line, black; well off it, white.
+    expect(at(30, 20)).toBe(0);
+    expect(at(10, 10)).toBe(0);
+    expect(at(50, 30)).toBe(0);
+    expect(at(30, 5)).toBe(255);
+    expect(at(55, 5)).toBe(255);
+    // Round past the end: one pen-radius out is white again.
+    expect(at(10, 3)).toBe(255);
+    expect(at(10, 6)).toBe(0);
+    // Its edge part-covered.
+    const edgeAt = [...Array(20).keys()].map(y => at(30, y));
+    expect(edgeAt.some(v => v > 0 && v < 255)).toBe(true);
+    // Drawn again, nothing changes (a tick's corner isn't darker).
+    const before = Uint8Array.from(c.pixels);
+    strokeSegment(c, {x: 10, y: 10}, {x: 50, y: 30}, 10);
+    expect(c.pixels).toEqual(before);
+    // Off the canvas: clipped, no throw.
+    strokeSegment(c, {x: -20, y: -20}, {x: 100, y: 100}, 10);
+    expect(at(0, 0)).toBe(0);
   });
 
   it('anchors text at the start, middle and end', () => {
