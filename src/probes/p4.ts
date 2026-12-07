@@ -6,7 +6,9 @@
  * Silent on other notes unless P4 logging is armed.
  */
 import {isGameNotePath, isMidiNotePath, onGamePage} from '../app/games';
+import {isMcNotePath} from '../app/mc';
 import {contains, type Point} from '../layout/geometry';
+import {MC_HINT_ZONE} from '../layout/mc';
 import {miniLayout, MIDI_TAB_ZONES} from '../layout/mini';
 import {MANTA_PAGE, probeZones} from '../layout/probe';
 import type {Zone} from '../layout/types';
@@ -27,6 +29,8 @@ export interface TapActions {
   check: () => Promise<RunResult>;
   /** REVEAL on a puzzle note: opens the Puzzles view on the reveal screen. */
   reveal: () => Promise<void>;
+  /** HINT on a Minute Cryptic note (its summary '' when the owner closed it). */
+  hint?: () => Promise<RunResult>;
   /**
    * ACROSS / DOWN on a Midi with one list at a time; `penAt` where a pen
    * tap touched (its dot is waited for, unless the tap `waited` behind
@@ -62,6 +66,9 @@ export function createMotionHandler(
     ...probeZones(MANTA_PAGE),
     ...PUZZLE_ZONES,
     ...MIDI_TAB_ZONES,
+    // After the tabs, which it overlaps: on a Midi a tap there stays a tab
+    // tap. handleTap picks the button by the note.
+    MC_HINT_ZONE,
   ]);
   /**
    * A tab tap that comes while another tap runs waits for it (build 1072:
@@ -167,8 +174,9 @@ export async function handleTap(
       ? [
           ...PUZZLE_ZONES,
           // The tabs only on a Midi (they print on newer Midi pages; on
-          // others switchClues does nothing).
+          // others switchClues does nothing), HINT only on a Minute Cryptic.
           ...(path.ok && isMidiNotePath(path.value) ? MIDI_TAB_ZONES : []),
+          ...(path.ok && isMcNotePath(path.value) ? [MC_HINT_ZONE] : []),
         ]
       : [];
   const hit = zones.find(z => contains(z.rect, tap.at))?.id ?? null;
@@ -225,6 +233,15 @@ export async function handleTap(
   if (button === 'REVEAL') {
     await actions.reveal();
     await ctx.log.flush();
+    return;
+  }
+  if (button === 'HINT' && actions.hint) {
+    const res = await actions.hint();
+    ctx.state.lastFireAt = ctx.now();
+    // Quiet when the owner closed the hint question.
+    if (!res.ok || res.summary) {
+      await ctx.sdk.showDialog(res.summary, res.ok);
+    }
     return;
   }
   if ((button === 'ACROSS' || button === 'DOWN') && actions.clues) {

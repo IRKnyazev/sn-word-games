@@ -16,7 +16,7 @@ export interface GlyphSetSpec {
 
 /** Sizes the Mini layouts draw text at (see src/layout/mini.ts). */
 export const GLYPH_SETS: GlyphSetSpec[] = [
-  ...[24, 26, 28, 32].map(size => ({weight: 400 as const, size})),
+  ...[24, 26, 28, 32, 48].map(size => ({weight: 400 as const, size})),
   ...[24, 28, 32, 38, 44, 52].map(size => ({weight: 700 as const, size})),
 ];
 

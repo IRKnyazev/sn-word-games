@@ -186,7 +186,7 @@ describe('P11: hint styles', () => {
   });
 
   it('turns letters into sans-serif bold, and underlines each character', () => {
-    expect(sansBold('Az 9')).toBe('\u{1d5d4}\u{1d607} 9');
+    expect(sansBold('Az 9!')).toBe('\u{1d5d4}\u{1d607} \u{1d7f5}!');
     expect(underlined('ab')).toBe('a\u0332b\u0332');
   });
 });

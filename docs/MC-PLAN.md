@@ -65,6 +65,34 @@ P11 does both (`docs/MC.0-DEVICE-CHECKLIST.md`):
 - `config` gives the word lengths, so the letter boxes can show the gaps
   between words.
 
+## M-C.1: today's page, HINT and CHECK
+
+- **Today's Minute Cryptic** (Play): fetches today's puzzle with the
+  clock's offset, keeps it in the plugin's private folder, draws the page
+  and makes "Minute Cryptic - YYYY-MM-DD" (template `mc1-<date>-<id>`).
+- The page: title, setter, the clue in 48 px (up to 8 lines) with its
+  word lengths, one box per letter with a half-box gap between words
+  (boxes 70–170 px, sized to fit up to 20 letters), a spot for CHECK's
+  tick or cross under them, then REVEAL, **HINT** and CHECK at the
+  bottom. REVEAL and CHECK are where every game has them.
+- **HINT**: the first tap shows hint 1. After that HINT shows the latest
+  hint again and asks "Show hint 2? It counts toward par." (Next hint /
+  Close). After the last one it shows it again and says so. Hints used are
+  kept in the state (`hint1`…). The log says which hint, and how many of
+  its ranges end at a word's end read each way (exclusive / inclusive):
+  that settles the range question without logging the clue.
+- **CHECK**: reads the boxes as one word, box by box where that doesn't
+  fit; empty or unread boxes are shown ("PE· N?B") and nothing is judged.
+  Otherwise "Is this what you wrote?", then a tick or a cross under the
+  boxes, and hints used against par. Logs: counts only.
+- **REVEAL** says it comes in the next build.
+
+## Next: M-C.2 REVEAL
+
+- One letter at a time in `letterRevealOrder`, shown in the dialog, the
+  box marked with the grey triangle, state key `letterN`; letters count
+  toward par with hints.
+
 ## Open
 
 - An older puzzle whose kept copy an update cleared can't be fetched again

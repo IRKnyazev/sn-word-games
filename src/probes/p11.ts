@@ -12,6 +12,7 @@
  *    several ways in the firmware dialog, for the owner to choose from.
  */
 import {fetchMcToday} from '../mc/feed';
+import {sansBold} from '../mc/hint';
 import {agreesWithClock, deviceZone} from '../mc/zone';
 import {jsonShape} from '../nyt/shape';
 import type {Fetched} from '../nyt/feed';
@@ -19,6 +20,8 @@ import {localDate} from '../sdk/paths';
 import type {ProbeContext} from './context';
 
 const TAG = 'P11';
+
+export {sansBold};
 
 interface Try {
   label: string;
@@ -148,22 +151,6 @@ export async function probeMinuteCryptic(
   }
   ctx.log.info(TAG, 'summary', lines);
   return lines.join('\n');
-}
-
-/** Each letter in Unicode's sans-serif bold (fonts may lack them). */
-export function sansBold(s: string): string {
-  return [...s]
-    .map(ch => {
-      const c = ch.charCodeAt(0);
-      if (c >= 65 && c <= 90) {
-        return String.fromCodePoint(0x1d5d4 + c - 65);
-      }
-      if (c >= 97 && c <= 122) {
-        return String.fromCodePoint(0x1d5ee + c - 97);
-      }
-      return ch;
-    })
-    .join('');
 }
 
 /** Each character with a combining underline (fonts may not join them). */

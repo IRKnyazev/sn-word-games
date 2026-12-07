@@ -5,6 +5,27 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — M-C.1: the Minute Cryptic page, HINT and CHECK
+
+- **Decision:** one page drawn on the device, like Wordle: the clue large
+  (48 px regular, added to the glyph atlas), one box per letter with gaps
+  between words from `config`, the verdict spot under the boxes. The
+  boxes depend only on the word lengths, so CHECK finds them again from
+  the kept puzzle.
+- **Decision:** HINT is a third printed button between REVEAL and CHECK.
+  It overlaps where a Midi's ACROSS/DOWN tabs are; a tap there is HINT
+  only on a Minute Cryptic note and a tab only on a Midi.
+- **Decision:** a hint is shown once without asking; the next one only
+  after "Next hint" in a question that shows the last one again, so a
+  stray tap never uses up a hint. Hints are kept in the state as
+  `hint1`…; letters revealed (M-C.2) will join them for par.
+- **Decision:** CHECK judges only a full answer, after "Is this what you
+  wrote?" (as Wordle and the Mini). Its mark is a tick or a cross under
+  the boxes, our straight lines found by position as in the Mini.
+- **Kept to the rules:** the log has no clue, hint, answer, setter, what
+  was read, time zone or web address; HINT and CHECK dialogs aren't
+  logged. The hint's range ends are logged as yes/no counts only.
+
 ## 2026-12-07 — M-C.0 results: send the clock's offset; hints in bold
 
 Evidence: the owner's log (build 1080, 4 runs of P11) and a screenshot of

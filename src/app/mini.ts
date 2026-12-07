@@ -526,7 +526,7 @@ export async function readSquares(
 
 type MarkSpec = Parameters<ProbeContext['sdk']['insertGeometry']>[0];
 
-const MARK_COLOURS = new Set([0x00, 0x9d, 0xfe]);
+export const MARK_COLOURS = new Set([0x00, 0x9d, 0xfe]);
 
 /** Our marks: straight fineliner lines in our colours, inside a mark zone. */
 export function isOurMark(w: PuzzlePage, i: ElementInfo): boolean {

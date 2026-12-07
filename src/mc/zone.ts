@@ -110,3 +110,16 @@ export function agreesWithClock(
     return null;
   }
 }
+
+/**
+ * The zone to send (M-C.0): the clock's offset as "Etc/GMT±N", which gives
+ * the same day and says less about where the owner is; the zone's name
+ * only when the offset isn't whole hours. Null when there is neither.
+ */
+export function zoneToSend(
+  now: Date,
+  intl: unknown = (globalThis as {Intl?: unknown}).Intl,
+): string | null {
+  const z = deviceZone(now, intl);
+  return z.offsetZone ?? z.name;
+}
