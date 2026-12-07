@@ -24,6 +24,23 @@ The final review of the `midi` branch, before its PR.
   write. Build 1073 suggests that first read can show the old note; 1074
   laid Across in every time.
 
+### Result (build 1076, the owner's log)
+
+- **Measured:** 19 pen taps on the tabs; 19 switches, all done. 9 taps
+  waited behind a switch. 7 of those saw their dot on the one read; 2 didn't
+  (it was already gone) and lost about 0.1 s instead of 1.2 s.
+- **Measured:** the owner's ticks were taken in 4 times (6 tick strokes).
+  The ticked count went 2, 4, 6, 7, 8 and never dropped. The new guard
+  (tick strokes not found at the write) never fired.
+- **Measured (speed, for later):** the list write grows with the ticks on
+  show: 0.5 s with 5 marks, 1.3–1.6 s with 19 (2 grey lines and a hairline
+  per tick). A pen switch took 1.5 s with 2 ticks, 2.5 s with 8, and 3–4 s
+  when it also took in ink. The first Down after a restart spent 2.6 s
+  drawing the Down pictures (kept after that).
+- **Seen:** a 159×56 px stroke on one of the buttons, left alone (it isn't
+  tap-sized); every scan reads it.
+- **Not known from the log:** what the screen showed.
+
 ## 2026-12-07 — Midi tabs, take 6: the dot goes first again; no timers
 
 Evidence: the owner's log (build 1073) and a screenshot ("no clues are
