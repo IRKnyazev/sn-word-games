@@ -15,24 +15,44 @@ import {wrapText} from './mini';
 import {MANTA_PAGE} from './probe';
 import type {Cell, PageLayout, Shape, Zone} from './types';
 
-/** 2: the anagram wheel (the boxes are where version 1 has them). */
-export const MC_LAYOUT_VERSION = 2;
+/**
+ * 1: M-C.1. 2: the anagram wheel. 3 (owner, build 1085): the title lower
+ * (clear of the toolbar), the boxes right under the clue, the wheel bigger,
+ * the notes just above the buttons. Versions 1 and 2 have the boxes at
+ * the same spot, so a note made then is still read right.
+ */
+export const MC_LAYOUT_VERSION = 3;
 
 /** The clue's text size (regular weight; in the glyph atlas). */
 export const MC_CLUE_SIZE = 48;
+const TITLE_Y = 200;
+const SETTER_Y = 252;
 const CLUE_LINE = 64;
 const CLUE_TOP = 360;
 const CLUE_MAX_LINES = 8;
-const BOXES_TOP = 960;
+/** Versions 1 and 2: the boxes' top, whatever the clue. */
+const OLD_BOXES_TOP = 960;
+/** From the clue's last line (its baseline) to the boxes. */
+const CLUE_TO_BOXES = 60;
+/** The verdict spot, under the boxes. */
+const VERDICT_GAP = 50;
+const VERDICT_SIZE = 160;
+/** The notes, just above the buttons (baselines). */
+const NOTE_Y = 2196;
+const PAR_Y = 2240;
+const NOTE_SIZE = 28;
 const MAX_CELL = 170;
 const MIN_CELL = 70;
 const BORDER = 4;
 const TEXT_GREY = 0x60;
 const LABEL_GREY = 0x80;
 const BUTTON_FILL = 0xe6;
-/** The wheel: below the instructions, above the buttons, at any size. */
-const WHEEL_CENTRE_Y = 1900;
-const WHEEL_MAX_RADIUS = 270;
+/**
+ * The wheel: between the verdict spot and the notes, with room around it
+ * for a letter at each dot.
+ */
+const WHEEL_MAX_RADIUS = 330;
+const WHEEL_LETTER_ROOM = 70;
 const WHEEL_DOT = 9;
 const WHEEL_GREY = 0x70;
 
@@ -57,13 +77,15 @@ export interface McLayout {
 
 /**
  * One dot per letter around a circle, the first at the top, clockwise.
- * The circle grows with the letters (about 85 px apart at 20).
+ * The circle grows with the letters (radius 242 at 6, about 100 px apart
+ * at 20), no bigger than `maxRadius`.
  */
 export function wheelDots(
   letters: number,
   centre: Point,
+  maxRadius = WHEEL_MAX_RADIUS,
 ): {radius: number; dots: Point[]} {
-  const radius = Math.min(WHEEL_MAX_RADIUS, 150 + 6 * letters);
+  const radius = Math.min(maxRadius, WHEEL_MAX_RADIUS, 200 + 7 * letters);
   const dots = Array.from({length: letters}, (_, i) => {
     const a = -Math.PI / 2 + (2 * Math.PI * i) / letters;
     return {
@@ -93,10 +115,16 @@ export function boxSize(words: readonly number[]): {cell: number; gap: number} {
   return {cell, gap: Math.round(cell / 2)};
 }
 
+/**
+ * The page for a puzzle. `version` is the page's layout version (from its
+ * template's name): what CHECK needs from an older page (the boxes, the
+ * verdict spot) is where that version printed it.
+ */
 export function mcLayout(
   p: McPageInput,
   title: string,
   size: Size = MANTA_PAGE,
+  version: number = MC_LAYOUT_VERSION,
 ): McLayout {
   const s = size.width / MANTA_PAGE.width;
   const u = (n: number) => Math.round(n * s);
@@ -124,9 +152,9 @@ export function mcLayout(
       grey: opts.grey ?? 0,
     });
 
-  text(120, 150, title, 52, {weight: 700});
+  text(120, TITLE_Y, title, 52, {weight: 700});
   if (p.setter) {
-    text(120, 205, `by ${p.setter}`, 28, {grey: TEXT_GREY});
+    text(120, SETTER_Y, `by ${p.setter}`, 28, {grey: TEXT_GREY});
   }
 
   // The clue, with its letter count on the last line.
@@ -137,7 +165,12 @@ export function mcLayout(
   );
   lines.forEach((l, i) => text(120, CLUE_TOP + i * CLUE_LINE, l, MC_CLUE_SIZE));
 
-  // The letter boxes, centred, a half-box gap between words.
+  // The letter boxes, centred, a half-box gap between words, right under
+  // the clue.
+  const boxesTop =
+    version >= 3
+      ? CLUE_TOP + (lines.length - 1) * CLUE_LINE + CLUE_TO_BOXES
+      : OLD_BOXES_TOP;
   const {cell, gap} = boxSize(p.words);
   const letters = p.words.reduce((a, b) => a + b, 0);
   const width = letters * cell + (p.words.length - 1) * gap;
@@ -146,7 +179,7 @@ export function mcLayout(
   const cells: Cell[] = [];
   p.words.forEach((n, w) => {
     for (let i = 0; i < n; i++) {
-      const rect = R(x, BOXES_TOP, cell, cell);
+      const rect = R(x, boxesTop, cell, cell);
       shapes.push({kind: 'rect', rect, strokeWidth: u(BORDER), stroke: 0});
       cells.push({
         id: cellKey({row: 0, col: boxes.length}),
@@ -160,28 +193,45 @@ export function mcLayout(
       x += gap;
     }
   });
-  const boxesBottom = BOXES_TOP + cell;
-  const verdict = R(MANTA_PAGE.width / 2 - 80, boxesBottom + 60, 160, 160);
+  const boxesBottom = boxesTop + cell;
+  const verdictTop = boxesBottom + (version >= 3 ? VERDICT_GAP : 60);
+  const verdict = R(
+    MANTA_PAGE.width / 2 - VERDICT_SIZE / 2,
+    verdictTop,
+    VERDICT_SIZE,
+    VERDICT_SIZE,
+  );
+
+  // The notes, just above the buttons.
   text(
     MANTA_PAGE.width / 2,
-    boxesBottom + 330,
+    NOTE_Y,
     'Write one letter per box, then tap CHECK. HINT gives the next hint.',
-    28,
+    NOTE_SIZE,
     {anchor: 'middle', grey: TEXT_GREY},
   );
   if (p.par !== null) {
     text(
       MANTA_PAGE.width / 2,
-      boxesBottom + 380,
+      PAR_Y,
       `Par ${p.par}: hints and letters revealed a solver should need.`,
-      28,
+      NOTE_SIZE,
       {anchor: 'middle', grey: TEXT_GREY},
     );
   }
 
-  // The anagram wheel.
-  const wheelCentre = {x: MANTA_PAGE.width / 2, y: WHEEL_CENTRE_Y};
-  const wheel = wheelDots(letters, wheelCentre);
+  // The anagram wheel, in the middle of the space left.
+  const spaceTop = verdictTop + VERDICT_SIZE + WHEEL_LETTER_ROOM;
+  const spaceBottom = NOTE_Y - NOTE_SIZE - WHEEL_LETTER_ROOM;
+  const wheelCentre = {
+    x: MANTA_PAGE.width / 2,
+    y: Math.round((spaceTop + spaceBottom) / 2),
+  };
+  const wheel = wheelDots(
+    letters,
+    wheelCentre,
+    Math.floor((spaceBottom - spaceTop) / 2),
+  );
   for (const d of wheel.dots) {
     shapes.push({
       kind: 'dot',
@@ -213,7 +263,7 @@ export function mcLayout(
   });
 
   return {
-    version: MC_LAYOUT_VERSION,
+    version,
     page: {
       id: `mc-${p.date}`,
       title,

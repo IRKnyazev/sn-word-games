@@ -5,6 +5,38 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — Minute Cryptic, take 2: the mark redraws; the page re-laid
+
+Evidence: the owner's log (build 1085) and a screenshot ("the tick or
+cross does not change after a new submission", "the wheel a little
+bigger", the title "not covered by the toolbar", the notes "just above the
+reveal hint check boxes", the boxes "closest to the question").
+
+- **Measured:** every CHECK that changed the verdict did so in the note
+  (old marks and a pen tap's dot removed, the new mark added and found
+  again), but the screen kept the old mark, even after the result dialog
+  closed. Builds 1084 (cross to tick) and 1085 (tick to cross). The
+  screenshot, taken later, shows the right mark.
+- **Inference:** as with the Midi tabs: a write that removes a pen tap's
+  dot redraws only the dot's patch on screen.
+- **Decision:** CHECK takes the tap dots off first, in a write of their own
+  (with our hairline: a batch can't be empty). Then the verdict's write
+  removes no stroke, which redraws the page (Midi tabs since take 6).
+- **Decision (owner): page version 3.**
+  - The title 50 px lower (the toolbar covers the top ~115 px).
+  - The boxes 60 px under the clue's last line, and the verdict spot 50 px
+    under the boxes.
+  - The notes just above the buttons.
+  - The wheel in the middle of the space left, bigger: radius 200 + 7 per
+    letter, at most 330 (242 at 6 letters; it was 186).
+  - Pages made with versions 1 and 2 are read with their own box
+    positions, found by the template's version.
+- **Measured:** letters written around the wheel (18 strokes on the page)
+  didn't change what CHECK read.
+- **Not changed:** the Mini, Midi and Wordle titles are also at 150 and may
+  sit under the toolbar too; their CHECKs still remove dots in the same
+  write as the marks (their dialog redrew them in take 3).
+
 ## 2026-12-07 — M-C.1 results (build 1084); an anagram wheel
 
 Evidence: the owner's log and six screenshots of today's puzzle.

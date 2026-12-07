@@ -89,8 +89,11 @@ export function mcTitle(date: string): string {
   return `Minute Cryptic · ${longDate(date)}`;
 }
 
-const pageLayout = (p: McPuzzle, size: Size = MANTA_PAGE): McLayout =>
-  mcLayout(p, mcTitle(p.date), size);
+const pageLayout = (
+  p: McPuzzle,
+  size: Size = MANTA_PAGE,
+  version: number = MC_LAYOUT_VERSION,
+): McLayout => mcLayout(p, mcTitle(p.date), size, version);
 
 let glyphs: GlyphLibrary | null = null;
 
@@ -180,13 +183,19 @@ export async function currentMcPage(
   const name = tpl.ok ? (tpl.value as {name?: unknown} | null)?.name : null;
   // A page added to the note has another template: it isn't the game. The
   // note's name is used only when the template can't be read.
+  const info = typeof name === 'string' ? mcTemplateInfo(name) : null;
   const date =
     typeof name === 'string'
-      ? mcTemplateInfo(name)?.date ?? null
+      ? info?.date ?? null
       : mcDateFromPath(pathRes.value);
   if (!date) {
     return 'This page is not a Minute Cryptic.';
   }
+  // Where the boxes are depends on the page's version (3 moved them).
+  if (!info) {
+    ctx.log.warn(TAG, 'page version unknown; taking the newest');
+  }
+  const version = info?.version ?? MC_LAYOUT_VERSION;
   const puzzle = await loadOrRecoverMc(ctx, date);
   if (typeof puzzle === 'string') {
     return puzzle;
@@ -201,7 +210,7 @@ export async function currentMcPage(
     page: pageRes.value,
     size,
     puzzle,
-    layout: pageLayout(puzzle, size),
+    layout: pageLayout(puzzle, size, version),
   };
 }
 
@@ -437,6 +446,20 @@ export function mcTarget(w: McPage): MarksTarget {
   };
 }
 
+/** Only our hairline: for a write that takes the tap dots off alone. */
+function hairlineTarget(w: McPage): MarksTarget {
+  const t = mcTarget(w);
+  const anchor = outset(w.layout.anchorZone, 4);
+  return {
+    ...t,
+    isOurs: i =>
+      t.isOurs(i) &&
+      i.penColor === 0xfe &&
+      i.bounds !== null &&
+      containsRect(anchor, i.bounds),
+  };
+}
+
 function verdictMarks(w: McPage, right: boolean) {
   const r: Rect = w.layout.verdict;
   return [
@@ -492,11 +515,25 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
     state.confirmed.answer = written;
   }
   const right = read.letters.join('') === p.answer;
+  // A write that removes a stroke (a pen tap's dot) redraws only that
+  // stroke's patch on screen (SDK-NOTES; build 1085: the old tick stayed
+  // after a cross replaced it). So the dots go first, in a write of their
+  // own (with our hairline: a batch can't be empty), and the verdict's
+  // write, which removes no stroke, redraws the page.
+  const tidied = await writeMarks(
+    ctx,
+    hairlineTarget(w),
+    () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+    {onlyIfTapMarks: true},
+  );
+  if (tidied !== 'no tap marks') {
+    ctx.log.info(TAG, `tap dots first: ${tidied}`);
+  }
   const outcome = await writeMarks(
     ctx,
     mcTarget(w),
     () => createGeometry(ctx, w.page, verdictMarks(w, right)),
-    {verify: true},
+    {verify: true, keepDots: true},
   );
   const hints = Math.min(hintsUsed(state), p.hints.length);
   if (loaded) {

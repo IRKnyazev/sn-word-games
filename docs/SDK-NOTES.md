@@ -49,6 +49,11 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   pictures show only after the next redraw, e.g. when a dialog closes. The
   same write without a stroke removed redraws the page (Midi tabs, builds
   1066 and 1068).
+- Minute Cryptic CHECK by pen (builds 1084, 1085): one write removed the
+  tap's dot and the old tick and added a cross. The screen kept the tick,
+  even after the result dialog closed (the Midi's CHECK dialog redrew in
+  take 3). Taking the dot off in a write of its own first fixes the Midi
+  tabs; CHECK does the same since 1086.
 - A pen stroke lands in the note (gets a `numInPage`) some time after the pen
   lifts: usually before a read 0.3–0.5 s later, sometimes not for seconds.
   If it lands during a plugin write, the screen redraws only its patch

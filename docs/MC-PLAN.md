@@ -89,6 +89,10 @@ P11 does both (`docs/MC.0-DEVICE-CHECKLIST.md`):
 - Build 1084: all of it worked on the device; hint ranges are
   [start, end). The owner asked for an **anagram wheel**: one grey dot
   per letter around a circle below the instructions (page version 2).
+- Build 1085: the screen kept the old tick or cross after a new CHECK, so
+  the tap dots now go in a write of their own first. Page version 3 (owner):
+  title lower, boxes right under the clue, a bigger wheel in the middle,
+  the notes just above the buttons.
 
 ## Next: M-C.2 REVEAL
 

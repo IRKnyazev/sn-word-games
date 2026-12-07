@@ -66,6 +66,49 @@ describe('the Minute Cryptic page', () => {
     }
   });
 
+  it('puts the boxes right under the clue, the title clear of the toolbar', () => {
+    const clueBottom = (l: ReturnType<typeof mcLayout>) =>
+      Math.max(
+        ...l.page.shapes.flatMap(s =>
+          s.kind === 'text' && s.size === 48 ? [s.at.y] : [],
+        ),
+      );
+    for (const clue of ['Short', 'word '.repeat(40), 'word '.repeat(200)]) {
+      const l = mcLayout({...PAGE, clue}, 'Title');
+      const gap = l.boxes[0].top - clueBottom(l);
+      expect(gap).toBeGreaterThanOrEqual(40);
+      expect(gap).toBeLessThanOrEqual(80);
+    }
+    const title = mcLayout(PAGE, 'Title').page.shapes.find(
+      s => s.kind === 'text' && s.text === 'Title',
+    ) as {at: {y: number}; size: number};
+    // The toolbar covers the top 115 px (build 1084 screenshots).
+    expect(title.at.y - title.size).toBeGreaterThan(130);
+  });
+
+  it('puts the notes just above the buttons', () => {
+    const l = mcLayout(PAGE, 'Title');
+    const buttonsTop = Math.min(...l.page.zones.map(z => z.rect.top));
+    const notes = l.page.shapes.filter(
+      s => s.kind === 'text' && s.size === 28 && s.at.y > l.boxes[0].bottom,
+    ) as {at: {y: number}}[];
+    expect(notes).toHaveLength(2);
+    for (const n of notes) {
+      expect(n.at.y).toBeLessThan(buttonsTop);
+      expect(n.at.y).toBeGreaterThan(buttonsTop - 120);
+    }
+  });
+
+  it('keeps the boxes and verdict of version 1 and 2 pages where they were', () => {
+    for (const version of [1, 2]) {
+      const l = mcLayout(PAGE, 'Title', undefined, version);
+      expect(l.version).toBe(version);
+      expect(l.boxes[0].top).toBe(960);
+      expect(l.verdict.top).toBe(960 + 170 + 60);
+    }
+    expect(mcLayout(PAGE, 'Title').boxes[0].top).toBeLessThan(960);
+  });
+
   it('keeps a long clue above the boxes', () => {
     const clue = Array.from({length: 120}, (_, i) => `word${i}`).join(' ');
     const l = mcLayout({...PAGE, clue}, 'Title');
@@ -96,8 +139,13 @@ describe('the Minute Cryptic page', () => {
   });
 
   it('prints an anagram wheel: a dot per letter, around a circle', () => {
-    for (const words of [[3], [3, 3], [5, 5, 5, 5]]) {
-      const l = mcLayout({...PAGE, words}, 'Title');
+    const cases: [number[], string][] = [
+      [[3], PAGE.clue],
+      [[3, 3], PAGE.clue],
+      [[5, 5, 5, 5], 'word '.repeat(200)],
+    ];
+    for (const [words, clue] of cases) {
+      const l = mcLayout({...PAGE, words, clue}, 'Title');
       const letters = words.reduce((a, b) => a + b, 0);
       const {centre, radius, dots} = l.wheel;
       expect(dots).toHaveLength(letters);
@@ -115,16 +163,14 @@ describe('the Minute Cryptic page', () => {
       // Room to write a letter at each dot.
       const gap = Math.hypot(dots[1].x - dots[0].x, dots[1].y - dots[0].y);
       expect(gap).toBeGreaterThanOrEqual(80);
-      // Clear of the instructions and the buttons (a letter's height around
-      // each dot), and of the boxes and the verdict.
-      const instructions = l.page.shapes.filter(
-        s => s.kind === 'text' && s.at.y < 2200 && s.at.y > l.boxes[0].bottom,
-      ) as {at: {y: number}}[];
-      const lowestText = Math.max(...instructions.map(s => s.at.y));
-      const buttonsTop = Math.min(...l.page.zones.map(z => z.rect.top));
-      expect(centre.y - radius - 60).toBeGreaterThan(lowestText);
-      expect(centre.y + radius + 60).toBeLessThan(buttonsTop);
-      expect(centre.y - radius).toBeGreaterThan(l.verdict.bottom);
+      // Room for a letter at each dot, clear of the verdict above and the
+      // notes below.
+      const notes = l.page.shapes.filter(
+        s => s.kind === 'text' && s.size === 28 && s.at.y > l.boxes[0].bottom,
+      ) as {at: {y: number}; size: number}[];
+      const notesTop = Math.min(...notes.map(n => n.at.y - n.size));
+      expect(centre.y - radius - 60).toBeGreaterThan(l.verdict.bottom);
+      expect(centre.y + radius + 60).toBeLessThan(notesTop);
     }
   });
 
@@ -132,6 +178,9 @@ describe('the Minute Cryptic page', () => {
     const c = {x: 0, y: 0};
     expect(wheelDots(3, c).radius).toBeLessThan(wheelDots(12, c).radius);
     expect(wheelDots(20, c).radius).toBe(wheelDots(40, c).radius);
+    // Bigger than build 1085's (owner): 242 at 6 letters, was 186.
+    expect(wheelDots(6, c).radius).toBe(242);
+    expect(wheelDots(6, c, 100).radius).toBe(100);
   });
 
   it('prints no par line without a par, and no setter without one', () => {

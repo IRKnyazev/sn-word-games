@@ -32,7 +32,7 @@ type Tagged = ElementLike & {tag?: string};
 const PRIVATE = '/data/user/0/host/files/plugins/x';
 const ROOT = '/storage/emulated/0';
 const NOTE = `${ROOT}/Note/SupernotePuzzles/Minute Cryptic - ${MC_DATE}.note`;
-const TEMPLATE = `user_mc1-${MC_DATE}-0123456789`;
+const TEMPLATE = `user_mc3-${MC_DATE}-0123456789`;
 const layout = mcLayout(
   {
     date: MC_DATE,
@@ -162,7 +162,8 @@ describe('Minute Cryptic notes and pages', () => {
       false,
     );
     expect(isMcNotePath(null)).toBe(false);
-    expect(mcTemplateInfo(TEMPLATE)).toEqual({date: MC_DATE, version: 1});
+    expect(mcTemplateInfo(TEMPLATE)).toEqual({date: MC_DATE, version: 3});
+    expect(mcTemplateInfo(`user_mc1-${MC_DATE}-0123456789`)?.version).toBe(1);
     expect(mcTemplateInfo('user_wordle2-2026-11-27-0123456789')).toBeNull();
     expect(mcTemplateInfo(7)).toBeNull();
   });
@@ -234,7 +235,7 @@ describe("Today's Minute Cryptic", () => {
     expect(params.notePath).toBe(NOTE);
     expect(params.template).toMatch(
       new RegExp(
-        `/MyStyle/SupernotePuzzles/mc2-${MC_DATE}-[0-9a-f]{10}\\.png$`,
+        `/MyStyle/SupernotePuzzles/mc3-${MC_DATE}-[0-9a-f]{10}\\.png$`,
       ),
     );
     const name = `user_${params.template
@@ -410,6 +411,58 @@ describe('CHECK', () => {
     expect(await checkMc(ctx)).toMatch(/^Solved!/);
     const [[asked]] = (sdk.confirm as jest.Mock).mock.calls;
     expect(asked).toContain('PEN NIB (3,3)');
+  });
+
+  it('reads a page made before the boxes moved where it printed them', async () => {
+    const old = mcLayout(
+      {
+        date: MC_DATE,
+        clue: 'Invented clue about nothing',
+        words: [3, 3],
+        setter: '',
+        par: 2,
+      },
+      'x',
+      undefined,
+      2,
+    );
+    expect(old.boxes[0].top).not.toBe(layout.boxes[0].top);
+    const strokes = [...'PENNIB'].map((t, c) =>
+      strokeIn(old.boxes[c], {tag: t}),
+    );
+    const {ctx} = setup(strokes, {
+      getNotePageTemplate: async () =>
+        ok({name: `user_mc2-${MC_DATE}-0123456789`, md5: 'x'}),
+    });
+    expect(await checkMc(ctx)).toMatch(/^Solved!/);
+  });
+
+  it('takes a pen tap dot off in a write of its own, then replaces the mark', async () => {
+    const {ctx, sdk, page} = setup(boxes('PENNIB'));
+    await checkMc(ctx);
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+    const check = layout.page.zones.find(z => z.id === 'CHECK')!.rect;
+    const dot = strokeIn({
+      left: check.left + 100,
+      top: check.top + 50,
+      right: check.left + 112,
+      bottom: check.top + 62,
+    });
+    page.els.push(dot);
+    await checkMc(ctx);
+    const calls = (sdk.batchUpdatePageElements as jest.Mock).mock.calls;
+    expect(calls).toHaveLength(2);
+    // First: the dot and our hairline out, the hairline back in.
+    const [removedFirst, addedFirst] = calls[0];
+    expect(removedFirst).toContain(dot.numInPage);
+    expect(removedFirst).toHaveLength(2);
+    expect(addedFirst).toHaveLength(1);
+    // Then the verdict: our marks only, no stroke.
+    const [removedThen, addedThen] = calls[1];
+    expect(removedThen).not.toContain(dot.numInPage);
+    expect(removedThen).toHaveLength(3);
+    expect(addedThen).toHaveLength(3);
+    expect(page.els).not.toContain(dot);
   });
 
   it('a wrong answer gets a cross and points at HINT', async () => {
