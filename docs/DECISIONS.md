@@ -39,6 +39,17 @@ now need to refresh the page for it to act").
     removed by the next switch.
 - **Open:** a removed dot can still leave a grey square that stays (1072).
   The owner's test of what clears it is still to come.
+- **Result (build 1074, owner: "looks good"):**
+  - Reopening the note removed the 18 dots 1073 had left, in one small write.
+    Then it laid in Across.
+  - 20 pen and 3 finger taps; all 24 switches were done, none ignored.
+    11 taps came during a switch, waited, and ran.
+  - The dot write takes 0.12–0.18 s and the list write 0.34–0.52 s. A pen
+    switch takes about 1 s from tap to done when the dot is there at once.
+  - Three taps that waited never saw their dot (15 reads, 1.1–1.2 s lost):
+    the switch before them had already removed it. A speed item for later.
+  - Two tick strokes were taken in on a finger switch, and the ticks followed
+    their list.
 
 ## 2026-12-07 — Midi tabs, take 5: switches leave the pen's dots; quick taps wait
 
