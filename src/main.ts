@@ -112,7 +112,7 @@ export function start(): void {
       ),
     check: () => runCheck(ctx),
     reveal: () => openGameReveal(ctx),
-    hint: () => runHint(ctx),
+    hint: zone => runHint(ctx, zone),
     clues: (to, penAt, waited) =>
       runProbe(
         ctx,

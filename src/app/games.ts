@@ -145,13 +145,19 @@ export async function openGameReveal(ctx: ProbeContext): Promise<void> {
     : openReveal(ctx);
 }
 
-/** The printed HINT button (Minute Cryptic). The hint is never logged. */
-export async function runHint(ctx: ProbeContext): Promise<RunResult> {
+/**
+ * A printed hint button or HINT (Minute Cryptic; `zone` says which). The
+ * hint is never logged.
+ */
+export async function runHint(
+  ctx: ProbeContext,
+  zone: string = 'HINT',
+): Promise<RunResult> {
   return runProbe(
     ctx,
     'Minute Cryptic HINT',
     [PERMISSION.read],
-    () => hintMc(ctx),
+    () => hintMc(ctx, zone),
     {logSummary: false, ask: false},
   );
 }

@@ -4,9 +4,12 @@
  * - Today's Minute Cryptic: the site's puzzle for today (kept privately; it
  *   holds the answer and hints), a page drawn on the device, a note
  *   "Minute Cryptic - YYYY-MM-DD".
- * - HINT shows the next hint in the dialog, its clue parts in bold (owner's
- *   choice, M-C.0). Once one is seen, HINT shows it again and asks before
- *   giving the next (each counts toward par).
+ * - Each hint has its own button, named by its type (page version 4,
+ *   owner's request: choose the hint, as on the website). A tap shows that
+ *   hint in the dialog, its clue parts in bold (owner's choice, M-C.0); the
+ *   first time, it counts toward par.
+ * - On older pages, HINT shows the next hint. Once one is seen, HINT shows
+ *   it again and asks before giving the next.
  * - CHECK reads the boxes as one word (square by square where that doesn't
  *   fit), asks "Is this what you wrote?", then draws a tick or a cross.
  * - Logs never contain the clue, a hint, the answer or what was read: only
@@ -245,17 +248,67 @@ const parLine = (p: McPuzzle, hints: number) =>
   }`;
 
 /**
- * HINT. The first tap shows hint 1. After that the latest hint is shown
- * again with a question: the next one only on "Next hint". Returns the text
- * for the dialog ('' when the owner chose to close it).
+ * A tap on a hint button (`zone`: "HINT-1" … on a version 4 page) or on
+ * HINT. Returns the text for the dialog ('' for none: the owner closed the
+ * question, or no button is printed where the tap was).
  */
-export async function hintMc(ctx: ProbeContext): Promise<string> {
+export async function hintMc(
+  ctx: ProbeContext,
+  zone: string = 'HINT',
+): Promise<string> {
   const w = await currentMcPage(ctx);
   if (typeof w === 'string') {
     return w;
   }
+  const buttons = w.layout.hintButtons;
+  const chosen = buttons.find(b => b.zone === zone);
+  // HINT's spot holds the middle hint button's: on an older page a tap
+  // there is HINT. Elsewhere, no button is printed on this page.
+  const nextHint =
+    buttons.length === 0 && (zone === 'HINT' || zone === 'HINT-2');
+  if (!chosen && !nextHint) {
+    ctx.log.info(TAG, 'hint: no button there on this page', {zone});
+    return '';
+  }
   // The dialogs change nothing on the page: redraw it first (see redrawPage).
   await redrawPage(ctx, w);
+  return chosen ? chosenHint(ctx, w, chosen.hint) : nextHintMc(ctx, w);
+}
+
+/** A hint chosen by its button: shown, and counted the first time. */
+async function chosenHint(
+  ctx: ProbeContext,
+  w: McPage,
+  n: number,
+): Promise<string> {
+  const p = w.puzzle;
+  const {state, loaded} = await loadState(ctx, w);
+  const again = state.revealed.includes(`hint${n}`);
+  if (!again && loaded) {
+    state.revealed = [...state.revealed, `hint${n}`];
+    await saveState(ctx, state);
+  }
+  const used = Math.min(
+    p.hints.length,
+    hintsUsed(state) + (again || loaded ? 0 : 1),
+  );
+  // Counts only: which hint, and how its ranges' ends fit word ends.
+  ctx.log.info(TAG, again ? 'hint shown again' : 'hint shown', {
+    hint: n,
+    of: p.hints.length,
+    used,
+    ranges: p.hints[n - 1].ranges.length,
+    endsAtWordEnd: endFits(p.clue, p.hints[n - 1].ranges),
+  });
+  return `${hintPrompt(p, n, {chosen: true})}\n\n${parLine(p, used)}`;
+}
+
+/**
+ * HINT (pages before version 4). The first tap shows hint 1. After that the
+ * latest hint is shown again with a question: the next one only on "Next
+ * hint".
+ */
+async function nextHintMc(ctx: ProbeContext, w: McPage): Promise<string> {
   const p = w.puzzle;
   if (p.hints.length === 0) {
     return "Today's puzzle came with no hints.";
@@ -692,12 +745,34 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
   });
   const summary = right
     ? `Solved! ${parLine(p, hints)}.`
-    : `Not right yet. ${parLine(p, hints)}. HINT gives ${
-        hints < p.hints.length ? 'the next hint' : 'the hints again'
-      }.`;
+    : `Not right yet. ${parLine(p, hints)}. ${whereHintsAre(w, state)}`;
   return outcome === 'done' || outcome === 'unverified'
     ? summary
     : `${summary}\n(Couldn't update the mark on the page.)`;
+}
+
+/** "A, B or C". */
+const orList = (xs: readonly string[]) =>
+  xs.length <= 1
+    ? xs.join('')
+    : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`;
+
+/** After a wrong answer: where to get a hint. */
+function whereHintsAre(w: McPage, state: PuzzleState): string {
+  const buttons = w.layout.hintButtons;
+  if (buttons.length === 0) {
+    return `HINT gives ${
+      hintsUsed(state) < w.puzzle.hints.length
+        ? 'the next hint'
+        : 'the hints again'
+    }.`;
+  }
+  const unseen = buttons
+    .filter(b => !state.revealed.includes(`hint${b.hint}`))
+    .map(b => b.label);
+  return unseen.length > 0
+    ? `Tap ${orList(unseen)} for a hint.`
+    : 'The hint buttons show the hints again.';
 }
 
 /** REVEAL: letters come in the next build (M-C.2). */

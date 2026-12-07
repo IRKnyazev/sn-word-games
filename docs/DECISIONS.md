@@ -5,6 +5,33 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — Minute Cryptic: choose the hint (page version 4)
+
+- **Owner:** "with the hints i should be able to chose which hint i get
+  shown like the actual website so chose indicator, definition, fodder".
+- **Decision: page version 4.** HINT gives way to one button per hint,
+  between REVEAL and CHECK, named by the hint's type as the feed gives it,
+  in capitals ("DEFINITION", "INDICATOR", "FODDER"), in the feed's order.
+  - Three spots, 290 px wide, about 42 px apart; one hint takes the
+    middle, two the outer spots. No or more than three hints: HINT as
+    before. A hint without a type is "HINT n"; a repeated type is numbered.
+  - Labels share one size, the largest that fits them all (38 px for those
+    three; measured widths in the tests).
+  - The middle spot lies inside HINT's, so on an older page a tap there is
+    still HINT; the outer spots do nothing there.
+- **Decision:** a tap shows that hint straight away ("Definition hint", the
+  clue with its parts in bold, the hint, hints used against par), as on
+  the website. The first time counts toward par; again, it doesn't. No
+  question first: one tap, one hint. Logs: which hint (its number), never
+  its type or text.
+- After a wrong answer, CHECK names the hints not seen yet ("Tap
+  DEFINITION or FODDER for a hint.").
+- **Rejected:** a choice in the firmware dialog (two buttons at most), and a
+  screen of its own (a tap away from the page; the owner chose the dialog
+  for hints).
+- Notes made before keep their page and HINT. To try the buttons, today's
+  note is made again (its hints used start again) or tomorrow's.
+
 ## 2026-12-07 — Minute Cryptic, take 3: redraw after a dialog; the mark as a picture
 
 Evidence: the owner's log (build 1086) and a screenshot ("pressing check

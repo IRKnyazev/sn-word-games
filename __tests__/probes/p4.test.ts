@@ -1,4 +1,4 @@
-import {MC_HINT_ZONE} from '../../src/layout/mc';
+import {MC_HINT_ZONE, MC_HINT_ZONES} from '../../src/layout/mc';
 import {MIDI_TAB_ZONES} from '../../src/layout/mini';
 import {probeZones} from '../../src/layout/probe';
 import {armP4, createMotionHandler} from '../../src/probes/p4';
@@ -369,6 +369,33 @@ describe('HINT on a Minute Cryptic', () => {
     expect(hint).toHaveBeenCalledTimes(1);
     expect(clues).not.toHaveBeenCalled();
     expect(sdk.showDialog).toHaveBeenCalledWith('Hint 1 of 3', true);
+  });
+
+  it('tells the game which hint button was tapped', async () => {
+    const at = (z: {rect: typeof r}) => ({
+      x: (z.rect.left + z.rect.right) / 2,
+      y: middle.y,
+    });
+    const taps: [{x: number; y: number}, string][] = [
+      ...MC_HINT_ZONES.map(
+        z => [at(z), z.id] as [{x: number; y: number}, string],
+      ),
+      // HINT's edge, outside the middle button: HINT (older pages).
+      [{x: r.left + 5, y: middle.y}, 'HINT'],
+    ];
+    for (const [p, id] of taps) {
+      const sdk = page(MC, 'user_mc4-2026-11-27-0123456789');
+      const hint = jest.fn(async (_zone: string) => ({ok: true, summary: ''}));
+      const handler = createMotionHandler(testContext(sdk), {
+        ...noActions(),
+        hint,
+      });
+      tapAt(handler, p, 2);
+      await flush();
+      await flush();
+      expect(hint.mock.calls).toEqual([[id]]);
+      expect(sdk.showDialog).not.toHaveBeenCalled();
+    }
   });
 
   it('is quiet when the owner closed the question', async () => {

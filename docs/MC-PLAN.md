@@ -97,6 +97,9 @@ P11 does both (`docs/MC.0-DEVICE-CHECKLIST.md`):
   owner's letters off the screen until the next write, and the eraser
   erased part of a mark. So dialogs that change nothing redraw the page
   first, and the tick and cross are a picture.
+- Owner: choose the hint, as on the website. Page version 4: one button
+  per hint, named by its type (DEFINITION, INDICATOR, FODDER), between
+  REVEAL and CHECK; a tap shows that hint, counted toward par once.
 
 ## Next: M-C.2 REVEAL
 

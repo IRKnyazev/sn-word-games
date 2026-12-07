@@ -1,8 +1,19 @@
 import {miniLayout} from '../../src/layout/mini';
-import {boxSize, MC_HINT_ZONE, mcLayout, wheelDots} from '../../src/layout/mc';
+import {GLYPH_SETS} from '../../src/assets/glyphs.generated';
+import {containsRect} from '../../src/layout/geometry';
+import {
+  boxSize,
+  hintLabels,
+  hintLabelSize,
+  MC_HINT_ZONE,
+  MC_HINT_ZONES,
+  mcLayout,
+  wheelDots,
+} from '../../src/layout/mc';
 import {MANTA_PAGE} from '../../src/layout/probe';
 import {cellKey} from '../../src/model/grid';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
+import {GlyphLibrary} from '../../src/render/glyphs';
 
 const PAGE = {
   date: '2026-11-27',
@@ -192,5 +203,94 @@ describe('the Minute Cryptic page', () => {
     const full = texts(mcLayout(PAGE, 'Title'));
     expect(full).toContain('by Made-Up Setter');
     expect(full.some(t => t.startsWith('Par 2'))).toBe(true);
+  });
+});
+
+describe('hint buttons (version 4)', () => {
+  const HINTS = [{type: 'definition'}, {type: 'indicator'}, {type: 'fodder'}];
+  const glyphs = new GlyphLibrary(GLYPH_SETS);
+
+  it('prints one button per hint, named by its type, between REVEAL and CHECK', () => {
+    const l = mcLayout({...PAGE, hints: HINTS}, 'Title');
+    expect(l.hintButtons).toEqual([
+      {zone: 'HINT-1', hint: 1, label: 'DEFINITION'},
+      {zone: 'HINT-2', hint: 2, label: 'INDICATOR'},
+      {zone: 'HINT-3', hint: 3, label: 'FODDER'},
+    ]);
+    const zones = Object.fromEntries(l.page.zones.map(z => [z.id, z.rect]));
+    expect(zones.HINT).toBeUndefined();
+    for (const z of MC_HINT_ZONES) {
+      expect(zones[z.id]).toEqual(z.rect);
+      expect(z.rect.left).toBeGreaterThanOrEqual(zones.REVEAL.right + 40);
+      expect(z.rect.right).toBeLessThanOrEqual(zones.CHECK.left - 40);
+    }
+    const rects = Object.values(zones);
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        expect(overlaps(rects[i], rects[j])).toBe(false);
+      }
+    }
+    // Each label inside its button, with room to spare.
+    for (const b of l.hintButtons) {
+      const z = zones[b.zone];
+      const t = l.page.shapes.find(
+        s => s.kind === 'text' && s.text === b.label,
+      ) as {at: {x: number; y: number}; size: number; weight: number};
+      expect(t.weight).toBe(700);
+      expect(t.at.x).toBe((z.left + z.right) / 2);
+      expect(t.at.y).toBeGreaterThan(z.top + t.size / 2);
+      expect(t.at.y).toBeLessThan(z.bottom - 20);
+      const w = glyphs.get(700, t.size).measure(b.label);
+      expect(w).toBeLessThanOrEqual(z.right - z.left - 24);
+    }
+    const note = l.page.shapes.find(
+      s => s.kind === 'text' && s.text.startsWith('Write one letter'),
+    ) as {text: string};
+    expect(note.text).toMatch(/Tap a hint button to see that hint/);
+  });
+
+  it('puts the middle button inside the old HINT, the others clear of it', () => {
+    expect(containsRect(MC_HINT_ZONE.rect, MC_HINT_ZONES[1].rect)).toBe(true);
+    expect(overlaps(MC_HINT_ZONE.rect, MC_HINT_ZONES[0].rect)).toBe(false);
+    expect(overlaps(MC_HINT_ZONE.rect, MC_HINT_ZONES[2].rect)).toBe(false);
+  });
+
+  it('keeps HINT on older pages, and with no hints or more than three', () => {
+    const cases: [number, typeof HINTS][] = [
+      [3, HINTS],
+      [4, []],
+      [4, [...HINTS, {type: 'extra'}]],
+    ];
+    for (const [version, hints] of cases) {
+      const l = mcLayout({...PAGE, hints}, 'Title', undefined, version);
+      expect(l.hintButtons).toEqual([]);
+      expect(l.page.zones.find(z => z.id === 'HINT')?.rect).toEqual(
+        MC_HINT_ZONE.rect,
+      );
+    }
+  });
+
+  it('places one hint in the middle and two apart', () => {
+    const zonesFor = (n: number) =>
+      mcLayout({...PAGE, hints: HINTS.slice(0, n)}, 'Title').hintButtons.map(
+        b => b.zone,
+      );
+    expect(zonesFor(1)).toEqual(['HINT-2']);
+    expect(zonesFor(2)).toEqual(['HINT-1', 'HINT-3']);
+  });
+
+  it('names a hint without a type by number, and numbers a repeated type', () => {
+    expect(hintLabels(['definition', '', 'definition', 'Word-play!'])).toEqual([
+      'DEFINITION 1',
+      'HINT 2',
+      'DEFINITION 2',
+      'WORD-PLAY',
+    ]);
+  });
+
+  it('prints every label at one size, smaller for long ones', () => {
+    expect(hintLabelSize(['DEFINITION', 'INDICATOR', 'FODDER'])).toBe(38);
+    expect(hintLabelSize(['FODDER'])).toBe(44);
+    expect(hintLabelSize(['ANAGRAM INDICATOR'])).toBe(24);
   });
 });

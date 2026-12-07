@@ -3,8 +3,10 @@
  * clue in large type with its letter count, one letter box per letter (a
  * gap between words), a spot for CHECK's tick or cross, an anagram wheel
  * (owner's request, build 1084: one grey dot per letter in a circle, to
- * write the letters at), and REVEAL, HINT and CHECK at the bottom (REVEAL
- * and CHECK where every game has them).
+ * write the letters at), and REVEAL, the hints and CHECK at the bottom
+ * (REVEAL and CHECK where every game has them). Since version 4 each hint
+ * has its own button, named by its type ("DEFINITION", …), so the owner
+ * chooses which to see, as on the website.
  *
  * The boxes depend only on the word lengths, so CHECK finds them again
  * from the kept puzzle. The clue's lines are printed only.
@@ -19,9 +21,10 @@ import type {Cell, PageLayout, Shape, Zone} from './types';
  * 1: M-C.1. 2: the anagram wheel. 3 (owner, build 1085): the title lower
  * (clear of the toolbar), the boxes right under the clue, the wheel bigger,
  * the notes just above the buttons. Versions 1 and 2 have the boxes at
- * the same spot, so a note made then is still read right.
+ * the same spot, so a note made then is still read right. 4 (owner, build
+ * 1086): one button per hint instead of HINT; the rest as 3.
  */
-export const MC_LAYOUT_VERSION = 3;
+export const MC_LAYOUT_VERSION = 4;
 
 /** The clue's text size (regular weight; in the glyph atlas). */
 export const MC_CLUE_SIZE = 48;
@@ -63,6 +66,64 @@ export const MC_HINT_ZONE: Zone = {
   rect: {left: 800, top: 2280, right: 1120, bottom: 2410},
 };
 
+/**
+ * Version 4: up to three hint buttons between REVEAL (ends at 440) and
+ * CHECK (starts at 1480), 290 wide, about 42 apart. The middle one lies
+ * inside the old HINT button, so on an older page a tap there is HINT.
+ */
+export const MC_HINT_ZONES: Zone[] = [482, 815, 1148].map((left, i) => ({
+  id: `HINT-${i + 1}`,
+  label: `HINT ${i + 1}`,
+  rect: {left, top: 2280, right: left + 290, bottom: 2410},
+}));
+
+/** Which of the three spots the hints take: one in the middle, two apart. */
+const HINT_SLOTS: Record<number, number[]> = {1: [1], 2: [0, 2], 3: [0, 1, 2]};
+
+/** Bold capitals are about this many sizes wide each (Libre Franklin). */
+const BOLD_CAP_EM = 0.68;
+const HINT_LABEL_SIZES = [44, 38, 32, 28, 24];
+const HINT_LABEL_MARGIN = 14;
+
+/**
+ * The hints' button labels: each hint's type in capitals ("DEFINITION"),
+ * "HINT n" if it has none, numbered if two share a type.
+ */
+export function hintLabels(types: readonly string[]): string[] {
+  const base = types.map((t, i) => {
+    const clean = t
+      .toUpperCase()
+      .replace(/[^A-Z0-9 -]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return clean || `HINT ${i + 1}`;
+  });
+  return base.map((b, i) =>
+    base.filter(o => o === b).length > 1
+      ? `${b} ${base.slice(0, i + 1).filter(o => o === b).length}`
+      : b,
+  );
+}
+
+/** One text size for every hint label: the largest at which all fit. */
+export function hintLabelSize(labels: readonly string[], width = 290): number {
+  const room = width - 2 * HINT_LABEL_MARGIN;
+  return (
+    HINT_LABEL_SIZES.find(sz =>
+      labels.every(l => l.length * BOLD_CAP_EM * sz <= room),
+    ) ?? HINT_LABEL_SIZES[HINT_LABEL_SIZES.length - 1]
+  );
+}
+
+/** A hint's button on a version 4 page. */
+export interface HintButton {
+  /** The tap zone's id ("HINT-1" …). */
+  zone: string;
+  /** Which hint (1-based, the feed's order). */
+  hint: number;
+  label: string;
+}
+
 export interface McLayout {
   version: number;
   page: PageLayout;
@@ -71,6 +132,11 @@ export interface McLayout {
   /** Where CHECK draws its tick or cross. */
   verdict: Rect;
   anchorZone: Rect;
+  /**
+   * Version 4 with 1–3 hints: one button per hint. Empty: one HINT button
+   * that gives the next hint (older pages, or no or many hints).
+   */
+  hintButtons: HintButton[];
   /** The anagram wheel's dots (printed only; nothing reads there). */
   wheel: {centre: Point; radius: number; dots: Point[]};
 }
@@ -102,6 +168,8 @@ export interface McPageInput {
   words: readonly number[];
   setter: string;
   par: number | null;
+  /** The hints' types, for their buttons (version 4). */
+  hints?: readonly {type: string}[];
 }
 
 /** Box size and the gap between words, for these word lengths. */
@@ -202,11 +270,23 @@ export function mcLayout(
     VERDICT_SIZE,
   );
 
+  // One button per hint (version 4), or HINT.
+  const hintTypes = (p.hints ?? []).map(h => h.type);
+  const slots = version >= 4 ? HINT_SLOTS[hintTypes.length] ?? [] : [];
+  const labels = slots.length > 0 ? hintLabels(hintTypes) : [];
+  const hintButtons: HintButton[] = slots.map((slot, i) => ({
+    zone: MC_HINT_ZONES[slot].id,
+    hint: i + 1,
+    label: labels[i],
+  }));
+
   // The notes, just above the buttons.
   text(
     MANTA_PAGE.width / 2,
     NOTE_Y,
-    'Write one letter per box, then tap CHECK. HINT gives the next hint.',
+    hintButtons.length > 0
+      ? 'Write one letter per box, then tap CHECK. Tap a hint button to see that hint.'
+      : 'Write one letter per box, then tap CHECK. HINT gives the next hint.',
     NOTE_SIZE,
     {anchor: 'middle', grey: TEXT_GREY},
   );
@@ -255,7 +335,35 @@ export function mcLayout(
     zones.push({id: zid, label, rect: r});
   };
   button('REVEAL', 'REVEAL', 120);
-  button('HINT', 'HINT', MC_HINT_ZONE.rect.left);
+  if (hintButtons.length > 0) {
+    const sz = hintLabelSize(labels);
+    for (const b of hintButtons) {
+      const z = MC_HINT_ZONES.find(m => m.id === b.zone) as Zone;
+      const r = R(
+        z.rect.left,
+        z.rect.top,
+        z.rect.right - z.rect.left,
+        z.rect.bottom - z.rect.top,
+      );
+      shapes.push({
+        kind: 'rect',
+        rect: r,
+        strokeWidth: u(4),
+        stroke: 0,
+        fill: BUTTON_FILL,
+      });
+      text(
+        (z.rect.left + z.rect.right) / 2,
+        (z.rect.top + z.rect.bottom) / 2 + Math.round(0.35 * sz),
+        b.label,
+        sz,
+        {weight: 700, anchor: 'middle'},
+      );
+      zones.push({id: b.zone, label: b.label, rect: r});
+    }
+  } else {
+    button('HINT', 'HINT', MC_HINT_ZONE.rect.left);
+  }
   button('CHECK', 'CHECK', 1480);
   text(960, 2490, `Supernote Puzzles · ${title}`, 26, {
     anchor: 'middle',
@@ -284,6 +392,7 @@ export function mcLayout(
     boxes,
     verdict,
     anchorZone: R(24, 1600, 40, 40),
+    hintButtons,
     wheel: {
       centre: {x: u(wheelCentre.x), y: u(wheelCentre.y)},
       radius: u(wheel.radius),

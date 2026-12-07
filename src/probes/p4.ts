@@ -8,7 +8,7 @@
 import {isGameNotePath, isMidiNotePath, onGamePage} from '../app/games';
 import {isMcNotePath} from '../app/mc';
 import {contains, type Point} from '../layout/geometry';
-import {MC_HINT_ZONE} from '../layout/mc';
+import {MC_HINT_ZONE, MC_HINT_ZONES} from '../layout/mc';
 import {miniLayout, MIDI_TAB_ZONES} from '../layout/mini';
 import {MANTA_PAGE, probeZones} from '../layout/probe';
 import type {Zone} from '../layout/types';
@@ -29,8 +29,11 @@ export interface TapActions {
   check: () => Promise<RunResult>;
   /** REVEAL on a puzzle note: opens the Puzzles view on the reveal screen. */
   reveal: () => Promise<void>;
-  /** HINT on a Minute Cryptic note (its summary '' when the owner closed it). */
-  hint?: () => Promise<RunResult>;
+  /**
+   * A hint button on a Minute Cryptic note: "HINT", or "HINT-1" … (page
+   * version 4). Its summary is '' when there's nothing to show.
+   */
+  hint?: (zone: string) => Promise<RunResult>;
   /**
    * ACROSS / DOWN on a Midi with one list at a time; `penAt` where a pen
    * tap touched (its dot is waited for, unless the tap `waited` behind
@@ -69,6 +72,7 @@ export function createMotionHandler(
     // After the tabs, which it overlaps: on a Midi a tap there stays a tab
     // tap. handleTap picks the button by the note.
     MC_HINT_ZONE,
+    ...MC_HINT_ZONES,
   ]);
   /**
    * A tab tap that comes while another tap runs waits for it (build 1072:
@@ -176,7 +180,11 @@ export async function handleTap(
           // The tabs only on a Midi (they print on newer Midi pages; on
           // others switchClues does nothing), HINT only on a Minute Cryptic.
           ...(path.ok && isMidiNotePath(path.value) ? MIDI_TAB_ZONES : []),
-          ...(path.ok && isMcNotePath(path.value) ? [MC_HINT_ZONE] : []),
+          // A Minute Cryptic's hint buttons before HINT, whose spot holds
+          // the middle one (the game knows which its page printed).
+          ...(path.ok && isMcNotePath(path.value)
+            ? [...MC_HINT_ZONES, MC_HINT_ZONE]
+            : []),
         ]
       : [];
   const hit = zones.find(z => contains(z.rect, tap.at))?.id ?? null;
@@ -235,8 +243,8 @@ export async function handleTap(
     await ctx.log.flush();
     return;
   }
-  if (button === 'HINT' && actions.hint) {
-    const res = await actions.hint();
+  if ((button === 'HINT' || button?.startsWith('HINT-')) && actions.hint) {
+    const res = await actions.hint(button);
     ctx.state.lastFireAt = ctx.now();
     // Quiet when the owner closed the hint question.
     if (!res.ok || res.summary) {

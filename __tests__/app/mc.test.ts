@@ -36,7 +36,12 @@ type Tagged = ElementLike & {tag?: string};
 const PRIVATE = '/data/user/0/host/files/plugins/x';
 const ROOT = '/storage/emulated/0';
 const NOTE = `${ROOT}/Note/SupernotePuzzles/Minute Cryptic - ${MC_DATE}.note`;
+/** A version 3 page (one HINT button); version 4 has one per hint. */
 const TEMPLATE = `user_mc3-${MC_DATE}-0123456789`;
+const V4 = {
+  getNotePageTemplate: async () =>
+    ok({name: `user_mc4-${MC_DATE}-0123456789`, md5: 'x'}),
+};
 const layout = mcLayout(
   {
     date: MC_DATE,
@@ -281,7 +286,7 @@ describe("Today's Minute Cryptic", () => {
     expect(params.notePath).toBe(NOTE);
     expect(params.template).toMatch(
       new RegExp(
-        `/MyStyle/SupernotePuzzles/mc3-${MC_DATE}-[0-9a-f]{10}\\.png$`,
+        `/MyStyle/SupernotePuzzles/mc4-${MC_DATE}-[0-9a-f]{10}\\.png$`,
       ),
     );
     const name = `user_${params.template
@@ -410,6 +415,79 @@ describe('HINT', () => {
     const r = await runHint(ctx);
     expect(r.ok).toBe(true);
     expect(r.summary).toContain('Hint 1 of 3');
+    expect(ctx.lines().join('\n')).toMatch(
+      /Minute Cryptic HINT.*done \(dialog text not logged\)/,
+    );
+    expectQuietLog(ctx.lines());
+  });
+});
+
+describe('hint buttons (page version 4)', () => {
+  it('shows the hint whose button was tapped, by its type, counted once', async () => {
+    const {ctx, sdk} = setup([], V4);
+    const third = await hintMc(ctx, 'HINT-3');
+    expect(third).toMatch(/^Answer hint\n/);
+    expect(third).toContain('Third made-up hint.');
+    expect(third).toContain('Hints used: 1 of 3 · par 2');
+    expect(sdk.confirm).not.toHaveBeenCalled();
+    // Again: the same hint, not counted twice.
+    const again = await hintMc(ctx, 'HINT-3');
+    expect(again).toContain('Third made-up hint.');
+    expect(again).toContain('Hints used: 1 of 3');
+    // Another, in any order: counted.
+    const first = await hintMc(ctx, 'HINT-1');
+    expect(first).toMatch(/^Definition hint\n/);
+    expect(first).toContain(`${sansBold('Invented')} clue about nothing`);
+    expect(first).toContain('Hints used: 2 of 3');
+    expect(sdk.confirm).not.toHaveBeenCalled();
+    const state = await ctx.store.load(`mc-${MC_DATE}`, NOTE);
+    expect([...state.revealed].sort()).toEqual(['hint1', 'hint3']);
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(/hint shown again.*"hint":3/);
+    expect(log).not.toMatch(/wordplay|Definition|DEFINITION/);
+    expectQuietLog(ctx.lines());
+  });
+
+  it('shows nothing and writes nothing where no button is printed', async () => {
+    // HINT's old spot, between two buttons, on a page with three.
+    const {ctx, sdk} = setup([], V4);
+    expect(await hintMc(ctx, 'HINT')).toBe('');
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    // An older page has no button left of HINT.
+    const old = setup();
+    expect(await hintMc(old.ctx, 'HINT-1')).toBe('');
+    expect(old.sdk.insertPageElements).not.toHaveBeenCalled();
+    expect((await old.ctx.store.load(`mc-${MC_DATE}`, NOTE)).revealed).toEqual(
+      [],
+    );
+  });
+
+  it('on an older page, the middle button is HINT: the next hint', async () => {
+    const {ctx} = setup();
+    expect(await hintMc(ctx, 'HINT-2')).toContain('Hint 1 of 3 · Definition');
+  });
+
+  it('after a wrong answer, CHECK names the hints not yet seen', async () => {
+    const {ctx} = setup(boxes('PENNIT'), V4);
+    expect(await checkMc(ctx)).toBe(
+      'Not right yet. Hints used: 0 of 3 · par 2. Tap DEFINITION, WORDPLAY or ANSWER for a hint.',
+    );
+    await hintMc(ctx, 'HINT-2');
+    expect(await checkMc(ctx)).toMatch(
+      /Tap DEFINITION or ANSWER for a hint\.$/,
+    );
+    await hintMc(ctx, 'HINT-1');
+    await hintMc(ctx, 'HINT-3');
+    expect(await checkMc(ctx)).toMatch(
+      /Hints used: 3 of 3 · par 2\. The hint buttons show the hints again\.$/,
+    );
+  });
+
+  it('runs from the printed button without logging the dialog', async () => {
+    const {ctx} = setup([], V4);
+    const r = await runHint(ctx, 'HINT-2');
+    expect(r.summary).toMatch(/^Wordplay hint/);
     expect(ctx.lines().join('\n')).toMatch(
       /Minute Cryptic HINT.*done \(dialog text not logged\)/,
     );

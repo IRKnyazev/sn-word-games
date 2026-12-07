@@ -84,13 +84,22 @@ const capitalised = (s: string) =>
 
 /**
  * The dialog for hint `n` (1-based): which hint, the clue with its parts in
- * bold, and the hint's text.
+ * bold, and the hint's text. A hint chosen by its button is named by its
+ * type ("Definition hint"); one given in turn, by its number.
  */
-export function hintPrompt(p: McPuzzle, n: number): string {
+export function hintPrompt(
+  p: McPuzzle,
+  n: number,
+  opts: {chosen?: boolean} = {},
+): string {
   const h = p.hints[n - 1];
-  const head = `Hint ${n} of ${p.hints.length}${
-    h.type ? ` · ${capitalised(h.type)}` : ''
-  }`;
+  const head = opts.chosen
+    ? h.type
+      ? `${capitalised(h.type)} hint`
+      : `Hint ${n}`
+    : `Hint ${n} of ${p.hints.length}${
+        h.type ? ` · ${capitalised(h.type)}` : ''
+      }`;
   return [
     head,
     '',
