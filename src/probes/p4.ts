@@ -6,7 +6,7 @@
  * Silent on other notes unless P4 logging is armed.
  */
 import {isGameNotePath, onGamePage} from '../app/games';
-import {contains} from '../layout/geometry';
+import {contains, type Point} from '../layout/geometry';
 import {miniLayout, MIDI_TAB_ZONES} from '../layout/mini';
 import {MANTA_PAGE, probeZones} from '../layout/probe';
 import type {Zone} from '../layout/types';
@@ -27,8 +27,11 @@ export interface TapActions {
   check: () => Promise<RunResult>;
   /** REVEAL on a puzzle note: opens the Puzzles view on the reveal screen. */
   reveal: () => Promise<void>;
-  /** ACROSS / DOWN on a Midi with one list at a time. */
-  clues?: (to: 'across' | 'down') => Promise<RunResult>;
+  /**
+   * ACROSS / DOWN on a Midi with one list at a time; `penAt` where a pen
+   * tap touched (its dot is waited for).
+   */
+  clues?: (to: 'across' | 'down', penAt?: Point) => Promise<RunResult>;
 }
 
 /**
@@ -187,7 +190,10 @@ export async function handleTap(
     return;
   }
   if ((button === 'ACROSS' || button === 'DOWN') && actions.clues) {
-    const res = await actions.clues(button === 'ACROSS' ? 'across' : 'down');
+    const res = await actions.clues(
+      button === 'ACROSS' ? 'across' : 'down',
+      tap.tool === 'pen' ? tap.at : undefined,
+    );
     ctx.state.lastFireAt = ctx.now();
     // Quiet when it worked: the page shows it.
     if (!res.ok || res.summary) {

@@ -22,4 +22,12 @@ export interface ProbeContext {
   makeLogSink: () => LogSink;
   /** Subscribes to pen-up events (only while P2 is armed). */
   listenPenUp: (onElements: (elements: ElementLike[]) => void) => Unsubscribe;
+  /** Waits (a real timer when not given). */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export function sleep(ctx: ProbeContext, ms: number): Promise<void> {
+  return ctx.sleep
+    ? ctx.sleep(ms)
+    : new Promise(resolve => setTimeout(resolve, ms));
 }

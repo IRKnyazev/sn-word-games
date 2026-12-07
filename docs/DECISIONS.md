@@ -5,6 +5,31 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — Midi tabs, take 4: a pen tap waits for its own dot
+
+Evidence: the owner's log (build 1070) and photos.
+
+- **Measured:** the ticks follow their lists, as asked. Finger switches all
+  worked; pen switches nearly all. Two pen taps left a small grey square and
+  the old list. Pressing again worked.
+  - The first was the first pen tap: the page read found no tap dot, and
+    the next tap found two.
+  - The second fits the same story, as far as the log can tell: the dot
+    found then was an earlier, unlogged tap's (taps during a switch are
+    dropped without a log line), and the next tap found two.
+  - So: when the tap's own dot lands in the note during the switch, the
+    screen redraws only the dot's patch.
+- **Owner:** the eraser can erase the plugin's grey ticks (the log shows one
+  erased and taken as unticked).
+- **Decision:** after a pen tap on a tab, the switch first waits for that
+  tap's dot: a stroke among the six newest that starts within 24 px of where
+  the pen touched. It reads up to 10 times, 150 ms apart; then the two writes
+  run as before. If the dot never shows, the switch goes ahead, and the log
+  says so. A finger tap waits for nothing.
+- **Rejected:** a second redraw after every switch: it costs every tap
+  (finger too) about half a second, and wouldn't help when the dot lands
+  even later.
+
 ## 2026-12-07 — Midi: the owner's ticks follow the list
 
 - **Owner:** wants to tick off the clues they've tried, with the pen. With one
@@ -19,8 +44,8 @@ are recorded in the first entry below.
   - The plugin removes those strokes and remembers the ticks. It draws a
     grey tick in each ticked box whenever that list is on show. CHECK's
     black tick or cross wins in a box it judged.
-  - Ticking a grey tick again unticks it. So does erasing it, if the
-    eraser can erase the plugin's lines (to be measured).
+  - Ticking a grey tick again unticks it. So does erasing it (the eraser
+    can; build 1070).
   - Only the strokes the first read saw are removed; one written since is
     left alone. Other writing in the panel is never touched.
 - **Remembered on the page:** one white hairline per ticked clue in the right

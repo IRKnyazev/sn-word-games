@@ -77,7 +77,7 @@ import {renderLayout} from '../render/raster';
 import {noteDir, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
-import type {ProbeContext} from '../probes/context';
+import {sleep, type ProbeContext} from '../probes/context';
 import {describeAll, type ElementInfo} from '../probes/elements';
 import {ensurePng} from '../probes/note';
 import {loadOrRecoverMini} from '../puzzles/recover';
@@ -755,6 +755,7 @@ export function ticksOnPage(
 export async function switchClues(
   ctx: ProbeContext,
   to: 'across' | 'down',
+  opts: {penAt?: Point} = {},
 ): Promise<string> {
   const w = await currentPuzzlePage(ctx);
   if (typeof w === 'string') {
@@ -773,6 +774,9 @@ export async function switchClues(
   }
   const ticking = hasTicks(w);
   const label = to === 'down' ? 'Down' : 'Across';
+  if (opts.penAt && ticking) {
+    await waitForTapDot(ctx, w, opts.penAt);
+  }
   const found = await scanMarks(ctx, tickTarget(w), {
     dots: true,
     ink: ticking,
@@ -840,6 +844,80 @@ export async function switchClues(
   return outcome === 'done' || outcome === 'unverified'
     ? ''
     : `Couldn't show the ${label} clues.`;
+}
+
+/**
+ * A pen tap's dot lands in the note some time after the pen lifts. If it
+ * lands while the list is being switched, the screen redraws only the dot's
+ * patch (build 1070: the two taps whose own dot wasn't there yet when the
+ * page was read left a grey square and the old list). So a pen tap waits
+ * for its dot, a stroke starting where the pen touched, for up to
+ * TAP_DOT_TRIES reads. Only the newest strokes are looked at.
+ */
+export const TAP_DOT_TRIES = 10;
+const TAP_DOT_GAP_MS = 150;
+const TAP_DOT_NEAR_PX = 24;
+
+async function waitForTapDot(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  at: Point,
+): Promise<boolean> {
+  const t0 = ctx.now();
+  for (let i = 1; i <= TAP_DOT_TRIES; i++) {
+    if (await hasStrokeStartingAt(ctx, w, at)) {
+      if (i > 1) {
+        ctx.log.info(
+          TAG,
+          `switch: the pen's dot came after ${ctx.now() - t0} ms`,
+        );
+      }
+      return true;
+    }
+    if (i < TAP_DOT_TRIES) {
+      await sleep(ctx, TAP_DOT_GAP_MS);
+    }
+  }
+  ctx.log.info(
+    TAG,
+    `switch: the pen's dot not seen after ${ctx.now() - t0} ms`,
+  );
+  return false;
+}
+
+async function hasStrokeStartingAt(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  at: Point,
+): Promise<boolean> {
+  const r = await ctx.sdk.getElements(w.page, w.path);
+  if (!r.ok) {
+    return false;
+  }
+  try {
+    const newest = r.value
+      .filter(
+        el =>
+          el.type === ELEMENT_TYPE.stroke &&
+          (el.layerNum === undefined || el.layerNum === 0) &&
+          (el.numInPage ?? 0) >= 1,
+      )
+      .sort((a, b) => (b.numInPage ?? 0) - (a.numInPage ?? 0))
+      .slice(0, 6);
+    for (const el of newest) {
+      try {
+        const [p0] = (await el.stroke?.points?.getRange(0, 1)) ?? [];
+        if (p0 && Math.hypot(p0.x - at.x, p0.y - at.y) <= TAP_DOT_NEAR_PX) {
+          return true;
+        }
+      } catch {
+        // Unreadable: not the dot.
+      }
+    }
+    return false;
+  } finally {
+    ctx.sdk.recycle(r.value);
+  }
 }
 
 export interface ScanOptions {

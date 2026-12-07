@@ -112,12 +112,12 @@ export function start(): void {
       ),
     check: () => runCheck(ctx),
     reveal: () => openGameReveal(ctx),
-    clues: to =>
+    clues: (to, penAt) =>
       runProbe(
         ctx,
         `Midi ${to === 'down' ? 'DOWN' : 'ACROSS'}`,
         [PERMISSION.read],
-        () => switchClues(ctx, to),
+        () => switchClues(ctx, to, {penAt}),
         {ask: false},
       ),
   });

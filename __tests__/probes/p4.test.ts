@@ -219,8 +219,19 @@ describe('the Midi tabs', () => {
     tapAt(handler, tabCentre('DOWN'));
     await flush();
     await flush();
-    expect(clues).toHaveBeenCalledWith('down');
+    expect(clues).toHaveBeenCalledWith('down', undefined);
     expect(sdk.showDialog).not.toHaveBeenCalled();
+  });
+
+  it('a pen tap says where the pen touched (its dot is waited for)', async () => {
+    const sdk = page(MIDI, 'user_midi-L3c150s1-nyt-midi-2026-11-29-0123456789');
+    const ctx = testContext(sdk);
+    const clues = jest.fn(async () => ({ok: true, summary: ''}));
+    const handler = createMotionHandler(ctx, {...noActions(), clues});
+    tapAt(handler, tabCentre('ACROSS'), 2);
+    await flush();
+    await flush();
+    expect(clues).toHaveBeenCalledWith('across', tabCentre('ACROSS'));
   });
 
   it('are just page on a Mini', async () => {

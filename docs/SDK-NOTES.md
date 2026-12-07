@@ -49,6 +49,11 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   pictures show only after the next redraw, e.g. when a dialog closes. The
   same write without a stroke removed redraws the page (Midi tabs, builds
   1066 and 1068).
+- A pen stroke lands in the note (gets a `numInPage`) some time after the pen
+  lifts: usually before a read 0.3–0.5 s later, sometimes not for seconds.
+  If it lands during a plugin write, the screen redraws only its patch
+  (Midi tabs, build 1070).
+- The eraser erases plugin-inserted geometry (build 1070).
 - Plugin page writes break the owner's Undo for earlier strokes (M1.3):
   after inserts Undo is offered but does nothing; after
   `batchUpdatePageElements` it isn't offered; after `deleteLassoElements`
