@@ -5,6 +5,27 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — NYT account sync: what a logged-out web session shows
+
+Evidence: the owner's Burp history of the web Wordle and Mini, logged out
+("so later i can play on my supernote while actually submitting results so
+my friends can see how i did"). Read for addresses, header names, field
+names and shapes only; nothing from it is in the repo.
+
+- **Measured:** logged out, the games submit nothing; progress stays in the
+  browser. No login cookie was in the capture.
+- **Measured (from the game code):** logged in, results are saved with
+  `POST https://www.nytimes.com/svc/games/state` and read back with
+  `GET /svc/games/state/<game>/latests?puzzle_ids=…` (403 logged out).
+  Crossword game names: `crossword_mini`, `crossword_midi`, and others.
+  Today's puzzle numbers come from `/svc/crosswords/v3/games-hub-puzzles.json`
+  without a login.
+- **Not known:** the save's body (built by scripts the browser had cached),
+  and what friends' views read.
+- **Decision:** account sync comes after Minute Cryptic; plan in
+  `docs/NYT-SYNC-PLAN.md`. It needs the owner to change the cookie rule
+  first (the NYT-S cookie is never sent today), and a safe way to send it.
+
 ## 2026-12-07 — M-C.0: the Minute Cryptic probe (P11)
 
 The owner's go-ahead: "finish midi off before moving onto minutecryptic"
