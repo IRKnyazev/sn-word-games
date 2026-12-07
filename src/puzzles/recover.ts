@@ -10,12 +10,18 @@
  */
 import {buildGridPuzzle, type GridPuzzle} from '../model/grid';
 import {fetchMiniFeed, fetchUrl, wordleUrl} from '../nyt/feed';
-import {FeedError, parseMiniFeed} from '../nyt/mini';
+import {FeedError, kindName, parseMiniFeed} from '../nyt/mini';
 import {parseWordleFeed, type WordleDef} from '../nyt/wordle';
 import type {ProbeContext} from '../probes/context';
 import {isGranted} from '../sdk/permissions';
 import {PERMISSION} from '../sdk/types';
-import {keepWordleFeed, loadPuzzle, loadWordle, saveFeed} from './repository';
+import {
+  keepWordleFeed,
+  loadPuzzle,
+  loadWordle,
+  parseNytId,
+  saveFeed,
+} from './repository';
 
 const TAG = 'puzzles';
 
@@ -45,30 +51,31 @@ export async function loadOrRecoverMini(
   if (kept) {
     return kept;
   }
-  const m = /^nyt-(\d{4}-\d{2}-\d{2})$/.exec(id);
-  if (!m) {
+  const named = parseNytId(id);
+  if (!named) {
     return null;
   }
-  const date = m[1];
-  ctx.log.info(TAG, `kept Mini ${id} is gone; fetching it again`);
+  const {date, kind} = named;
+  const name = kindName(kind);
+  ctx.log.info(TAG, `kept ${name} ${id} is gone; fetching it again`);
   if (await noNetworkPermission(ctx)) {
     ctx.log.info(TAG, 'no network permission; not fetching');
     return NEEDS_NETWORK;
   }
-  const got = await fetchMiniFeed(ctx, date);
+  const got = await fetchMiniFeed(ctx, date, kind);
   if (!got.ok) {
     return `${AGAIN}, and it couldn't be downloaded again: ${got.message}`;
   }
   try {
-    if (buildGridPuzzle(parseMiniFeed(got.json)).id !== id) {
+    if (buildGridPuzzle(parseMiniFeed(got.json, kind)).id !== id) {
       ctx.log.warn(TAG, `asked for ${id}, got another day`);
-      return `${AGAIN}, and the NYT sent another day's Mini.`;
+      return `${AGAIN}, and the NYT sent another day's ${name}.`;
     }
   } catch (e) {
-    ctx.log.warn(TAG, `fetched Mini not playable: ${why(e)}`);
+    ctx.log.warn(TAG, `fetched ${name} not playable: ${why(e)}`);
     return `${AGAIN}, and the copy downloaded again couldn't be read.`;
   }
-  if (!(await saveFeed(ctx, date, got.json))) {
+  if (!(await saveFeed(ctx, date, got.json, kind))) {
     return `${AGAIN}, and it couldn't be kept again.`;
   }
   return (

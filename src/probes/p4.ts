@@ -5,9 +5,9 @@
  * note and when canHandwrite() isn't false (taps through the top menu).
  * Silent on other notes unless P4 logging is armed.
  */
-import {isGameNotePath, onGamePage} from '../app/games';
-import {contains} from '../layout/geometry';
-import {miniLayout} from '../layout/mini';
+import {isGameNotePath, isMidiNotePath, onGamePage} from '../app/games';
+import {contains, type Point} from '../layout/geometry';
+import {miniLayout, MIDI_TAB_ZONES} from '../layout/mini';
 import {MANTA_PAGE, probeZones} from '../layout/probe';
 import type {Zone} from '../layout/types';
 import {SAMPLE_MINI} from '../puzzles/sample';
@@ -27,6 +27,16 @@ export interface TapActions {
   check: () => Promise<RunResult>;
   /** REVEAL on a puzzle note: opens the Puzzles view on the reveal screen. */
   reveal: () => Promise<void>;
+  /**
+   * ACROSS / DOWN on a Midi with one list at a time; `penAt` where a pen
+   * tap touched (its dot is waited for, unless the tap `waited` behind
+   * another: that one has usually tidied the dot already).
+   */
+  clues?: (
+    to: 'across' | 'down',
+    penAt?: Point,
+    waited?: boolean,
+  ) => Promise<RunResult>;
 }
 
 /**
@@ -51,7 +61,29 @@ export function createMotionHandler(
   const detector = new TapDetector([
     ...probeZones(MANTA_PAGE),
     ...PUZZLE_ZONES,
+    ...MIDI_TAB_ZONES,
   ]);
+  /**
+   * A tab tap that comes while another tap runs waits for it (build 1072:
+   * quick taps were dropped, and the screen didn't change). Only the latest
+   * waits. It runs even on the tab that just ran: its switch removes its dot
+   * (build 1073: a tap on that tab was let go).
+   */
+  let waiting: Tap | null = null;
+  function run(tap: Tap, armed: boolean, extra: TapExtra): void {
+    handleTap(ctx, tap, armed, actions, extra)
+      .catch(e => ctx.log.error(TAG, `tap handler: ${String(e)}`))
+      .finally(() => {
+        ctx.state.endTap();
+        const next = waiting;
+        waiting = null;
+        const now = ctx.now();
+        if (next && ctx.state.tryBeginTap(now)) {
+          run(next, ctx.state.isArmed('p4', now), {waited: true});
+        }
+      });
+  }
+
   return ev => {
     // Hot path: only down, up and cancel matter (moves, hovers, others don't).
     if (
@@ -89,7 +121,10 @@ export function createMotionHandler(
     }
     // Claimed synchronously, so two quick taps can't both get past the checks.
     if (!ctx.state.tryBeginTap(now)) {
-      if (p4) {
+      if (TAB_IDS.has(tap.zone.id)) {
+        // Kept (the latest only), and run when the running tap is done.
+        waiting = tap;
+      } else if (p4) {
         ctx.log.info(
           TAG,
           `tap ${tap.zone.id} ignored: previous tap still running`,
@@ -97,10 +132,15 @@ export function createMotionHandler(
       }
       return;
     }
-    handleTap(ctx, tap, p4, actions)
-      .catch(e => ctx.log.error(TAG, `tap handler: ${String(e)}`))
-      .finally(() => ctx.state.endTap());
+    run(tap, p4, {});
   };
+}
+
+const TAB_IDS = new Set(['ACROSS', 'DOWN']);
+
+export interface TapExtra {
+  /** The tap came while another tap ran, and waited for it. */
+  waited?: boolean;
 }
 
 export async function handleTap(
@@ -108,6 +148,7 @@ export async function handleTap(
   tap: Tap,
   armed: boolean,
   actions: TapActions,
+  extra: TapExtra = {},
 ): Promise<void> {
   const path = await ctx.sdk.getCurrentFilePath();
   const hw = await ctx.sdk.canHandwrite();
@@ -123,7 +164,12 @@ export async function handleTap(
     kind === 'probe'
       ? probeZones(MANTA_PAGE)
       : kind === 'puzzle'
-      ? PUZZLE_ZONES
+      ? [
+          ...PUZZLE_ZONES,
+          // The tabs only on a Midi (they print on newer Midi pages; on
+          // others switchClues does nothing).
+          ...(path.ok && isMidiNotePath(path.value) ? MIDI_TAB_ZONES : []),
+        ]
       : [];
   const hit = zones.find(z => contains(z.rect, tap.at))?.id ?? null;
   // On a game note, only the game's own page has the buttons.
@@ -137,7 +183,11 @@ export async function handleTap(
   // keyboard sits over the buttons) or false (a menu over the page) blocks.
   const onPage = hw.ok && hw.value === true;
   const now = ctx.now();
-  const debounced = now - ctx.state.lastFireAt < TAP_DEBOUNCE_MS;
+  // The tabs aren't debounced: a tap during a switch waits for it, and
+  // another tap later shows the list again (build 1072: quick taps were
+  // dropped).
+  const tab = button === 'ACROSS' || button === 'DOWN';
+  const debounced = !tab && now - ctx.state.lastFireAt < TAP_DEBOUNCE_MS;
   const busy = ctx.state.isBusy(now);
   const fire = button !== null && onPage && !debounced && !busy;
   const loud = armed || kind !== 'none';
@@ -155,6 +205,7 @@ export async function handleTap(
         note: otherPage ? `${kind}, another page` : kind,
         debounced,
         busy,
+        ...(extra.waited ? {waited: true} : {}),
       },
     );
   }
@@ -174,6 +225,19 @@ export async function handleTap(
   if (button === 'REVEAL') {
     await actions.reveal();
     await ctx.log.flush();
+    return;
+  }
+  if ((button === 'ACROSS' || button === 'DOWN') && actions.clues) {
+    const res = await actions.clues(
+      button === 'ACROSS' ? 'across' : 'down',
+      tap.tool === 'pen' ? tap.at : undefined,
+      ...(extra.waited ? [true] : []),
+    );
+    ctx.state.lastFireAt = ctx.now();
+    // Quiet when it worked: the page shows it.
+    if (!res.ok || res.summary) {
+      await ctx.sdk.showDialog(res.summary, res.ok);
+    }
     return;
   }
   const shown = await ctx.sdk.showDialog(`TAP received (${tap.tool}).`);

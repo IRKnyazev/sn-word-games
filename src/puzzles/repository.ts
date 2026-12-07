@@ -3,22 +3,35 @@
  * kept in the plugin's private folder (it holds the answers, so it never
  * leaves that folder and is never logged).
  */
-import {buildGridPuzzle, type GridPuzzle} from '../model/grid';
+import {buildGridPuzzle, type GridKind, type GridPuzzle} from '../model/grid';
 import {privateDir} from '../nyt/feed';
-import {parseMiniFeed} from '../nyt/mini';
+import {nytPuzzleId, parseMiniFeed} from '../nyt/mini';
 import {parseWordleFeed, type WordleDef} from '../nyt/wordle';
 import type {ProbeContext} from '../probes/context';
 import {PUZZLES} from './sample';
 
-const NYT_ID = /^nyt-(\d{4}-\d{2}-\d{2})$/;
+const NYT_ID = /^nyt-(?:(midi)-)?(\d{4}-\d{2}-\d{2})$/;
 
-export function nytId(date: string): string {
-  return `nyt-${date}`;
+export function nytId(date: string, kind: GridKind = 'mini'): string {
+  return nytPuzzleId(date, kind);
 }
 
-export function feedFile(dir: string, date: string): string {
-  return `${dir}/nyt/mini-${date}.json`;
+/** The date and kind an NYT puzzle id names, or null. */
+export function parseNytId(id: string): {date: string; kind: GridKind} | null {
+  const m = NYT_ID.exec(id);
+  return m ? {date: m[2], kind: m[1] === 'midi' ? 'midi' : 'mini'} : null;
 }
+
+export function feedFile(
+  dir: string,
+  date: string,
+  kind: GridKind = 'mini',
+): string {
+  return `${dir}/nyt/${kind}-${date}.json`;
+}
+
+const latestFile = (dir: string, kind: GridKind) =>
+  `${dir}/nyt/${kind === 'mini' ? 'latest' : `latest-${kind}`}.txt`;
 
 const cache = new Map<string, GridPuzzle>();
 
@@ -33,6 +46,7 @@ export async function saveFeed(
   ctx: ProbeContext,
   date: string,
   json: unknown,
+  kind: GridKind = 'mini',
 ): Promise<boolean> {
   try {
     const dir = await privateDir(ctx);
@@ -40,11 +54,11 @@ export async function saveFeed(
       return false;
     }
     await ctx.files.mkdir(`${dir}/nyt`);
-    await ctx.files.writeUtf8(feedFile(dir, date), JSON.stringify(json));
-    cache.delete(nytId(date));
-    const latest = await latestKeptDate(ctx);
+    await ctx.files.writeUtf8(feedFile(dir, date, kind), JSON.stringify(json));
+    cache.delete(nytId(date, kind));
+    const latest = await latestKeptDate(ctx, kind);
     if (latest === null || date >= latest) {
-      await ctx.files.writeUtf8(`${dir}/nyt/latest.txt`, date);
+      await ctx.files.writeUtf8(latestFile(dir, kind), date);
     }
     return true;
   } catch (e) {
@@ -59,10 +73,11 @@ export async function saveFeed(
 /** The date of the newest feed kept (for offline use), or null. */
 export async function latestKeptDate(
   ctx: ProbeContext,
+  kind: GridKind = 'mini',
 ): Promise<string | null> {
   try {
     const dir = await privateDir(ctx);
-    const path = dir ? `${dir}/nyt/latest.txt` : null;
+    const path = dir ? latestFile(dir, kind) : null;
     if (!path || !(await ctx.files.exists(path))) {
       return null;
     }
@@ -81,21 +96,22 @@ export async function loadPuzzle(
   if (PUZZLES[id]) {
     return PUZZLES[id];
   }
-  const m = NYT_ID.exec(id);
-  if (!m) {
+  const named = parseNytId(id);
+  if (!named) {
     return null;
   }
   const hit = cache.get(id);
   if (hit) {
     return hit;
   }
+  const file = (dir: string) => feedFile(dir, named.date, named.kind);
   const dir = await privateDir(ctx);
-  if (!dir || !(await ctx.files.exists(feedFile(dir, m[1])))) {
+  if (!dir || !(await ctx.files.exists(file(dir)))) {
     return null;
   }
   try {
-    const json = JSON.parse(await ctx.files.readUtf8(feedFile(dir, m[1])));
-    const def = parseMiniFeed(json);
+    const json = JSON.parse(await ctx.files.readUtf8(file(dir)));
+    const def = parseMiniFeed(json, named.kind);
     if (def.id !== id) {
       // Kept under the wrong date: never check a page against another day.
       ctx.log.warn('puzzles', `kept feed for ${id} is ${def.id}; not used`);

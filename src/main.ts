@@ -8,6 +8,7 @@ import {fileSink} from './diag/fileSink';
 import {Logger, describeError} from './diag/logger';
 import type {ProbeContext} from './probes/context';
 import {openGameReveal, runCheck} from './app/games';
+import {switchClues} from './app/mini';
 import {startupLine} from './probes/env';
 import {readProbePage} from './probes/p1';
 import {createMotionHandler} from './probes/p4';
@@ -111,6 +112,14 @@ export function start(): void {
       ),
     check: () => runCheck(ctx),
     reveal: () => openGameReveal(ctx),
+    clues: (to, penAt, waited) =>
+      runProbe(
+        ctx,
+        `Midi ${to === 'down' ? 'DOWN' : 'ACROSS'}`,
+        [PERMISSION.read],
+        () => switchClues(ctx, to, {penAt, waited}),
+        {ask: false},
+      ),
   });
   PluginManager.registerMotionListener(1, {
     onMsg: (msg: unknown) => {

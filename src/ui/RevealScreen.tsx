@@ -138,6 +138,7 @@ export function RevealScreen({
     [puzzle],
   );
 
+  const label = puzzleId.startsWith('nyt-midi-') ? 'Midi' : 'Mini';
   const close = async (drawMarks: boolean) => {
     if (!ctx) {
       setRoute({screen: 'menu'});
@@ -149,10 +150,12 @@ export function RevealScreen({
     // Now the view is closed: draw the grey triangles, or just tidy the
     // tap mark the REVEAL tap left on the button.
     const r = drawMarks
-      ? await runProbe(ctx, 'Mini REVEAL marks', [], () =>
+      ? await runProbe(ctx, `${label} REVEAL marks`, [], () =>
           revealSquares(ctx, [], notePath),
         )
-      : await runProbe(ctx, 'Mini tidy', [], () => tidyTapMarks(ctx, notePath));
+      : await runProbe(ctx, `${label} tidy`, [], () =>
+          tidyTapMarks(ctx, notePath),
+        );
     if (!r.ok) {
       ctx.log.warn('reveal', `marks not updated: ${r.summary}`);
     }
@@ -189,14 +192,19 @@ export function RevealScreen({
   }
 
   if (shown !== null) {
+    // Done first, and the answers scroll: a Midi's list can be long.
     return (
       <View style={styles.root}>
-        <Text style={styles.title}>Revealed</Text>
-        <Text style={styles.answer}>{shown}</Text>
+        <View style={styles.topBar}>
+          <Text style={styles.title}>Revealed</Text>
+          <Button label="Done" onPress={() => close(true)} />
+        </View>
         <Text style={styles.body}>
           Write it in on the page. Revealed squares get a small grey triangle.
         </Text>
-        <Button label="Done" onPress={() => close(true)} />
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <Text style={styles.answer}>{shown}</Text>
+        </ScrollView>
       </View>
     );
   }
@@ -216,7 +224,8 @@ export function RevealScreen({
     );
   }
 
-  const cell = 96;
+  // The Midi is 10+ squares wide: the squares shrink to fit the screen.
+  const cell = Math.min(96, Math.floor(900 / puzzle.width));
   return (
     <View style={styles.root}>
       <View style={styles.topBar}>

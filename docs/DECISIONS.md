@@ -5,6 +5,274 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — Midi close-out review: ticks kept only when their ink goes
+
+The final review of the `midi` branch, before its PR.
+
+- **Fixed:** a write that takes in the owner's tick strokes now leaves the
+  page alone if any stroke the read saw isn't there at the write (the page
+  changed, or a tick was erased in between). Before, the ink that was left
+  was still remembered as a tick, so the next switch read it again and
+  unticked the clue. A switch then reads the page again; CHECK says the
+  marks weren't updated.
+- **Faster:** a tab tap that waited behind another switch reads once for
+  its dot instead of for up to 1.5 s. The switch before it has usually
+  removed that dot already (build 1074: 3 taps lost about 1.2 s each). If
+  the dot lands during the write, the after-write check still draws again.
+- **Tidied:** one `isMidiNotePath` for the menu and the tab taps.
+- **Left for the device:** a note just made is still read once by the list
+  write. Build 1073 suggests that first read can show the old note; 1074
+  laid Across in every time.
+
+### Result (build 1076, the owner's log)
+
+- **Measured:** 19 pen taps on the tabs; 19 switches, all done. 9 taps
+  waited behind a switch. 7 of those saw their dot on the one read; 2 didn't
+  (it was already gone) and lost about 0.1 s instead of 1.2 s.
+- **Measured:** the owner's ticks were taken in 4 times (6 tick strokes).
+  The ticked count went 2, 4, 6, 7, 8 and never dropped. The new guard
+  (tick strokes not found at the write) never fired.
+- **Measured (speed, for later):** the list write grows with the ticks on
+  show: 0.5 s with 5 marks, 1.3–1.6 s with 19 (2 grey lines and a hairline
+  per tick). A pen switch took 1.5 s with 2 ticks, 2.5 s with 8, and 3–4 s
+  when it also took in ink. The first Down after a restart spent 2.6 s
+  drawing the Down pictures (kept after that).
+- **Seen:** a 159×56 px stroke on one of the buttons, left alone (it isn't
+  tap-sized); every scan reads it.
+- **Not known from the log:** what the screen showed.
+
+## 2026-12-07 — Midi tabs, take 6: the dot goes first again; no timers
+
+Evidence: the owner's log (build 1073) and a screenshot ("no clues are
+showing for a long time at the start, and the clue swaps work much worse - i
+now need to refresh the page for it to act").
+
+- **Measured:** with the dot left on the tab, no pen switch showed on screen.
+  The log has 12 pen switches written and verified. The screenshot shows an
+  empty clue panel and both tabs white, with three dots. Build 1069 (list
+  first, dot second) failed the same way. Only "dot first, then the list"
+  (1070, 1072) has redrawn after a pen tap. Finger taps redraw either way.
+- **Measured:** the first pen tap waited 75 s. Its dot wasn't there at the
+  first read, and the 150 ms wait used a JS timer. The timer ran only when
+  the owner opened Puzzles, 145 ms after the button press. **A JS timer
+  doesn't run while the plugin's view is closed.**
+- **Measured:** on the Midi note just made again, the first read found 8
+  tick strokes in the clue panel. The write's own read a moment later found
+  none, so the switch stopped and no list was laid in. **Inference:** the
+  first read showed the old note at the same path.
+- **Decision:**
+  - A pen tap's dot goes first, in a small write of its own (the dots and our
+    hairline only), then the list. When there are ticks to take in, the dots
+    go with them, as in 1072.
+  - The wait for the dot is back-to-back reads (up to 15, at most 1.5 s), no
+    timer. If the dot lands during the switch anyway, the dot goes and the
+    list is written again.
+  - A note just made lays Across in without reading the owner's ticks.
+  - If the tick strokes a read saw are gone when the write looks again, the
+    page is read again once.
+  - Every tab tap that waited runs, even on the tab that just ran: its switch
+    removes its dot, so no dot waits long. Dots of taps that never ran are
+    removed by the next switch.
+- **Open:** a removed dot can still leave a grey square that stays (1072).
+  The owner's test of what clears it is still to come.
+- **Result (build 1074, owner: "looks good"):**
+  - Reopening the note removed the 18 dots 1073 had left, in one small write.
+    Then it laid in Across.
+  - 20 pen and 3 finger taps; all 24 switches were done, none ignored.
+    11 taps came during a switch, waited, and ran.
+  - The dot write takes 0.12–0.18 s and the list write 0.34–0.52 s. A pen
+    switch takes about 1 s from tap to done when the dot is there at once.
+  - Three taps that waited never saw their dot (15 reads, 1.1–1.2 s lost):
+    the switch before them had already removed it. A speed item for later.
+  - Two tick strokes were taken in on a finger switch, and the ticks followed
+    their list.
+
+## 2026-12-07 — Midi tabs, take 5: switches leave the pen's dots; quick taps wait
+
+Evidence: the owner's log (build 1072) and a screenshot ("clicks that
+shortly follow each other cause problems").
+
+- **Measured:** the screenshot (Down on show) has four grey squares on the
+  white ACROSS tab, about 48 px each. Each sits where a pen tap touched
+  ACROSS while Across was on show, and the plugin later removed that tap's
+  dot. Two squares still show the dot. They stayed through every later
+  switch, finger switches too.
+- **Measured:** four tab taps were dropped: one during Today's Midi, and three
+  within 2 s of a switch. The log shows more dots removed than taps logged,
+  so some taps during a running switch were dropped without a log line. A
+  dropped pen tap leaves its dot, and the next switch removed it.
+- **Inference:** removing a pen stroke can leave its patch on screen as it
+  looked at some moment, and later redraws don't clear it. The screenshot
+  ticks Down 2, 17 and 22, but the last write drew one grey tick in the Down
+  list. The other two may be the same kind of stuck patch, left where tick
+  strokes were removed.
+- **Decision:**
+  - A list switch no longer removes pen-tap dots from the buttons. CHECK and
+    REVEAL tidy them, as before; their dialog or the Puzzles view redraws the
+    page afterwards. Only the owner's tick strokes are removed during a
+    switch, in a write of their own as before. This takes back take 3's
+    choice: small black dots now gather on the tabs until CHECK, which
+    beats grey squares that stay.
+  - The tabs aren't debounced. A tab tap that comes while another tap runs
+    waits for it, then runs; only the latest waits. A tap on the tab whose
+    switch just ran is let go: its list is on show.
+  - If the pen's dot wasn't seen before the write but has landed by the end,
+    the list is written once more: that write removes no stroke, so it
+    redraws the page.
+- **Rejected for now:** forcing a full redraw after each switch. Nothing has
+  been tested yet that clears the squares. `reloadFile` drops unsaved ink, a
+  dialog needs a tap, and opening the Puzzles view flashes the screen. The
+  owner is asked what clears them on the device.
+
+## 2026-12-07 — Midi tabs, take 4: a pen tap waits for its own dot
+
+Evidence: the owner's log (build 1070) and photos.
+
+- **Measured:** the ticks follow their lists, as asked. Finger switches all
+  worked; pen switches nearly all. Two pen taps left a small grey square and
+  the old list. Pressing again worked.
+  - The first was the first pen tap: the page read found no tap dot, and
+    the next tap found two.
+  - The second fits the same story, as far as the log can tell: the dot
+    found then was an earlier, unlogged tap's (taps during a switch are
+    dropped without a log line), and the next tap found two.
+  - So: when the tap's own dot lands in the note during the switch, the
+    screen redraws only the dot's patch.
+- **Owner:** all else satisfactory. The eraser can erase the plugin's grey
+  ticks: before one switch, two of the plugin's lines (one grey tick) were
+  gone from the page.
+- **Decision:** after a pen tap on a tab, the switch first waits for that
+  tap's dot: a stroke among the six newest that starts within 24 px of where
+  the pen touched. It reads up to 10 times, 150 ms apart; then the two writes
+  run as before. If the dot never shows, the switch goes ahead, and the log
+  says so. A finger tap waits for nothing.
+- **Rejected:** a second redraw after every switch: it costs every tap
+  (finger too) about half a second, and wouldn't help when the dot lands
+  even later.
+
+## 2026-12-07 — Midi: the owner's ticks follow the list
+
+- **Owner:** wants to tick off the clues they've tried, with the pen. With one
+  list at a time, ink ticks stay where they were written when the list
+  changes (a placed picture can't cover ink), so they end up on the other
+  list.
+- **Decision (owner's choice, of three):** ticks follow the list.
+  - When the list is switched (or CHECK runs), a small stroke in a box of
+    the list on show is a tick: no larger than 120 px either way, centred
+    within 28 px of the box, started in the clue panel. It goes to the
+    nearest box.
+  - The plugin removes those strokes and remembers the ticks. It draws a
+    grey tick in each ticked box whenever that list is on show. CHECK's
+    black tick or cross wins in a box it judged.
+  - Ticking a grey tick again unticks it. So does erasing it (the eraser
+    can; build 1070).
+  - Only the strokes the first read saw are removed; one written since is
+    left alone. Other writing in the panel is never touched.
+- **Remembered on the page:** one white hairline per ticked clue in the right
+  margin (x 1856–1916; Across and Down in their own columns, placed by clue
+  number). Installing a build empties the plugin's folder, and the page
+  keeps them. Nothing is printed right of x = 1820 (tested on the widest
+  Midi).
+- **Order of writes (changes take 3):** first the tick strokes and any tap
+  dot go, with the list on show left as it is (its ticks now grey). Then the
+  other list goes in, in a write that removes no stroke, which is the kind
+  that redraws the page. If the first write fails, the switch stops, so ink
+  ticks never end up over the other list. If the second fails, the page
+  still shows a whole list.
+- **Rejected:** a tap on a clue to tick it (no ink touched, but each tap
+  takes 1–2 s and quick taps are slowed); printing both lists again (smaller
+  squares, a busier page).
+
+## 2026-12-05 — Midi tabs, take 3: the pen's dot goes in a write of its own
+
+Evidence: the owner's log (build 1068), three photos, and the build 1066 log
+read again.
+
+- **Measured:** finger taps on ACROSS / DOWN switch the list (no overlap,
+  the chosen tab dark grey). Pen taps run the same switch (logged as done,
+  and all the pictures were found again by position) but the screen keeps the
+  old list. All that changes is a small grey square where the pen touched:
+  the new tab's grey, seen through the redrawn patch. Every pen switch
+  removed the tap's dot in the same write as the pictures. No finger switch
+  had a dot, and every finger switch redrew the page. CHECK and REVEAL by pen
+  are redrawn when their dialog closes.
+- **Decision:** a tab switch writes the list, the tab and the marks with no
+  stroke removed. Then, in a second write, it removes any tap dot on a button
+  and replaces the hairline (a batch can't be empty). A finger tap has no dot,
+  so it gets one write.
+- **If the pen still doesn't redraw:** the cause is the pen itself (e.g. the
+  note not redrawing while the pen is near), not the dot. Finger taps work
+  meanwhile.
+- **Rejected:** `reloadFile` to force a redraw: it drops ink that hasn't
+  been saved. Leaving the dots until the next CHECK: black dots pile up on
+  the tabs.
+
+## 2026-12-05 — Midi tabs, take 2: a placed picture's white is see-through
+
+Evidence: the owner's log (build 1066) and photo after tapping DOWN.
+
+- **Measured:** the switch itself worked (0.5–0.6 s per tab tap, pictures
+  found again by position), but the Down list showed through the printed
+  Across one, and both tabs went black. A placed picture's pure white is
+  see-through on the Manta; its other pixels cover the page (this also
+  explains the M3.2 photo: the faded Wordle keys' grey letters sat over the
+  printed black ones). **Decision:** new Midi pages (layout version 3,
+  `midi-L3c…`) print the clue panel empty; the list on show is laid into it
+  as a picture (Across when the note opens; the ACROSS tab lays it in if
+  the note wasn't ready), and the chosen tab gets a dark grey picture (no
+  white in it). Version 2 pages (one build) can't switch: a tab tap or a
+  CHECK clears their Down pictures, and the dialog says to make the Midi
+  again.
+- **Recognition at 153 px squares:** a full 10×9 Midi read with one square
+  unread and nothing misread; solved on the second CHECK.
+
+## 2026-12-05 — Not planned: Spelling Bee, Strands, Letter Boxed
+
+- **Decision (owner):** no Spelling Bee, no Strands and no Letter Boxed;
+  the owner plays them on the phone.
+
+## 2026-12-05 — Midi device results; one list at a time (layout 2)
+
+Evidence: the owner's log (build 1065) and a photo of the Midi page.
+
+- **Result:** Today's Midi fetched (252 ms), drew its 10×9 page (1.0 s +
+  4.4 s encode), and solved after the owner fixed misreads at the prompt.
+  A CHECK reads 35 entries in about 22 s. The Mini still works and was
+  downloaded again after the update.
+- **Owner:** the squares (130 px) are a little small for good recognition,
+  and all clues on the page don't look pleasant: switch between Across and
+  Down. **Decision:** new Midi pages (layout version 2, `midi-L2c…`) print
+  the Across list in a panel below a larger grid (153 px squares for a
+  10×9 Midi; clue text 28 px). **ACROSS** and **DOWN** tabs sit between
+  REVEAL and CHECK; DOWN lays two pictures over the page (the Down list,
+  and the tabs with DOWN chosen), drawn on the device and found again by
+  position; ACROSS removes them. Ticks and crosses show for the list on
+  show; CHECK keeps the list on show; the dialog lists every wrong entry.
+  Midi pages made before keep every clue (version 1) and still work.
+
+## 2026-12-05 — The Midi, on one page
+
+- **Owner's request:** the Midi before Minute Cryptic.
+- **Measured (cloud session, shape only):** `v6/puzzle/midi.json` and
+  `midi/<date>.json` answer without the token in the Mini's shape; that
+  day 10×9 with 35 clues.
+- **Decision (owner's choice, of one page or grid + clue page):** one page.
+  Squares shrink from 130 px in 5 px steps (not below 100 px) and clue text
+  from 28 to 24 px until the clues, flowing Across then Down through two
+  columns, end above the buttons. The Mini's page is unchanged (its
+  template is byte-for-byte the same). Plan: `docs/MIDI-PLAN.md`.
+- **Next (owner's idea):** explore switching the clue area between Across
+  and Down on the one page.
+- **Review (one lane):** no Mini regressions. Fixed: a Midi's template
+  name records its layout (`midi-L1c<square>s<style>-…`) and CHECK uses it,
+  since the square size depends on the clue text (a later build or a
+  corrected clue in a re-downloaded feed would otherwise shift the
+  squares); grids needing squares under 100 px are refused; tick boxes at
+  least 30 px; the column split makes the taller column shortest; REVEAL's
+  answer list scrolls with Done at the top; log labels say Midi.
+  **Watch on the device:** strokes under 15×15 px are dropped as dots; at
+  the Midi's smaller squares a short stroke could be dropped.
+
 ## 2026-12-05 — M3.5 device results: Wordle done
 
 Evidence: the owner's log (build 1058) and a photo of the Mini's prompt.
@@ -467,7 +735,9 @@ re-run and M1 test on the owner's Manta).
 
 - **Decision (owner's choice):** Tidy pen-tap dots: strokes under 15 px
   inside a printed button area are removed together with our marks whenever
-  CHECK or REVEAL redraws them. No other ink is ever touched.
+  CHECK or REVEAL redraws them. No other ink is ever touched. (Owner's
+  change, 2026-12-07: on a Midi with one list at a time, ticks in the clue
+  boxes are taken in too; see that entry.)
 
 - **Decision:** Drop the "fineliner" recognition experiment.
 - **Why:** 0 of 52 squares read differently: the firmware ignores a pen

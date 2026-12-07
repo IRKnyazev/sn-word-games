@@ -179,12 +179,10 @@ Requires firmware Chauvet **3.30.45 or later**; developed on 3.31.45.
 
 | Game | Template shows | You do | CHECK does | Phase |
 |---|---|---|---|---|
-| Mini / Midi | Grid, clues | Write letters | Reads squares; ✓/✗ per word; REVEAL square/word/all | M1–M2 |
+| Mini / Midi | Grid, clues (the Midi: one list at a time, ACROSS / DOWN tabs) | Write letters; tick clues with the pen (the Midi's ticks follow the list) | Reads squares; asks "Is this what you wrote?"; ✓/✗ per word; REVEAL square/word/all | M1–M2; Midi after M3 |
 | Wordle | Legend, 6 rows × 5 squares, keyboard, CHECK, REVEAL | Write a guess per row, tap CHECK | Reads each row, scores it (no word list), shades squares and tried keys with grey pictures; REVEAL shows the answer on screen | M3 |
 | Crossword | Grid page + clues page | Same as Mini | Same | M4 |
 | Minute Cryptic | Clue + letter boxes + HINT | Write the answer | Check; hints one step at a time | after M3 (website's own data) |
-| Spelling Bee | Hive + ruled lines | One word per line | Reads lines, scores, rank | M5 |
-| Strands / Letter Boxed | Letter grid / square | Draw lines through letters | Maps the path → letters | M5 (needs stroke paths, not OCR) |
 | Connections | 4×4 words | Circle or tick 4 words, tap SUBMIT | Maps marks → words | M5 (or the plugin UI) |
 
 ## 5. Unknowns (answered by M0)
@@ -213,7 +211,7 @@ fineliner pen type before recognising helps single letters.
 - **M2 — Live Mini.** NYT fetch (NYT-S cookie entered once, stored privately).
 - **M3 — Wordle.** Today's Wordle, grey tiles, no guess refused (M3.1, in test).
 - **M4 — Full crossword**, clues on a separate page; maybe the floating clue bar.
-- **M5 — Spelling Bee, Strands, Letter Boxed, Connections.**
+- **M5 — Connections.** (Spelling Bee, Strands and Letter Boxed: not planned, owner's choice.)
 - **Minute Cryptic:** after M3, from the website's own data (owner's choice,
   2026-11-29; see DECISIONS). The address that loads the puzzle is still
   to be captured.
@@ -232,6 +230,9 @@ Not built yet; each needs its own plan and the owner's go-ahead.
   game by the owner), and sending the NYT-S token, which today's rule
   forbids: the owner changes that rule first, and only with a client that
   never follows a redirect to another host. The NYT's terms in mind.
+- **Faster, more seamless responses** (owner): less delay after every tap
+  (a Midi CHECK takes about 22 s, a tab switch 1.5–3.5 s). Worked on once a
+  good working version exists.
 - **Harden every user flow** with a thorough walk-through before release:
   e.g. CHECK on an older Wordle, after an update, offline, on a page added
   to a game note, with the saved copy gone.

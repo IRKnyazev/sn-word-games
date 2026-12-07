@@ -11,6 +11,15 @@
  */
 import {PUZZLE_TEMPLATES} from '../assets/templates.generated';
 import {
+  inkTicks,
+  nextTicked,
+  sameStroke,
+  ticksFromMemory,
+  TICK_MEMORY_ZONE,
+  type InkStroke,
+} from '../games/ticks';
+import {
+  anchorMark,
   checkSummary,
   inMarkZone,
   judgePuzzle,
@@ -19,13 +28,20 @@ import {
 } from '../games/mini';
 import {
   boundsOfPoints,
+  contains,
   containsRect,
   outset,
   type Point,
   type Rect,
   type Size,
 } from '../layout/geometry';
-import {miniLayout, type MiniLayout} from '../layout/mini';
+import {
+  MIDI_TAB_ZONES,
+  miniLayout,
+  overlayLayout,
+  type MidiFixed,
+  type MiniLayout,
+} from '../layout/mini';
 import {MANTA_PAGE} from '../layout/probe';
 import {assignStrokes, type StrokeBox} from '../ink/assign';
 import {detectFrameFromMany, toPagePx} from '../ink/frame';
@@ -54,7 +70,12 @@ import {
   recogniseResilient,
   type RecogniseOutcome,
 } from '../recognise/resilient';
-import {noteDir} from '../sdk/paths';
+import {GLYPH_SETS} from '../assets/glyphs.generated';
+import {encodeBase64} from '../render/base64';
+import {GlyphLibrary} from '../render/glyphs';
+import {contentId10, encodeGreyAsRgbPng} from '../render/png';
+import {renderLayout} from '../render/raster';
+import {noteDir, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import type {ProbeContext} from '../probes/context';
@@ -67,17 +88,19 @@ import {emptyState, type PuzzleState} from '../state/store';
 const TAG = 'mini';
 
 export function puzzleNotePath(
-  p: Pick<GridPuzzle, 'id'>,
+  p: Pick<GridPuzzle, 'id'> & {kind?: GridPuzzle['kind']},
   root: string,
 ): string {
-  return `${noteDir(root)}/Mini - ${p.id}.note`;
+  return `${noteDir(root)}/${p.kind === 'midi' ? 'Midi' : 'Mini'} - ${
+    p.id
+  }.note`;
 }
 
 /** The puzzle id a note path belongs to, or null. */
 export function puzzleIdFromPath(
   path: string | null | undefined,
 ): string | null {
-  const m = /\/Note\/SupernotePuzzles\/Mini - ([A-Za-z0-9_-]+)\.note$/i.exec(
+  const m = /\/Note\/SupernotePuzzles\/Mi[nd]i - ([A-Za-z0-9_-]+)\.note$/i.exec(
     path ?? '',
   );
   return m ? m[1] : null;
@@ -88,8 +111,21 @@ export function puzzleIdFromTemplate(name: unknown): string | null {
   if (typeof name !== 'string') {
     return null;
   }
-  const m = /mini-([A-Za-z0-9_-]+?)-[0-9a-f]{10}$/.exec(name);
+  const m = /mi[nd]i-(?:L\d+c\d+s\d-)?([A-Za-z0-9_-]+?)-[0-9a-f]{10}$/.exec(
+    name,
+  );
   return m ? m[1] : null;
+}
+
+/** A Midi's printed layout, from its template's name ("midi-L1c120s1-…"). */
+export function midiLayoutFromTemplate(name: unknown): MidiFixed | null {
+  if (typeof name !== 'string') {
+    return null;
+  }
+  const m = /midi-L(\d)c(\d+)s(\d)-/.exec(name);
+  return m
+    ? {version: Number(m[1]), cell: Number(m[2]), style: Number(m[3])}
+    : null;
 }
 
 export function isPuzzleNotePath(path: string | null | undefined): boolean {
@@ -182,7 +218,15 @@ export async function currentPuzzlePage(
     sizeRes.ok && sizeRes.value?.width > 0
       ? {width: sizeRes.value.width, height: sizeRes.value.height}
       : MANTA_PAGE;
-  return {path, page, size, puzzle, layout: miniLayout(puzzle, size)};
+  // A Midi's layout as printed, when its template says (see MidiFixed).
+  const fixed = typeof name === 'string' ? midiLayoutFromTemplate(name) : null;
+  return {
+    path,
+    page,
+    size,
+    puzzle,
+    layout: miniLayout(puzzle, size, fixed ?? undefined),
+  };
 }
 
 export interface ReadResult {
@@ -508,15 +552,484 @@ export interface MarksTarget {
   page: number;
   buttons: Rect[];
   isOurs(i: ElementInfo): boolean;
+  /**
+   * Where the owner's ticks may be (a Midi's clue panel): strokes that
+   * start here are read in full when a scan asks for ink.
+   */
+  ink?: Rect;
 }
 
 export function miniTarget(w: PuzzlePage): MarksTarget {
+  const tabs = w.layout.cluePanel ? MIDI_TAB_ZONES : [];
   return {
     path: w.path,
     page: w.page,
-    buttons: w.layout.page.zones.map(z => outset(z.rect, 4)),
-    isOurs: i => isOurMark(w, i),
+    buttons: [...w.layout.page.zones, ...tabs].map(z => outset(z.rect, 4)),
+    isOurs: i => isOurMark(w, i) || isPanelPicture(w, i),
   };
+}
+
+const sameRect = (a: Rect, b: Rect) =>
+  Math.abs(a.left - b.left) <= 2 &&
+  Math.abs(a.top - b.top) <= 2 &&
+  Math.abs(a.right - b.right) <= 2 &&
+  Math.abs(a.bottom - b.bottom) <= 2;
+
+/**
+ * A picture laid over a Midi's clue panel or tabs (Down on show). Found by
+ * position, as the note keeps its own copy of a picture (M3.1).
+ */
+export function isPanelPicture(w: PuzzlePage, i: ElementInfo): boolean {
+  const cp = w.layout.cluePanel;
+  return (
+    !!cp &&
+    i.type === ELEMENT_TYPE.picture &&
+    i.bounds !== null &&
+    (i.numInPage ?? 0) >= 1 &&
+    (i.layer === undefined || i.layer === 0) &&
+    (sameRect(i.bounds, cp.rect) ||
+      (cp.version === 2
+        ? sameRect(i.bounds, cp.tabsRect)
+        : sameRect(i.bounds, cp.tabs.across.rect) ||
+          sameRect(i.bounds, cp.tabs.down.rect)))
+  );
+}
+
+/**
+ * Which list a Midi page shows now: on version 3 pages, the list whose tab
+ * carries the chosen tab's picture (Across if none). Version 2 pages always
+ * show Across now (their Down picture couldn't hide the printed list).
+ */
+export function shownList(
+  w: PuzzlePage,
+  ours: readonly ElementInfo[],
+): 'across' | 'down' {
+  const cp = w.layout.cluePanel;
+  if (!cp || cp.version === 2) {
+    return 'across';
+  }
+  return ours.some(
+    i =>
+      i.type === ELEMENT_TYPE.picture &&
+      i.bounds !== null &&
+      sameRect(i.bounds, cp.tabs.down.rect),
+  )
+    ? 'down'
+    : 'across';
+}
+
+const panelPaths = new Map<string, string>();
+
+/**
+ * The list on show and its chosen tab, as two pictures drawn on the device
+ * once and kept (version 3 pages; none on version 2).
+ */
+async function panelPictures(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  shown: 'across' | 'down',
+): Promise<ElementLike[] | null> {
+  const cp = w.layout.cluePanel;
+  if (!cp || cp.version === 2) {
+    return [];
+  }
+  const out: ElementLike[] = [];
+  for (const [what, shapes, rect] of [
+    [`list-${shown}`, cp.lists[shown], cp.rect],
+    [`tab-${shown}`, cp.tabs[shown].shapes, cp.tabs[shown].rect],
+  ] as const) {
+    const k = `${w.puzzle.id}-${what}-${rect.top}-${rect.bottom}`;
+    let path = panelPaths.get(k);
+    if (!path || !(await ctx.files.exists(path))) {
+      ctx.state.heartbeat(ctx.now());
+      panelGlyphs ??= new GlyphLibrary(GLYPH_SETS);
+      const c = renderLayout(overlayLayout(shapes, rect), panelGlyphs);
+      const png = encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+      const root = ctx.files.externalRoot;
+      path = `${templateDir(root)}/mpanel-${contentId10(png)}.png`;
+      if (!(await ctx.files.exists(path))) {
+        await ctx.files.mkdir(templateDir(root));
+        await ctx.files.writeBase64(path, encodeBase64(png));
+      }
+      panelPaths.set(k, path);
+    }
+    const el = await ctx.sdk.createPictureElement(path, rect, w.page);
+    if (!el.ok) {
+      ctx.log.warn(TAG, `panel picture failed (${el.code ?? '-'})`);
+      ctx.sdk.recycle(out);
+      return null;
+    }
+    out.push(el.value);
+  }
+  return out;
+}
+
+let panelGlyphs: GlyphLibrary | null = null;
+
+/** Geometry marks, plus the Down list's pictures when Down is on show. */
+async function createPageMarks(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  marks: readonly MarkSpec[],
+  shown: 'across' | 'down',
+): Promise<ElementLike[]> {
+  const pics = await panelPictures(ctx, w, shown);
+  if (pics === null) {
+    return [];
+  }
+  return [...pics, ...(await createGeometry(ctx, w.page, marks))];
+}
+
+/** A Midi page with one list at a time: the owner's ticks follow the list. */
+const hasTicks = (w: PuzzlePage) => w.layout.cluePanel?.version === 3;
+
+/** miniTarget, plus the clue panel as the ink zone on such a Midi. */
+export function tickTarget(w: PuzzlePage): MarksTarget {
+  const cp = w.layout.cluePanel;
+  return cp?.version === 3 ? {...miniTarget(w), ink: cp.rect} : miniTarget(w);
+}
+
+export interface Ticks {
+  ticked: Set<string>;
+  /** The owner's tick strokes to take off the page. */
+  harvest: InkStroke[];
+}
+
+/**
+ * The owner's ticks on a scanned page (ticks.ts): remembered by the margin
+ * hairlines, less the grey ticks erased from the list on show, toggled by
+ * the ink ticks in its boxes (with `harvest`; the scan must have read ink).
+ */
+export function ticksOnPage(
+  w: PuzzlePage,
+  found: PageMarks,
+  shown: 'across' | 'down',
+  harvest: boolean,
+): Ticks {
+  const lines = found.ours.filter(
+    i =>
+      i.type === ELEMENT_TYPE.geometry &&
+      i.penColor === 0xfe &&
+      i.bounds !== null &&
+      containsRect(TICK_MEMORY_ZONE, i.bounds),
+  );
+  const remembered = ticksFromMemory(
+    w.puzzle,
+    lines.map(i => i.bounds as Rect),
+  );
+  const boxes = new Map(
+    w.puzzle.entries
+      .filter(e => e.direction === shown && w.layout.clueBoxes[e.id])
+      .map(e => [e.id, w.layout.clueBoxes[e.id]] as const),
+  );
+  const marked = new Set(
+    [...boxes]
+      .filter(([, b]) =>
+        found.ours.some(
+          i =>
+            i.type === ELEMENT_TYPE.geometry &&
+            i.bounds !== null &&
+            containsRect(outset(b, 4), i.bounds),
+        ),
+      )
+      .map(([id]) => id),
+  );
+  const hits = harvest
+    ? inkTicks(boxes, found.ink)
+    : new Map<string, InkStroke[]>();
+  return {
+    ticked: nextTicked({
+      remembered,
+      shown: new Set(boxes.keys()),
+      marked,
+      inked: hits.keys(),
+    }),
+    harvest: [...hits.values()].flat(),
+  };
+}
+
+/**
+ * ACROSS or DOWN on a Midi page with one list at a time: shows that list
+ * (the Down list is laid over the printed Across one) and redraws the
+ * ticks and crosses for it. Returns '' when done, else why not.
+ */
+export async function switchClues(
+  ctx: ProbeContext,
+  to: 'across' | 'down',
+  opts: {
+    /** Where a pen tap touched (its dot is waited for, then removed). */
+    penAt?: Point;
+    /** The note was just made: nothing of the owner's is on it yet. */
+    fresh?: boolean;
+    /**
+     * The tap waited behind another switch, which has usually taken its dot
+     * out already: one read, no wait (build 1074: 1.2 s lost each time).
+     */
+    waited?: boolean;
+  } = {},
+): Promise<string> {
+  const w = await currentPuzzlePage(ctx);
+  if (typeof w === 'string') {
+    return w;
+  }
+  if (!w.layout.cluePanel) {
+    // An older Midi with every clue printed: nothing to switch.
+    ctx.log.info(TAG, 'switch: this page shows every clue');
+    return '';
+  }
+  // Version 2 pages (one build only) can't switch; writing clears the Down
+  // pictures they may carry.
+  const old = w.layout.cluePanel.version === 2;
+  if (old) {
+    to = 'across';
+  }
+  const label = to === 'down' ? 'Down' : 'Across';
+  const dotSeen =
+    opts.penAt && hasTicks(w)
+      ? await waitForTapDot(ctx, w, opts.penAt, opts.waited ? 1 : TAP_DOT_TRIES)
+      : true;
+  const fresh = opts.fresh === true;
+  let shown = await showList(ctx, w, to, fresh);
+  if (shown.kind === 'read again') {
+    // A read right after a note opens can show the note open before it
+    // (build 1073: 8 tick strokes on a note just made).
+    ctx.log.info(
+      TAG,
+      "switch: the tick strokes read weren't there to take in; reading again",
+    );
+    shown = await showList(ctx, w, to, fresh);
+  }
+  if (shown.kind === 'read again') {
+    return `Couldn't take in your ticks, so the ${label} clues weren't shown. Try again.`;
+  }
+  if (shown.kind === 'stopped') {
+    return shown.why;
+  }
+  if (
+    !dotSeen &&
+    opts.penAt &&
+    written(shown.outcome) &&
+    (await hasStrokeStartingAt(ctx, w, opts.penAt))
+  ) {
+    // The dot landed during the switch, and the screen kept the old list
+    // (build 1070). Again: the dot out, then the list.
+    ctx.log.info(TAG, "switch: the pen's dot landed during it; drawing again");
+    const again = await showList(ctx, w, to, fresh);
+    if (again.kind === 'written') {
+      shown = again;
+    }
+  }
+  ctx.log.info(
+    TAG,
+    `switch to ${to}: ${shown.outcome}`,
+    shown.ticked === undefined ? undefined : {ticked: shown.ticked},
+  );
+  if (old) {
+    return "This Midi page was made by an earlier build and can't switch lists. Delete the note and open Today's Midi again.";
+  }
+  return written(shown.outcome) ? '' : `Couldn't show the ${label} clues.`;
+}
+
+const written = (o: MarksOutcome) => o === 'done' || o === 'unverified';
+
+type Shown =
+  | {kind: 'written'; outcome: MarksOutcome; ticked?: number}
+  | {kind: 'stopped'; why: string}
+  /** The tick strokes the read saw weren't there to take in. */
+  | {kind: 'read again'};
+
+/**
+ * One go at showing a list: reads the page, takes in the owner's ticks and
+ * removes pen-tap dots, then writes the list.
+ *
+ * After a pen tap, a write is redrawn on screen only once a stroke has been
+ * removed (builds 1069 and 1073: the list written with the dot left on the
+ * tab, and the screen didn't change; finger taps, with no dot, redraw). A
+ * write that removes a stroke redraws only that stroke's patch (1066, 1068).
+ * So the strokes go first, with the list on show left as it is (its ticks
+ * now grey), and the new list goes in a second write that removes none.
+ * Either write failing leaves a whole page.
+ */
+async function showList(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  to: 'across' | 'down',
+  fresh: boolean,
+): Promise<Shown> {
+  const label = to === 'down' ? 'Down' : 'Across';
+  const ticking = hasTicks(w) && !fresh;
+  const found = fresh
+    ? null
+    : await scanMarks(ctx, tickTarget(w), {dots: true, ink: ticking});
+  if (ticking && !found) {
+    // Writing without knowing the ticks would forget them.
+    return {
+      kind: 'stopped',
+      why: `Couldn't read the page, so the ${label} clues weren't shown. Try again.`,
+    };
+  }
+  const state = await loadStateOrNull(ctx, w);
+  const revealed = new Set([
+    ...(state?.revealed ?? []),
+    ...revealedFrom(w, found?.ours ?? []),
+  ]);
+  const from = shownList(w, found?.ours ?? []);
+  // The owner's ticks in the list on show are taken in.
+  const ticks = ticking && found ? ticksOnPage(w, found, from, true) : null;
+  const marks = (list: 'across' | 'down') => () =>
+    createPageMarks(
+      ctx,
+      w,
+      marksFor(
+        w.puzzle,
+        w.layout,
+        state?.lastCheck ?? null,
+        revealed,
+        list,
+        ticks?.ticked,
+      ),
+      list,
+    );
+  const harvest = ticks?.harvest ?? [];
+  if (found && harvest.length > 0) {
+    const tidied = await writeMarks(ctx, tickTarget(w), marks(from), {
+      onlyIfTapMarks: true,
+      removeInk: harvest,
+    });
+    ctx.log.info(
+      TAG,
+      `switch: took in ${harvest.length} tick strokes and the tap dots: ${tidied}`,
+    );
+    if (tidied === 'no tap marks') {
+      return {kind: 'read again'};
+    }
+    if (tidied !== 'done') {
+      // The ticks are still ink; showing the other list now would leave
+      // them over it.
+      return {
+        kind: 'stopped',
+        why: `Couldn't take in your ticks, so the ${label} clues weren't shown. Try again.`,
+      };
+    }
+  } else if (found && found.dots > 0) {
+    // Only the dots and our hairline (a batch can't be empty): a small,
+    // quick write.
+    const tidied = await writeMarks(
+      ctx,
+      hairlineTarget(w),
+      () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+      {onlyIfTapMarks: true},
+    );
+    ctx.log.info(TAG, `switch: removed the tap dots: ${tidied}`);
+  }
+  const outcome = await writeMarks(ctx, miniTarget(w), marks(to), {
+    verify: true,
+    keepDots: true,
+  });
+  return {kind: 'written', outcome, ticked: ticks?.ticked.size};
+}
+
+/** Only our white hairline: tidying tap dots leaves every other mark. */
+function hairlineTarget(w: PuzzlePage): MarksTarget {
+  const zone = outset(w.layout.anchorZone, 4);
+  return {
+    ...miniTarget(w),
+    isOurs: i =>
+      isOurMark(w, i) &&
+      i.penColor === 0xfe &&
+      i.bounds !== null &&
+      containsRect(zone, i.bounds),
+  };
+}
+
+/**
+ * A pen tap's dot lands in the note some time after the pen lifts. If it
+ * lands while the list is being switched, the screen redraws only the dot's
+ * patch (build 1070: the two taps whose own dot wasn't there yet when the
+ * page was read left a grey square and the old list). So a pen tap waits
+ * for its dot, a stroke starting where the pen touched: up to TAP_DOT_TRIES
+ * reads, back to back, for at most TAP_DOT_WAIT_MS. Only the newest strokes
+ * are looked at. No timer: a JS timer doesn't run while the plugin's view is
+ * closed (build 1073: a 150 ms wait took 75 s, until Puzzles was opened).
+ */
+export const TAP_DOT_TRIES = 15;
+const TAP_DOT_WAIT_MS = 1500;
+const TAP_DOT_NEAR_PX = 24;
+
+async function waitForTapDot(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  at: Point,
+  tries: number,
+): Promise<boolean> {
+  const t0 = ctx.now();
+  let reads = 0;
+  while (reads < tries) {
+    reads++;
+    if (await hasStrokeStartingAt(ctx, w, at)) {
+      if (reads > 1) {
+        ctx.log.info(
+          TAG,
+          `switch: the pen's dot came after ${
+            ctx.now() - t0
+          } ms (${reads} reads)`,
+        );
+      }
+      return true;
+    }
+    if (ctx.now() - t0 >= TAP_DOT_WAIT_MS) {
+      break;
+    }
+  }
+  ctx.log.info(
+    TAG,
+    `switch: the pen's dot not seen after ${
+      ctx.now() - t0
+    } ms (${reads} reads)`,
+  );
+  return false;
+}
+
+async function hasStrokeStartingAt(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  at: Point,
+): Promise<boolean> {
+  const r = await ctx.sdk.getElements(w.page, w.path);
+  if (!r.ok) {
+    return false;
+  }
+  try {
+    const newest = r.value
+      .filter(
+        el =>
+          el.type === ELEMENT_TYPE.stroke &&
+          (el.layerNum === undefined || el.layerNum === 0) &&
+          (el.numInPage ?? 0) >= 1,
+      )
+      .sort((a, b) => (b.numInPage ?? 0) - (a.numInPage ?? 0))
+      .slice(0, 6);
+    for (const el of newest) {
+      try {
+        const [p0] = (await el.stroke?.points?.getRange(0, 1)) ?? [];
+        if (p0 && Math.hypot(p0.x - at.x, p0.y - at.y) <= TAP_DOT_NEAR_PX) {
+          return true;
+        }
+      } catch {
+        // Unreadable: not the dot.
+      }
+    }
+    return false;
+  } finally {
+    ctx.sdk.recycle(r.value);
+  }
+}
+
+export interface ScanOptions {
+  /** Find pen-tap marks on the buttons (they go into `nums`). */
+  dots: boolean;
+  /** Read the strokes that start in the target's ink zone. */
+  ink?: boolean;
 }
 
 export interface PageMarks {
@@ -529,6 +1042,8 @@ export interface PageMarks {
   /** Our marks, described (bounds, colours). */
   ours: ElementInfo[];
   dots: number;
+  /** Strokes that start in the ink zone (with `ink`); not in `nums`. */
+  ink: InkStroke[];
 }
 
 /** Mini squares that already carry a grey reveal triangle. */
@@ -562,15 +1077,16 @@ const TAP_MARK_MAX_POINTS = 400;
 interface StrokeShape {
   bounds: Rect;
   points: number;
+  first: Point;
 }
 
 /**
  * Bounds and point count of a stroke if it is short enough to be a tap mark
  * (the point count is checked before any points are read).
  */
-async function tapShape(
+async function strokeShape(
   el: ElementLike,
-  buttons: readonly Rect[],
+  zones: readonly Rect[],
 ): Promise<StrokeShape | null> {
   const acc = el.stroke?.points;
   if (!acc || typeof acc.size !== 'function') {
@@ -581,12 +1097,12 @@ async function tapShape(
     if (!(n > 0) || n > TAP_MARK_MAX_POINTS) {
       return null;
     }
-    // Strokes that don't start on a button (nearly all handwriting) are not
-    // read any further.
+    // Strokes that don't start on a button or in the clue panel (nearly all
+    // handwriting) are not read any further.
     const [p0] = await acc.getRange(0, 1);
     if (
       !p0 ||
-      !buttons.some(
+      !zones.some(
         z =>
           p0.x >= z.left &&
           p0.x <= z.right &&
@@ -597,7 +1113,7 @@ async function tapShape(
       return null;
     }
     const b = boundsOfPoints(await acc.getRange(0, n));
-    return b ? {bounds: b, points: n} : null;
+    return b ? {bounds: b, points: n, first: p0} : null;
   } catch {
     // A stroke we can't read is never treated as a tap mark.
     return null;
@@ -606,14 +1122,15 @@ async function tapShape(
 
 /**
  * Finds our marks on the page, plus pen-tap marks inside the printed buttons
- * (owner's decision of 2026-11-28: tidy them). Never touches any other
- * stroke; of strokes that don't start on a button only the first point is
- * read.
+ * (owner's decision of 2026-11-28: tidy them) and, with `ink`, the strokes
+ * that start in the target's ink zone (the owner's ticks; ticks.ts). Never
+ * touches any other stroke; of strokes that start elsewhere only the first
+ * point is read.
  */
 export async function scanMarks(
   ctx: ProbeContext,
   t: MarksTarget,
-  opts: {dots: boolean} = {dots: true},
+  opts: ScanOptions = {dots: true},
 ): Promise<PageMarks | null> {
   const elRes = await ctx.sdk.getElements(t.page, t.path);
   if (!elRes.ok) {
@@ -627,10 +1144,13 @@ export async function scanMarks(
     );
     const infos = await describeAll(candidates, 10);
     const ours = infos.filter(i => t.isOurs(i));
-    const buttons = t.buttons;
+    const buttons = opts.dots ? t.buttons : [];
+    const inkZone = opts.ink ? t.ink : undefined;
+    const zones = inkZone ? [...buttons, inkZone] : buttons;
     const dots: number[] = [];
+    const ink: InkStroke[] = [];
     const kept: string[] = [];
-    for (const el of opts.dots ? elRes.value : []) {
+    for (const el of zones.length > 0 ? elRes.value : []) {
       if (
         el.type !== ELEMENT_TYPE.stroke ||
         (el.layerNum !== undefined && el.layerNum !== 0) ||
@@ -638,8 +1158,19 @@ export async function scanMarks(
       ) {
         continue;
       }
-      const shape = await tapShape(el, buttons);
-      if (!shape || !buttons.some(z => containsRect(z, shape.bounds))) {
+      const shape = await strokeShape(el, zones);
+      if (!shape) {
+        continue;
+      }
+      if (inkZone && contains(inkZone, shape.first)) {
+        ink.push({
+          num: el.numInPage as number,
+          bounds: shape.bounds,
+          points: shape.points,
+        });
+        continue;
+      }
+      if (!buttons.some(z => containsRect(z, shape.bounds))) {
         continue;
       }
       const wPx = Math.round(shape.bounds.right - shape.bounds.left);
@@ -663,6 +1194,7 @@ export async function scanMarks(
       marks: ours.map(i => i.numInPage as number),
       ours,
       dots: dots.length,
+      ink,
       allNums: elRes.value
         .map(el => el.numInPage ?? 0)
         .filter(n => n >= 1)
@@ -687,6 +1219,7 @@ const sameNums = (a: readonly number[], b: readonly number[]) =>
 async function scanStable(
   ctx: ProbeContext,
   w: MarksTarget,
+  opts: ScanOptions = {dots: true},
 ): Promise<PageMarks | null> {
   const listNow = async () => {
     const r = await ctx.sdk.getElementNumList(w.path, w.page);
@@ -694,19 +1227,19 @@ async function scanStable(
       ? [...r.value].sort((a, b) => a - b)
       : null;
   };
-  const first = await scanMarks(ctx, w);
+  const first = await scanMarks(ctx, w, opts);
   if (!first) {
     return null;
   }
   const v1 = await listNow();
   if (v1 === null) {
     ctx.log.warn(TAG, 'marks: no element list; not tidying tap dots');
-    return {...first, nums: first.marks, dots: 0};
+    return {...first, nums: first.marks, dots: 0, ink: []};
   }
   if (sameNums(v1, first.allNums)) {
     return first;
   }
-  const second = await scanMarks(ctx, w);
+  const second = await scanMarks(ctx, w, opts);
   const v2 = await listNow();
   if (!second || v2 === null) {
     return null;
@@ -723,7 +1256,7 @@ async function scanStable(
         scanned: second.allNums.length,
       },
     );
-    return {...second, nums: second.marks, dots: 0};
+    return {...second, nums: second.marks, dots: 0, ink: []};
   }
   ctx.log.warn(TAG, 'marks: the page kept changing; not touching it');
   return null;
@@ -738,10 +1271,15 @@ export async function replaceMarks(
   ctx: ProbeContext,
   w: PuzzlePage,
   marks: MarkSpec[],
+  shown: 'across' | 'down' = 'across',
+  removeInk: readonly InkStroke[] = [],
 ): Promise<boolean> {
   return (
-    (await writeMarks(ctx, miniTarget(w), () =>
-      createGeometry(ctx, w.page, marks),
+    (await writeMarks(
+      ctx,
+      tickTarget(w),
+      () => createPageMarks(ctx, w, marks, shown),
+      {removeInk},
     )) === 'done'
   );
 }
@@ -782,7 +1320,13 @@ export async function writeMarks(
   ctx: ProbeContext,
   w: MarksTarget,
   create: () => Promise<ElementLike[]>,
-  opts: {onlyIfTapMarks?: boolean; verify?: boolean} = {},
+  opts: {
+    onlyIfTapMarks?: boolean;
+    verify?: boolean;
+    keepDots?: boolean;
+    /** The owner's ticks to take off the page (strokes seen by an earlier read). */
+    removeInk?: readonly InkStroke[];
+  } = {},
 ): Promise<MarksOutcome> {
   let created: ElementLike[] = [];
   try {
@@ -790,11 +1334,32 @@ export async function writeMarks(
     if (created.length === 0) {
       return 'failed';
     }
-    const found = await scanStable(ctx, w);
-    if (!found) {
+    const removeInk = opts.removeInk ?? [];
+    const scanned = await scanStable(ctx, w, {
+      dots: !opts.keepDots,
+      ink: removeInk.length > 0,
+    });
+    if (!scanned) {
       return 'failed';
     }
-    if (opts.onlyIfTapMarks && found.dots === 0) {
+    // Only strokes the earlier read saw: one written since is left alone.
+    const inkNums = scanned.ink
+      .filter(s => removeInk.some(r => sameStroke(r, s)))
+      .map(s => s.num);
+    // Every tick read earlier must go: one left as ink would be read again
+    // and untick its clue (the caller reads the page again).
+    const gone = removeInk.filter(
+      r => !scanned.ink.some(s => sameStroke(r, s)),
+    ).length;
+    if (gone > 0) {
+      ctx.log.info(
+        TAG,
+        `marks: ${gone} of ${removeInk.length} tick strokes read earlier weren't found; page left alone`,
+      );
+      return 'no tap marks';
+    }
+    const found = {...scanned, nums: [...scanned.nums, ...inkNums]};
+    if (opts.onlyIfTapMarks && found.dots === 0 && inkNums.length === 0) {
       ctx.log.info(TAG, 'marks: no tap marks to tidy; page left alone');
       return 'no tap marks';
     }
@@ -815,9 +1380,9 @@ export async function writeMarks(
         : await ctx.sdk.insertPageElements(created, w.page);
     ctx.log.info(
       TAG,
-      `marks: removed ${found.nums.length} (${found.dots} tap dots), added ${
-        created.length
-      }: ${withoutPaths(describe(res))}`,
+      `marks: removed ${found.nums.length} (${found.dots} tap dots${
+        inkNums.length > 0 ? `, ${inkNums.length} tick strokes` : ''
+      }), added ${created.length}: ${withoutPaths(describe(res))}`,
     );
     if (!res.ok) {
       return 'failed';
@@ -998,11 +1563,18 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     read.readings,
     ctx.date().getTime(),
   );
-  const onPage = await scanMarks(ctx, miniTarget(w), {dots: false});
+  const ticking = hasTicks(w);
+  const onPage = await scanMarks(ctx, tickTarget(w), {
+    dots: false,
+    ink: ticking,
+  });
   const revealed = new Set([
     ...state.revealed,
     ...revealedFrom(w, onPage?.ours ?? []),
   ]);
+  // A Midi keeps the list it shows, and takes in the owner's ticks.
+  const onShow = shownList(w, onPage?.ours ?? []);
+  const ticks = ticking && onPage ? ticksOnPage(w, onPage, onShow, true) : null;
   // Log statuses; letters only where they differ from the answer (the
   // owner's own wrong ink), never the answer itself.
   for (const [k, v] of Object.entries(result.cells)) {
@@ -1025,11 +1597,17 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
       );
     }
   }
-  const marked = await replaceMarks(
-    ctx,
-    w,
-    marksFor(w.puzzle, w.layout, result, revealed),
-  );
+  // Without a read of the page, writing would forget the owner's ticks.
+  const marked =
+    ticking && !ticks
+      ? false
+      : await replaceMarks(
+          ctx,
+          w,
+          marksFor(w.puzzle, w.layout, result, revealed, onShow, ticks?.ticked),
+          onShow,
+          ticks?.harvest,
+        );
   state.revealed = [...revealed];
   state.lastCheck = result;
   state.checks += 1;
@@ -1047,6 +1625,9 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     dots: read.dots,
     unassigned: read.unassigned,
     marked,
+    ...(ticks
+      ? {ticked: ticks.ticked.size, tickStrokes: ticks.harvest.length}
+      : {}),
   });
   return marked
     ? summary
@@ -1086,11 +1667,26 @@ export async function revealSquares(
   state.revealed = [...revealed];
   await saveState(ctx, state);
   ctx.log.info(TAG, `revealed ${keys.length} squares`, {total: revealed.size});
-  const ok = await replaceMarks(
-    ctx,
-    w,
-    marksFor(w.puzzle, w.layout, state.lastCheck, revealed),
-  );
+  const onPage = await scanMarks(ctx, miniTarget(w), {dots: false});
+  const shown = shownList(w, onPage?.ours ?? []);
+  const ticks =
+    hasTicks(w) && onPage ? ticksOnPage(w, onPage, shown, false) : null;
+  const ok =
+    hasTicks(w) && !ticks
+      ? false
+      : await replaceMarks(
+          ctx,
+          w,
+          marksFor(
+            w.puzzle,
+            w.layout,
+            state.lastCheck,
+            revealed,
+            shown,
+            ticks?.ticked,
+          ),
+          shown,
+        );
   return ok
     ? 'Revealed squares are marked with a grey triangle.'
     : "Couldn't update the marks on the page.";
@@ -1123,14 +1719,24 @@ export async function tidyTapMarks(
     return "Couldn't load this puzzle's saved state, so nothing was tidied.";
   }
   const revealed = new Set([...state.revealed, ...revealedFrom(w, found.ours)]);
+  const shown = shownList(w, found.ours);
+  const ticks = hasTicks(w) ? ticksOnPage(w, found, shown, false) : null;
   const outcome = await writeMarks(
     ctx,
     miniTarget(w),
     () =>
-      createGeometry(
+      createPageMarks(
         ctx,
-        w.page,
-        marksFor(w.puzzle, w.layout, state.lastCheck, revealed),
+        w,
+        marksFor(
+          w.puzzle,
+          w.layout,
+          state.lastCheck,
+          revealed,
+          shown,
+          ticks?.ticked,
+        ),
+        shown,
       ),
     {onlyIfTapMarks: true},
   );

@@ -82,6 +82,16 @@ async function currentGame(ctx: ProbeContext): Promise<Game | null> {
   return gameOf(path.value);
 }
 
+/** A Midi's note (its tabs switch the clue list). */
+export function isMidiNotePath(path: string): boolean {
+  return /\/Midi - [^/]+\.note$/.test(path);
+}
+
+async function isMidiOpen(ctx: ProbeContext): Promise<boolean> {
+  const path = await ctx.sdk.getCurrentFilePath();
+  return path.ok && isMidiNotePath(path.value);
+}
+
 /** CHECK on whichever game is open (the Mini's message if none is). */
 export async function checkGame(ctx: ProbeContext): Promise<string> {
   return (await currentGame(ctx)) === 'wordle'
@@ -96,9 +106,13 @@ export async function runCheck(ctx: ProbeContext): Promise<RunResult> {
         logSummary: false,
         ask: false,
       })
-    : runProbe(ctx, 'Mini CHECK', [PERMISSION.read], () => checkPuzzle(ctx), {
-        ask: false,
-      });
+    : runProbe(
+        ctx,
+        `${(await isMidiOpen(ctx)) ? 'Midi' : 'Mini'} CHECK`,
+        [PERMISSION.read],
+        () => checkPuzzle(ctx),
+        {ask: false},
+      );
 }
 
 /** The printed REVEAL button. */

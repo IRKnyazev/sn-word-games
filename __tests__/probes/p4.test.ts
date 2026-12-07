@@ -1,3 +1,4 @@
+import {MIDI_TAB_ZONES} from '../../src/layout/mini';
 import {probeZones} from '../../src/layout/probe';
 import {armP4, createMotionHandler} from '../../src/probes/p4';
 import {fail, fakeSdk, ok, testContext} from '../helpers/fakes';
@@ -193,5 +194,147 @@ describe('page buttons on puzzle notes', () => {
     await flush();
     expect(actions.reveal).toHaveBeenCalledTimes(1);
     expect(sdk.showDialog).not.toHaveBeenCalled();
+  });
+});
+
+describe('the Midi tabs', () => {
+  const MIDI =
+    '/storage/emulated/0/Note/SupernotePuzzles/Midi - nyt-midi-2026-11-29.note';
+  const MINI = '/storage/emulated/0/Note/SupernotePuzzles/Mini - sample-1.note';
+  const tabCentre = (id: string) => {
+    const r = MIDI_TAB_ZONES.find(z => z.id === id)!.rect;
+    return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2};
+  };
+  const page = (path: string, template: string) =>
+    fakeSdk({
+      getCurrentFilePath: async () => ok(path),
+      getNotePageTemplate: async () => ok({name: template, md5: 'x'}),
+    });
+
+  it('DOWN and ACROSS switch the list on a Midi, quietly', async () => {
+    const sdk = page(MIDI, 'user_midi-L2c150s1-nyt-midi-2026-11-29-0123456789');
+    const ctx = testContext(sdk);
+    const clues = jest.fn(async () => ({ok: true, summary: ''}));
+    const handler = createMotionHandler(ctx, {...noActions(), clues});
+    tapAt(handler, tabCentre('DOWN'));
+    await flush();
+    await flush();
+    expect(clues).toHaveBeenCalledWith('down', undefined);
+    expect(sdk.showDialog).not.toHaveBeenCalled();
+  });
+
+  it('a pen tap says where the pen touched (its dot is waited for)', async () => {
+    const sdk = page(MIDI, 'user_midi-L3c150s1-nyt-midi-2026-11-29-0123456789');
+    const ctx = testContext(sdk);
+    const clues = jest.fn(async () => ({ok: true, summary: ''}));
+    const handler = createMotionHandler(ctx, {...noActions(), clues});
+    tapAt(handler, tabCentre('ACROSS'), 2);
+    await flush();
+    await flush();
+    expect(clues).toHaveBeenCalledWith('across', tabCentre('ACROSS'));
+  });
+
+  describe('quick taps (build 1072: dropped, the screen unchanged)', () => {
+    const L3 = 'user_midi-L3c150s1-nyt-midi-2026-11-29-0123456789';
+    /** A switch that runs until `finish` is called. */
+    function slowClues() {
+      const finish: (() => void)[] = [];
+      const clues = jest.fn(
+        () =>
+          new Promise<{ok: boolean; summary: string}>(resolve => {
+            finish.push(() => resolve({ok: true, summary: ''}));
+          }),
+      );
+      return {clues, finish};
+    }
+    const settle = async () => {
+      for (let i = 0; i < 6; i++) {
+        await flush();
+      }
+    };
+
+    it('a tab tap during a switch waits for it, then runs (the latest only)', async () => {
+      const sdk = page(MIDI, L3);
+      const ctx = testContext(sdk);
+      const {clues, finish} = slowClues();
+      const handler = createMotionHandler(ctx, {...noActions(), clues});
+      tapAt(handler, tabCentre('DOWN'));
+      await settle();
+      expect(clues).toHaveBeenCalledTimes(1);
+      tapAt(handler, tabCentre('DOWN'));
+      tapAt(handler, tabCentre('ACROSS'));
+      await settle();
+      expect(clues).toHaveBeenCalledTimes(1);
+      finish[0]();
+      await settle();
+      expect(clues).toHaveBeenCalledTimes(2);
+      expect(clues).toHaveBeenLastCalledWith('across', undefined, true);
+      expect(ctx.lines().join('\n')).toMatch(
+        /tap ACROSS .*FIRE.*"waited":true/,
+      );
+      finish[1]();
+      await settle();
+      expect(ctx.state.tapSince).toBe(0);
+    });
+
+    it('a second pen tap on the tab that is switching runs too (its switch removes its dot; build 1073)', async () => {
+      const sdk = page(MIDI, L3);
+      const ctx = testContext(sdk);
+      const {clues, finish} = slowClues();
+      const handler = createMotionHandler(ctx, {...noActions(), clues});
+      tapAt(handler, tabCentre('DOWN'), 2);
+      await settle();
+      tapAt(handler, tabCentre('DOWN'), 2);
+      finish[0]();
+      await settle();
+      expect(clues).toHaveBeenCalledTimes(2);
+      // It waited, so its switch reads once for the dot, not for 1.5 s.
+      expect(clues).toHaveBeenLastCalledWith('down', tabCentre('DOWN'), true);
+      finish[1]();
+      await settle();
+      expect(ctx.state.tapSince).toBe(0);
+    });
+
+    it("the tabs aren't debounced (CHECK still is)", async () => {
+      let t = 10_000;
+      const sdk = page(MIDI, L3);
+      const ctx = testContext(sdk, {now: () => t});
+      const clues = jest.fn(async () => ({ok: true, summary: ''}));
+      const check = jest.fn(async () => ({ok: true, summary: 'x'}));
+      const handler = createMotionHandler(ctx, {
+        ...noActions(),
+        check,
+        clues,
+      });
+      tapAt(handler, tabCentre('DOWN'));
+      await settle();
+      t += 500;
+      tapAt(handler, tabCentre('ACROSS'));
+      await settle();
+      t += 500;
+      tapAt(handler, tabCentre('ACROSS'));
+      await settle();
+      expect(clues.mock.calls).toEqual([
+        ['down', undefined],
+        ['across', undefined],
+        ['across', undefined],
+      ]);
+      t += 500;
+      const r = probeZones().find(z => z.id === 'READ')!.rect;
+      tapAt(handler, {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2});
+      await settle();
+      expect(check).not.toHaveBeenCalled();
+    });
+  });
+
+  it('are just page on a Mini', async () => {
+    const sdk = page(MINI, 'user_mini-sample-1-0123456789');
+    const ctx = testContext(sdk);
+    const clues = jest.fn(async () => ({ok: true, summary: ''}));
+    const handler = createMotionHandler(ctx, {...noActions(), clues});
+    tapAt(handler, tabCentre('DOWN'));
+    await flush();
+    await flush();
+    expect(clues).not.toHaveBeenCalled();
   });
 });

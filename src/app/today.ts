@@ -1,15 +1,23 @@
 /**
- * "Today's Mini" (M2.1): get the NYT's current Mini, draw its page on the
- * device, make the note and open it. CHECK and REVEAL then work as for the
- * sample, finding the puzzle through src/puzzles/repository.ts.
+ * "Today's Mini" (M2.1) and "Today's Midi": get the NYT's current puzzle,
+ * draw its page on the device, make the note and open it. CHECK and REVEAL
+ * then work as for the sample, finding the puzzle through
+ * src/puzzles/repository.ts. The Midi is the same feed, bigger; its page is
+ * laid out by planMidi (one page, owner's choice).
  *
  * Never logs clues or answers: only sizes, timings and statuses.
  */
 import {GLYPH_SETS} from '../assets/glyphs.generated';
-import {miniCluesFit, miniLayout} from '../layout/mini';
-import {buildGridPuzzle, type GridPuzzle} from '../model/grid';
+import {
+  MIDI_LAYOUT_VERSION,
+  miniCluesFit,
+  miniLayout,
+  midiTag,
+  planMidiPanel,
+} from '../layout/mini';
+import {buildGridPuzzle, type GridKind, type GridPuzzle} from '../model/grid';
 import {fetchMiniFeed} from '../nyt/feed';
-import {FeedError, longDate, parseMiniFeed} from '../nyt/mini';
+import {FeedError, kindName, longDate, parseMiniFeed} from '../nyt/mini';
 import type {ProbeContext} from '../probes/context';
 import {
   latestKeptDate,
@@ -23,24 +31,27 @@ import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
 import {noteDir, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
-import {puzzleNotePath, resetState} from './mini';
+import {puzzleNotePath, resetState, switchClues} from './mini';
 
 const TAG = 'today';
 
 let glyphs: GlyphLibrary | null = null;
 
-export function feedErrorMessage(e: unknown): string {
+export function feedErrorMessage(e: unknown, kind: GridKind = 'mini'): string {
+  const name = `Today's ${kindName(kind)}`;
   if (e instanceof FeedError) {
     switch (e.problem) {
       case 'rebus':
-        return "Today's Mini has a square with more than one letter, which this version can't play yet.";
+        return `${name} has a square with more than one letter, which this version can't play yet.`;
       case 'size':
-        return `Today's Mini has a grid this version can't lay out (${e.message}).`;
+        return `${name} has a grid this version can't lay out (${e.message}).`;
       default:
-        return "Today's Mini came in a shape this version doesn't know. Please send the log.";
+        return `${name} came in a shape this version doesn't know. Please send the log.`;
     }
   }
-  return "Couldn't read today's Mini. Please send the log.";
+  return `Couldn't read ${name.charAt(0).toLowerCase()}${name.slice(
+    1,
+  )}. Please send the log.`;
 }
 
 /** Draws a puzzle's page and saves it as a template. Returns its path. */
@@ -57,7 +68,14 @@ async function drawTemplate(
   const t2 = ctx.now();
   ctx.state.heartbeat(t2);
   const root = ctx.files.externalRoot;
-  const path = `${templateDir(root)}/mini-${puzzle.id}-${contentId10(png)}.png`;
+  // A Midi's name records its layout (see MidiFixed).
+  const tag =
+    puzzle.kind === 'midi'
+      ? `${midiTag(planMidiPanel(puzzle), MIDI_LAYOUT_VERSION)}-`
+      : '';
+  const path = `${templateDir(root)}/${puzzle.kind}-${tag}${
+    puzzle.id
+  }-${contentId10(png)}.png`;
   await ctx.files.mkdir(templateDir(root));
   if (!(await ctx.files.exists(path))) {
     await ctx.files.writeBase64(path, encodeBase64(png));
@@ -83,12 +101,16 @@ interface Current {
  * it), else the newest one kept. A feed already kept for that date always
  * wins, so a printed page and CHECK never disagree (M2.1 review).
  */
-async function currentMini(ctx: ProbeContext): Promise<Current | string> {
-  const got = await fetchMiniFeed(ctx);
+async function currentPuzzle(
+  ctx: ProbeContext,
+  kind: GridKind,
+): Promise<Current | string> {
+  const name = kindName(kind);
+  const got = await fetchMiniFeed(ctx, undefined, kind);
   if (got.ok) {
     let fresh: GridPuzzle;
     try {
-      fresh = buildGridPuzzle(parseMiniFeed(got.json));
+      fresh = buildGridPuzzle(parseMiniFeed(got.json, kind));
     } catch (e) {
       ctx.log.warn(
         TAG,
@@ -100,38 +122,50 @@ async function currentMini(ctx: ProbeContext): Promise<Current | string> {
             : 'error'
         }`,
       );
-      return feedErrorMessage(e);
+      return feedErrorMessage(e, kind);
     }
     const kept = await loadPuzzle(ctx, fresh.id);
     if (kept) {
-      ctx.log.info(TAG, `today's Mini is ${kept.id} (already kept)`);
+      ctx.log.info(TAG, `today's ${name} is ${kept.id} (already kept)`);
       return {puzzle: kept};
     }
-    if (!(await saveFeed(ctx, fresh.id.replace(/^nyt-/, ''), got.json))) {
-      return "Couldn't keep today's Mini in the plugin's folder, so no note was made.";
+    const date = fresh.id.replace(/^nyt-(midi-)?/, '');
+    if (!(await saveFeed(ctx, date, got.json, kind))) {
+      return `Couldn't keep today's ${name} in the plugin's folder, so no note was made.`;
     }
-    ctx.log.info(TAG, `today's Mini is ${fresh.id}`, {
+    ctx.log.info(TAG, `today's ${name} is ${fresh.id}`, {
       grid: `${fresh.width}×${fresh.height}`,
       entries: fresh.entries.length,
     });
     return {puzzle: fresh};
   }
   // Offline (or refused): the newest Mini kept, if any, saying so.
-  const latest = await latestKeptDate(ctx);
-  const kept = latest ? await loadPuzzle(ctx, nytId(latest)) : null;
+  const latest = await latestKeptDate(ctx, kind);
+  const kept = latest ? await loadPuzzle(ctx, nytId(latest, kind)) : null;
   if (kept && latest) {
     ctx.log.info(TAG, `couldn't fetch; using the kept ${kept.id}`);
     return {
       puzzle: kept,
-      note: `${got.message}\nOpened the Mini from ${longDate(latest)} instead.`,
+      note: `${got.message}\nOpened the ${name} from ${longDate(
+        latest,
+      )} instead.`,
     };
   }
   return got.message;
 }
 
 /** Puzzles → Play → Today's Mini. Returns the text for the dialog. */
-export async function startTodaysMini(ctx: ProbeContext): Promise<string> {
-  const current = await currentMini(ctx);
+export function startTodaysMini(ctx: ProbeContext): Promise<string> {
+  return startToday(ctx, 'mini');
+}
+
+/** Puzzles → Play → Today's Midi. Returns the text for the dialog. */
+export function startTodaysMidi(ctx: ProbeContext): Promise<string> {
+  return startToday(ctx, 'midi');
+}
+
+async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
+  const current = await currentPuzzle(ctx, kind);
   if (typeof current === 'string') {
     return current;
   }
@@ -139,12 +173,15 @@ export async function startTodaysMini(ctx: ProbeContext): Promise<string> {
   const root = ctx.files.externalRoot;
   const notePath = puzzleNotePath(puzzle, root);
   await ctx.files.mkdir(noteDir(root));
-  if (await ctx.files.exists(notePath)) {
+  const made = !(await ctx.files.exists(notePath));
+  if (!made) {
     ctx.log.info(TAG, 'note exists, reopening');
   } else {
     if (!miniCluesFit(puzzle)) {
       ctx.log.warn(TAG, 'clue lists too long for the page');
-      return "Today's Mini has more clue text than fits on the page; this version can't print it yet.";
+      return `Today's ${kindName(
+        kind,
+      )} has more clue text than fits on the page; this version can't print it yet.`;
     }
     const template = await drawTemplate(ctx, puzzle);
     const created = await ctx.sdk.createNote({
@@ -164,7 +201,17 @@ export async function startTodaysMini(ctx: ProbeContext): Promise<string> {
   await ctx.sdk.closePluginView();
   const opened = await ctx.sdk.openNote(notePath, 0);
   ctx.log.info(TAG, `openNote ${describe(opened)}`);
-  const lead = note ? `${note}\n` : '';
+  let lead = note ? `${note}\n` : '';
+  if (opened.ok && puzzle.kind === 'midi') {
+    // The Midi's panel is printed empty: lay the Across list into it (the
+    // list on show is kept from then on). If the note isn't open yet, the
+    // ACROSS tab does it.
+    const shown = await switchClues(ctx, 'across', {fresh: made});
+    if (shown) {
+      ctx.log.info(TAG, 'Across not laid in yet');
+      lead += 'Tap ACROSS or DOWN to show the clues.\n';
+    }
+  }
   return opened.ok
     ? `${lead}${puzzle.title}: write your answers, then tap CHECK.`
     : `Made "${notePath.slice(
