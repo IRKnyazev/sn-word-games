@@ -5,6 +5,32 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-07 — M-C.1 results (build 1084); an anagram wheel
+
+Evidence: the owner's log and six screenshots of today's puzzle.
+
+- **Measured:** Today's Minute Cryptic fetched, drew (0.8 s) and encoded
+  (2.6 s; speed work later) the page, made the note and opened it.
+- **Measured:** HINT 1, 2 and 3: every range's end (5 of 5) fell at a
+  word's end read as "the character after", none read as "the last
+  character"; the bold parts in the screenshots are whole words.
+  **Decision:** ranges are [start, end), the code's default; the counts
+  stay in the log in case a puzzle disagrees.
+- **Measured:** CHECK on a page with no answer asked for one; with a box
+  empty it showed what it read; full, it asked, then drew a cross; after a
+  fix, a tick that replaced the cross. Tap dots on the buttons were tidied.
+- **Seen:** a pen tap on a dialog's button also leaves a dot on the page
+  under it (the dots by the instructions). They aren't tidied: they're
+  outside the buttons and could be the owner's own ink. A finger on the
+  dialog's buttons leaves none.
+- **Decision (owner):** an anagram wheel, "template dots (the same number
+  as the answer's length) in the shape of a circle". Grey dots (18 px)
+  around a circle below the instructions, the first at the top, then
+  clockwise; the circle grows with the letters (radius 150 + 6 per letter,
+  at most 270: 85 px or more between dots). Printed only: CHECK reads the
+  boxes, so letters written at the wheel are left out. Page layout version
+  2 (the boxes haven't moved); a note made before keeps its page.
+
 ## 2026-12-07 — M-C.1: the Minute Cryptic page, HINT and CHECK
 
 - **Decision:** one page drawn on the device, like Wordle: the clue large

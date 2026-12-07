@@ -85,6 +85,20 @@ function drawLine(c: GreyCanvas, s: Extract<Shape, {kind: 'line'}>): void {
   }
 }
 
+/** A filled disc, its edge smoothed over one pixel. */
+function drawDot(c: GreyCanvas, s: Extract<Shape, {kind: 'dot'}>): void {
+  const g = clampGrey(s.grey ?? 0);
+  const {x: cx, y: cy} = s.at;
+  const r = s.radius;
+  for (let y = Math.floor(cy - r - 1); y <= Math.ceil(cy + r + 1); y++) {
+    for (let x = Math.floor(cx - r - 1); x <= Math.ceil(cx + r + 1); x++) {
+      // Distance from the pixel's centre.
+      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+      c.blend(x, y, g, Math.min(1, Math.max(0, r + 0.5 - d)));
+    }
+  }
+}
+
 function drawText(
   c: GreyCanvas,
   s: Extract<Shape, {kind: 'text'}>,
@@ -136,6 +150,9 @@ export function drawShape(c: GreyCanvas, s: Shape, glyphs: GlyphLibrary): void {
       return;
     case 'line':
       drawLine(c, s);
+      return;
+    case 'dot':
+      drawDot(c, s);
       return;
     case 'text':
       drawText(c, s, glyphs);

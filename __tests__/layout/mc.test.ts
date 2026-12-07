@@ -1,5 +1,5 @@
 import {miniLayout} from '../../src/layout/mini';
-import {boxSize, MC_HINT_ZONE, mcLayout} from '../../src/layout/mc';
+import {boxSize, MC_HINT_ZONE, mcLayout, wheelDots} from '../../src/layout/mc';
 import {MANTA_PAGE} from '../../src/layout/probe';
 import {cellKey} from '../../src/model/grid';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
@@ -93,6 +93,45 @@ describe('the Minute Cryptic page', () => {
       }
     }
     expect(overlaps(l.anchorZone, l.verdict)).toBe(false);
+  });
+
+  it('prints an anagram wheel: a dot per letter, around a circle', () => {
+    for (const words of [[3], [3, 3], [5, 5, 5, 5]]) {
+      const l = mcLayout({...PAGE, words}, 'Title');
+      const letters = words.reduce((a, b) => a + b, 0);
+      const {centre, radius, dots} = l.wheel;
+      expect(dots).toHaveLength(letters);
+      const printed = l.page.shapes.filter(s => s.kind === 'dot');
+      expect(printed.map(s => (s as {at: unknown}).at)).toEqual(dots);
+      for (const d of dots) {
+        expect(Math.hypot(d.x - centre.x, d.y - centre.y)).toBeCloseTo(
+          radius,
+          -0.5,
+        );
+      }
+      // The first at the top, then clockwise.
+      expect(dots[0]).toEqual({x: centre.x, y: centre.y - radius});
+      expect(dots[1].x).toBeGreaterThan(centre.x);
+      // Room to write a letter at each dot.
+      const gap = Math.hypot(dots[1].x - dots[0].x, dots[1].y - dots[0].y);
+      expect(gap).toBeGreaterThanOrEqual(80);
+      // Clear of the instructions and the buttons (a letter's height around
+      // each dot), and of the boxes and the verdict.
+      const instructions = l.page.shapes.filter(
+        s => s.kind === 'text' && s.at.y < 2200 && s.at.y > l.boxes[0].bottom,
+      ) as {at: {y: number}}[];
+      const lowestText = Math.max(...instructions.map(s => s.at.y));
+      const buttonsTop = Math.min(...l.page.zones.map(z => z.rect.top));
+      expect(centre.y - radius - 60).toBeGreaterThan(lowestText);
+      expect(centre.y + radius + 60).toBeLessThan(buttonsTop);
+      expect(centre.y - radius).toBeGreaterThan(l.verdict.bottom);
+    }
+  });
+
+  it('grows the wheel with the letters, up to a limit', () => {
+    const c = {x: 0, y: 0};
+    expect(wheelDots(3, c).radius).toBeLessThan(wheelDots(12, c).radius);
+    expect(wheelDots(20, c).radius).toBe(wheelDots(40, c).radius);
   });
 
   it('prints no par line without a par, and no setter without one', () => {

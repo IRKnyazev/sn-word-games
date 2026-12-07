@@ -1,19 +1,22 @@
 /**
  * The Minute Cryptic page (M-C.1), drawn on the device: title, setter, the
  * clue in large type with its letter count, one letter box per letter (a
- * gap between words), a spot for CHECK's tick or cross, and REVEAL, HINT
- * and CHECK at the bottom (REVEAL and CHECK where every game has them).
+ * gap between words), a spot for CHECK's tick or cross, an anagram wheel
+ * (owner's request, build 1084: one grey dot per letter in a circle, to
+ * write the letters at), and REVEAL, HINT and CHECK at the bottom (REVEAL
+ * and CHECK where every game has them).
  *
  * The boxes depend only on the word lengths, so CHECK finds them again
  * from the kept puzzle. The clue's lines are printed only.
  */
 import {cellKey} from '../model/grid';
-import type {Rect, Size} from './geometry';
+import type {Point, Rect, Size} from './geometry';
 import {wrapText} from './mini';
 import {MANTA_PAGE} from './probe';
 import type {Cell, PageLayout, Shape, Zone} from './types';
 
-export const MC_LAYOUT_VERSION = 1;
+/** 2: the anagram wheel (the boxes are where version 1 has them). */
+export const MC_LAYOUT_VERSION = 2;
 
 /** The clue's text size (regular weight; in the glyph atlas). */
 export const MC_CLUE_SIZE = 48;
@@ -27,6 +30,11 @@ const BORDER = 4;
 const TEXT_GREY = 0x60;
 const LABEL_GREY = 0x80;
 const BUTTON_FILL = 0xe6;
+/** The wheel: below the instructions, above the buttons, at any size. */
+const WHEEL_CENTRE_Y = 1900;
+const WHEEL_MAX_RADIUS = 270;
+const WHEEL_DOT = 9;
+const WHEEL_GREY = 0x70;
 
 /** HINT, between REVEAL and CHECK (nothing else prints there). */
 export const MC_HINT_ZONE: Zone = {
@@ -43,6 +51,27 @@ export interface McLayout {
   /** Where CHECK draws its tick or cross. */
   verdict: Rect;
   anchorZone: Rect;
+  /** The anagram wheel's dots (printed only; nothing reads there). */
+  wheel: {centre: Point; radius: number; dots: Point[]};
+}
+
+/**
+ * One dot per letter around a circle, the first at the top, clockwise.
+ * The circle grows with the letters (about 85 px apart at 20).
+ */
+export function wheelDots(
+  letters: number,
+  centre: Point,
+): {radius: number; dots: Point[]} {
+  const radius = Math.min(WHEEL_MAX_RADIUS, 150 + 6 * letters);
+  const dots = Array.from({length: letters}, (_, i) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / letters;
+    return {
+      x: Math.round(centre.x + radius * Math.cos(a)),
+      y: Math.round(centre.y + radius * Math.sin(a)),
+    };
+  });
+  return {radius, dots};
 }
 
 export interface McPageInput {
@@ -150,6 +179,18 @@ export function mcLayout(
     );
   }
 
+  // The anagram wheel.
+  const wheelCentre = {x: MANTA_PAGE.width / 2, y: WHEEL_CENTRE_Y};
+  const wheel = wheelDots(letters, wheelCentre);
+  for (const d of wheel.dots) {
+    shapes.push({
+      kind: 'dot',
+      at: {x: u(d.x), y: u(d.y)},
+      radius: u(WHEEL_DOT),
+      grey: WHEEL_GREY,
+    });
+  }
+
   const zones: Zone[] = [];
   const button = (zid: string, label: string, left: number) => {
     const r = R(left, 2280, 320, 130);
@@ -193,5 +234,10 @@ export function mcLayout(
     boxes,
     verdict,
     anchorZone: R(24, 1600, 40, 40),
+    wheel: {
+      centre: {x: u(wheelCentre.x), y: u(wheelCentre.y)},
+      radius: u(wheel.radius),
+      dots: wheel.dots.map(d => ({x: u(d.x), y: u(d.y)})),
+    },
   };
 }

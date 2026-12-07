@@ -234,7 +234,7 @@ describe("Today's Minute Cryptic", () => {
     expect(params.notePath).toBe(NOTE);
     expect(params.template).toMatch(
       new RegExp(
-        `/MyStyle/SupernotePuzzles/mc1-${MC_DATE}-[0-9a-f]{10}\\.png$`,
+        `/MyStyle/SupernotePuzzles/mc2-${MC_DATE}-[0-9a-f]{10}\\.png$`,
       ),
     );
     const name = `user_${params.template
@@ -397,6 +397,19 @@ describe('CHECK', () => {
     expect(sdk.confirm).not.toHaveBeenCalled();
     expect(sdk.batchUpdatePageElements).toHaveBeenCalled();
     expectQuietLog(ctx.lines());
+  });
+
+  it('leaves letters written at the anagram wheel out of the answer', async () => {
+    const wheel = layout.wheel.dots.map((d, i) =>
+      strokeIn(
+        {left: d.x - 30, top: d.y - 40, right: d.x + 30, bottom: d.y + 40},
+        {tag: 'XYZXYZ'[i]},
+      ),
+    );
+    const {ctx, sdk} = setup([...wheel, ...boxes('PENNIB')]);
+    expect(await checkMc(ctx)).toMatch(/^Solved!/);
+    const [[asked]] = (sdk.confirm as jest.Mock).mock.calls;
+    expect(asked).toContain('PEN NIB (3,3)');
   });
 
   it('a wrong answer gets a cross and points at HINT', async () => {

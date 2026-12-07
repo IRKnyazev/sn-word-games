@@ -54,6 +54,26 @@ describe('raster shapes', () => {
     expect(at(1, 1)).toBe(255);
   });
 
+  it('fills a dot, its edge part-covered', () => {
+    const c = new GreyCanvas(30, 30);
+    drawShape(
+      c,
+      {kind: 'dot', at: {x: 15, y: 15}, radius: 6, grey: 0x70},
+      glyphs,
+    );
+    const at = (x: number, y: number) => c.pixels[y * 30 + x];
+    expect(at(15, 15)).toBe(0x70);
+    expect(at(10, 15)).toBe(0x70);
+    expect(at(15, 15 + 8)).toBe(255);
+    expect(at(2, 2)).toBe(255);
+    // The edge: between the dot's grey and white.
+    const edge = at(20, 15);
+    expect(edge).toBeGreaterThanOrEqual(0x70);
+    expect(edge).toBeLessThan(255);
+    // Round, not square: a corner of its box stays white.
+    expect(at(20, 20)).toBe(255);
+  });
+
   it('anchors text at the start, middle and end', () => {
     const left = (anchor: 'start' | 'middle' | 'end') => {
       const c = new GreyCanvas(400, 80);

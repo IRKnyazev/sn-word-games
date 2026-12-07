@@ -6,6 +6,8 @@ export type Grey = number;
 export type Shape =
   | {kind: 'rect'; rect: Rect; strokeWidth?: number; stroke?: Grey; fill?: Grey}
   | {kind: 'line'; from: Point; to: Point; width: number; grey?: Grey}
+  /** A filled round dot (an anagram wheel's). */
+  | {kind: 'dot'; at: Point; radius: number; grey?: Grey}
   | {
       kind: 'text';
       at: Point;

@@ -111,6 +111,15 @@ describe('escapeXml', () => {
   });
 });
 
+describe('shapeToSvg: dots', () => {
+  it('draws a filled circle', () => {
+    const a = attrs(
+      shapeToSvg({kind: 'dot', at: {x: 40, y: 50}, radius: 9, grey: 0x70}),
+    );
+    expect(a).toMatchObject({cx: '40', cy: '50', r: '9', fill: greyHex(0x70)});
+  });
+});
+
 describe('shapeToSvg: lines', () => {
   const line = (
     from: [number, number],

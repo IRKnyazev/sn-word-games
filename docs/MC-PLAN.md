@@ -86,6 +86,9 @@ P11 does both (`docs/MC.0-DEVICE-CHECKLIST.md`):
   Otherwise "Is this what you wrote?", then a tick or a cross under the
   boxes, and hints used against par. Logs: counts only.
 - **REVEAL** says it comes in the next build.
+- Build 1084: all of it worked on the device; hint ranges are
+  [start, end). The owner asked for an **anagram wheel**: one grey dot
+  per letter around a circle below the instructions (page version 2).
 
 ## Next: M-C.2 REVEAL
 
