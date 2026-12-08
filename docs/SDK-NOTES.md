@@ -170,6 +170,11 @@ From the M0 probe (`docs/M0-RESULTS.md`):
 
 ## Page buttons and events (`PluginManager`)
 
+- `registerButton(type, appTypes, button)` — `appTypes` is a non-empty
+  array of `'NOTE'` and `'DOC'` (the document reader). D.1 registers both;
+  whether `createNote` and `openNote` work with a document open is
+  measured in D.1 (102 expected from `createNote`).
+
 - `registerMotionListener(registerType, {onMsg})` — `registerType` 0 first,
   1 normal, 2 last across plugins. Event: `action` (0 down, 1 up, 2 move,
   3 cancel), `toolType` (1 finger, 2 pen), `pressure`, `x`, `y` (page px on

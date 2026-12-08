@@ -172,8 +172,8 @@ Requires firmware Chauvet **3.30.45 or later**; developed on 3.31.45.
 - **`state/`**: JSON per note (puzzle id, squares revealed or checked, times).
 - **`sdk/`**: thin wrappers with retry and timeout (insert, count, retry;
   `withTimeout`; no reliance on `setTimeout` during gameplay).
-- **`diag/`**: log file (`Document/SupernotePuzzles/log.txt`) and a Probes
-  screen.
+- **`diag/`**: log file (`Document/SupernotePuzzles/log.txt`); Show log
+  and Write log now in the Puzzles menu.
 
 ## 4. How each game would play
 
@@ -222,9 +222,11 @@ Not built yet; each needs its own plan and the owner's go-ahead.
 
 - **Every morning, download all of the games** without being asked. Needs
   a way to run on a schedule (the SDK has none we know of; to be found).
-- **Put the NYT games in `Document/Games/NYT/<date>/`.** Notes live in
-  `Note/` today; whether the note app opens a `.note` kept elsewhere is to
-  be measured first.
+- **Games in Documents: built in D.1 (2026-12-08).** One folder per day,
+  `Document/Games/<date>/Mini.note`, `Midi.note`, `Wordle.note`,
+  `Minute Cryptic.note`; older notes in `Note/SupernotePuzzles/` still
+  play. The Puzzles button also shows in the document reader. See
+  DECISIONS.
 - **Tie the games to the owner's NYT account**, so friends see the results.
   Needs the NYT's own requests for saving progress (captured from the web
   game by the owner), and sending the NYT-S token, which today's rule

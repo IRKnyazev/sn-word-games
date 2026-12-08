@@ -5,6 +5,50 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-08 — D.1: games in Documents, Puzzles in documents, a short menu
+
+Owner: "save games under documents (do a general testing artifact
+cleanup). i also want to access the puzzle plugin from any document, not
+just on open notes since it doesnt turn that current note into a game."
+Owner's answers: one folder per day; trim the Puzzles menu only (no
+files deleted on the device, old notes not moved); this first, the speed
+pass after.
+
+- **Decision:** new games are made in `Document/Games/<date>/`, one note
+  per game: `Mini.note`, `Midi.note`, `Wordle.note`, `Minute
+  Cryptic.note`. The date is the puzzle's (the feed's date for a
+  crossword shown before release, the local date for Wordle and the
+  Minute Cryptic). Rejected: `Document/Games/NYT/<date>/` (DESIGN §6a's
+  first idea): the Minute Cryptic isn't the NYT's, and one folder per
+  day keeps a day's games together.
+- **Decision:** notes made before in `Note/SupernotePuzzles/` stay there
+  and are still found, reopened and played: Play opens the day's note if
+  either exists, the day folder first. Rejected: moving them (the owner
+  said not to).
+- **Decision:** if the Supernote won't make a note from where the menu
+  was opened (102: notes are made only while a note is open), the dialog
+  says so and nothing else is tried. Any other failure makes the note in
+  the old folder instead and logs why, so a refusal of `Document/` can't
+  stop play. To measure on the device: whether `createNote` works in
+  `Document/`, whether the note app opens a note kept there, and what
+  `createNote` answers from the document reader.
+- **Decision:** the Puzzles button is registered for `NOTE` and `DOC`
+  (the document reader), so a game can be started while reading. Play
+  never changes the open file: it makes or opens the game's own note.
+  The press log keeps only the button id and the open file's extension
+  ("pdf"), never a document's name. Page buttons act only on game notes;
+  taps on other notes and documents are never logged.
+- **Decision:** the menu has Play (the four games and CHECK this puzzle)
+  and Setup (import or forget the NYT token), with Show log and Write log
+  now. Removed, with their tests: the P1–P11 test screens, Environment
+  info, Create probe note, Start sample Mini, and code only they reached
+  (probe pages and their READ/TAP buttons, tap logging, the tile test,
+  feed shape logging, P1 scoring). The sample Mini stays as test data.
+- **Result:** the embedded template module drops from 635 KB to 4 KB
+  (only the Wordle tiles are shipped; game pages are drawn on the
+  device). The sample Mini is still rendered at development time, into a
+  test-only file, so the device renderer is still compared with resvg.
+
 ## 2026-12-08 — M-C.2 results (build 1092)
 
 Evidence: the owner's log and a screenshot of the solved page ("i am
