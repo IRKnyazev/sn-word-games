@@ -557,6 +557,11 @@ export interface MarksTarget {
    * start here are read in full when a scan asks for ink.
    */
   ink?: Rect;
+  /**
+   * Read ink strokes of any length there (handwriting: a box REVEAL fills),
+   * not only those short enough to be a tick or a tap.
+   */
+  inkAnyLength?: boolean;
 }
 
 export function miniTarget(w: PuzzlePage): MarksTarget {
@@ -1087,6 +1092,7 @@ interface StrokeShape {
 async function strokeShape(
   el: ElementLike,
   zones: readonly Rect[],
+  anyLengthIn?: Rect,
 ): Promise<StrokeShape | null> {
   const acc = el.stroke?.points;
   if (!acc || typeof acc.size !== 'function') {
@@ -1094,7 +1100,8 @@ async function strokeShape(
   }
   try {
     const n = await acc.size();
-    if (!(n > 0) || n > TAP_MARK_MAX_POINTS) {
+    const long = n > TAP_MARK_MAX_POINTS;
+    if (!(n > 0) || (long && !anyLengthIn)) {
       return null;
     }
     // Strokes that don't start on a button or in the clue panel (nearly all
@@ -1110,6 +1117,10 @@ async function strokeShape(
           p0.y <= z.bottom,
       )
     ) {
+      return null;
+    }
+    // A long stroke is read in full only where handwriting is wanted.
+    if (long && !(anyLengthIn && contains(anyLengthIn, p0))) {
       return null;
     }
     const b = boundsOfPoints(await acc.getRange(0, n));
@@ -1158,7 +1169,11 @@ export async function scanMarks(
       ) {
         continue;
       }
-      const shape = await strokeShape(el, zones);
+      const shape = await strokeShape(
+        el,
+        zones,
+        inkZone && t.inkAnyLength ? inkZone : undefined,
+      );
       if (!shape) {
         continue;
       }

@@ -107,8 +107,9 @@ P11 does both (`docs/MC.0-DEVICE-CHECKLIST.md`):
 - REVEAL asks ("Reveal a letter? It counts toward par."), then prints the
   next letter of `letterRevealOrder` in its box: a grey capital, as a
   picture the eraser can't reach. State key `letterN` (box N, from 1);
-  letters count toward par with hints. CHECK takes a revealed letter as
-  written, from the state or from the picture on the page.
+  letters count toward par with hints. Ink in that box is taken out with
+  it (owner). CHECK takes a revealed letter as written, from the state or
+  from the picture on the page.
 
 ## Open
 

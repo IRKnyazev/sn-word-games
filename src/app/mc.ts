@@ -59,6 +59,7 @@ import {
   MARK_COLOURS,
   recognitionFailedMessage,
   resetState,
+  scanMarks,
   writeMarks,
   type MarksTarget,
 } from './mini';
@@ -1017,14 +1018,34 @@ export async function revealMc(ctx: ProbeContext): Promise<string> {
   }
   // Every revealed letter is written again: one erased or lost comes back.
   const boxes = [...shown, next].sort((a, b) => a - b);
+  // The owner's ink in the box goes in the same write (owner, 2026-12-08):
+  // the strokes that start in it, seen now; one written since stays.
+  const target: MarksTarget = {
+    ...lettersTarget(w),
+    ink: w.layout.boxes[next],
+    inkAnyLength: true,
+  };
+  const ink = (await scanMarks(ctx, target, {dots: false, ink: true}))?.ink;
   await tidyTapDots(ctx, w);
   const outcome = await writeMarks(
     ctx,
-    lettersTarget(w),
+    target,
     () => letterElements(ctx, w, boxes),
-    {verify: true, keepDots: true},
+    {verify: true, keepDots: true, removeInk: ink ?? []},
   );
   const placed = outcome === 'done' || outcome === 'unverified';
+  if (placed && (ink?.length ?? 0) > 0) {
+    // A write that removes a stroke redraws only that stroke's patch
+    // (SDK-NOTES): the letter shows once a write that removes none redraws
+    // the page.
+    const again = await writeMarks(
+      ctx,
+      hairlineTarget(w),
+      () => hairline(ctx, w),
+      {keepDots: true},
+    );
+    ctx.log.info(TAG, 'page redrawn', {after: 'ink', again});
+  }
   let kept = false;
   if (placed) {
     state.revealed = [...state.revealed, `letter${next + 1}`];
@@ -1034,11 +1055,14 @@ export async function revealMc(ctx: ProbeContext): Promise<string> {
   ctx.log.info(TAG, 'letter revealed', {
     revealed: placed ? boxes.length : shown.length,
     of: p.answer.length,
+    inkStrokes: ink?.length ?? 'unread',
     orderFrom: p.revealOrderFrom ?? 'none',
     marked: outcome,
     kept,
   });
-  return !placed
+  return outcome === 'no tap marks'
+    ? 'The page changed while REVEAL ran, so nothing was revealed. Try again.'
+    : !placed
     ? "Couldn't print the letter on the page, so none was revealed. Try again."
     : kept
     ? ''

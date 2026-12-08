@@ -30,9 +30,14 @@ Owner: "add letter by letter reveal functionality".
   a letter picture sits on the box, so a save that failed, or a state
   that can't be read, doesn't make a printed letter read as empty. A
   failed save after printing is said in the dialog.
-- **Open (owner):** a letter written in a box before REVEAL prints there
-  stays under the grey letter, and CHECK ignores it. Take that ink off,
-  say so, or leave it?
+- **Decision (owner):** REVEAL takes the owner's ink out of the box it
+  fills ("reveal should remove ink under that grey letter"): the strokes
+  that start in that box, of any length, seen just before the write, go
+  in the same write as the letter (nothing is lost if the write fails).
+  That write removes strokes, which redraws only their patch, so a write
+  of our hairline after it redraws the page (about 0.2 s more). Ink
+  written over a revealed letter later stays, and CHECK leaves it out;
+  the log counts the strokes taken out, nothing more.
 - **Decision:** the reveal order is taken counted from 0 or from 1 (each
   must be every position once; which one isn't measured: the log says
   `orderFrom` 0, 1 or none); otherwise left to right.

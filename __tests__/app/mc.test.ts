@@ -36,7 +36,15 @@ import {sansBold} from '../../src/mc/hint';
 import {contentId10} from '../../src/render/png';
 import {clearMcCache, mcFeedFile} from '../../src/mc/repository';
 import type {ElementLike, Fetcher} from '../../src/sdk/types';
-import {fail, fakeSdk, ok, strokeIn, testContext} from '../helpers/fakes';
+import {
+  fail,
+  fakeSdk,
+  ok,
+  strokeIn,
+  strokeWithPoints,
+  testContext,
+} from '../helpers/fakes';
+import type {Rect} from '../../src/layout/geometry';
 import {MC_DATE, MC_FEED, MC_SECRETS} from '../helpers/mc';
 
 type Tagged = ElementLike & {tag?: string};
@@ -761,10 +769,47 @@ describe('REVEAL', () => {
     expect((await stateOf(ctx)).revealed).toEqual(['letter6']);
     const log = ctx.lines().join('\n');
     expect(log).toMatch(
-      /letter revealed.*"revealed":1,"of":6,"orderFrom":0,"marked":"done","kept":true/,
+      /letter revealed.*"revealed":1,"of":6,"inkStrokes":0,"orderFrom":0,"marked":"done","kept":true/,
     );
     expect(log).not.toMatch(/mcletter|letter6|"box"/);
     expectQuietLog(ctx.lines());
+  });
+
+  it("takes the owner's ink out of the box it fills, then redraws the page", async () => {
+    const x = strokeIn(layout.boxes[5], {tag: 'X'});
+    const {ctx, sdk, page} = setup([...boxes(['P', 'E']), x]);
+    expect(await revealMc(ctx)).toBe('');
+    expect(page.els).not.toContain(x);
+    expect(onPage(page.els, 0)).toHaveLength(2);
+    expect(onPage(page.els, 200)).toHaveLength(1);
+    const calls = (sdk.batchUpdatePageElements as jest.Mock).mock.calls;
+    // The letter's write takes the stroke out with our hairline…
+    const [removed, added] = calls[calls.length - 2];
+    expect(removed).toContain(x.numInPage);
+    expect(added).toHaveLength(2);
+    // …and a write that removes no stroke redraws the page.
+    const [removedLast, addedLast] = calls[calls.length - 1];
+    expect(removedLast).toHaveLength(1);
+    expect(removedLast).not.toContain(x.numInPage);
+    expect(addedLast).toHaveLength(1);
+    expect(ctx.lines().join('\n')).toMatch(/letter revealed.*"inkStrokes":1/);
+    expectQuietLog(ctx.lines());
+  });
+
+  it('takes out a long stroke that starts in the box, not one that starts elsewhere', async () => {
+    const along = (r: Rect, n: number) =>
+      Array.from({length: n}, (_, i) => ({
+        x: r.left + 10 + ((r.right - r.left - 20) * i) / (n - 1),
+        y: r.top + 10 + ((r.bottom - r.top - 20) * (i % 7)) / 6,
+      }));
+    const long = strokeWithPoints(along(layout.boxes[5], 900), {tag: 'B'});
+    const elsewhere = strokeWithPoints(along(layout.boxes[4], 900), {
+      tag: 'I',
+    });
+    const {ctx, page} = setup([long, elsewhere]);
+    expect(await revealMc(ctx)).toBe('');
+    expect(page.els).not.toContain(long);
+    expect(page.els).toContain(elsewhere);
   });
 
   it('prints every revealed letter again with the next one', async () => {
@@ -905,9 +950,10 @@ describe('CHECK with revealed letters', () => {
     expectQuietLog(ctx.lines());
   });
 
-  it('leaves out ink written in a revealed box', async () => {
-    const {ctx} = setup(boxes('PENNIX'));
+  it('leaves out ink written in a revealed box afterwards', async () => {
+    const {ctx, page} = setup(boxes(['P', 'E', 'N', 'N', 'I']));
     await revealMc(ctx);
+    page.els.push(strokeIn(layout.boxes[5], {tag: 'X'}));
     expect(await checkMc(ctx)).toMatch(/^Solved!/);
   });
 
