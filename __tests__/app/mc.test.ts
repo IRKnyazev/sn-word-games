@@ -51,7 +51,8 @@ type Tagged = ElementLike & {tag?: string};
 
 const PRIVATE = '/data/user/0/host/files/plugins/x';
 const ROOT = '/storage/emulated/0';
-const NOTE = `${ROOT}/Note/SupernotePuzzles/Minute Cryptic - ${MC_DATE}.note`;
+const NOTE = `${ROOT}/Document/Games/${MC_DATE}/Minute Cryptic.note`;
+const OLD_NOTE = `${ROOT}/Note/SupernotePuzzles/Minute Cryptic - ${MC_DATE}.note`;
 /** A version 3 page (one HINT button); version 4 has one per hint. */
 const TEMPLATE = `user_mc3-${MC_DATE}-0123456789`;
 const V4 = {
@@ -225,7 +226,12 @@ describe('Minute Cryptic notes and pages', () => {
     expect(mcNotePath(MC_DATE, ROOT)).toBe(NOTE);
     expect(mcDateFromPath(NOTE)).toBe(MC_DATE);
     expect(isMcNotePath(NOTE)).toBe(true);
+    // Notes made before the day folders are still found.
+    expect(mcDateFromPath(OLD_NOTE)).toBe(MC_DATE);
     expect(isMcNotePath(`${ROOT}/Note/Minute Cryptic - ${MC_DATE}.note`)).toBe(
+      false,
+    );
+    expect(isMcNotePath(`${ROOT}/Document/Games/${MC_DATE}/Wordle.note`)).toBe(
       false,
     );
     expect(isMcNotePath(null)).toBe(false);

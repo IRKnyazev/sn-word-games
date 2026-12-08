@@ -27,7 +27,7 @@ import {MIDI_DEF} from '../helpers/midi';
 const DATE = '2026-11-29';
 const ID = `nyt-midi-${DATE}`;
 const PRIVATE = '/data/user/0/host/files/plugins/x';
-const NOTE = `/storage/emulated/0/Note/SupernotePuzzles/Midi - ${ID}.note`;
+const NOTE = `/storage/emulated/0/Document/Games/${DATE}/Midi.note`;
 
 function setup(extra: Record<string, (...a: any[]) => unknown> = {}) {
   const urls: string[] = [];
@@ -59,7 +59,7 @@ describe('the Midi feed', () => {
 });
 
 describe("Today's Midi", () => {
-  it('fetches midi.json, keeps it, draws one page, makes "Midi - …" and opens it', async () => {
+  it('fetches midi.json, keeps it, draws one page, makes Games/<date>/Midi.note and opens it', async () => {
     const {ctx, sdk, urls, files} = setup();
     const msg = await startTodaysMidi(ctx);
     // The note isn't current in this fake, so the Across list waits for a tab.

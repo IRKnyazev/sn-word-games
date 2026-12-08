@@ -3,6 +3,7 @@ import {
   currentPuzzlePage,
   puzzleIdFromTemplate,
 } from '../../src/app/mini';
+import {MAKE_FROM_A_NOTE} from '../../src/app/notes';
 import {startTodaysMini} from '../../src/app/today';
 import {miniLayout} from '../../src/layout/mini';
 import {buildGridPuzzle, type GridPuzzleDef} from '../../src/model/grid';
@@ -30,7 +31,8 @@ const DEF: GridPuzzleDef = {
 };
 let DATE = '2026-11-29';
 const PRIVATE = '/data/user/0/host/files/plugins/x';
-const NOTE =
+const NOTE = '/storage/emulated/0/Document/Games/2026-11-29/Mini.note';
+const OLD_NOTE =
   '/storage/emulated/0/Note/SupernotePuzzles/Mini - nyt-2026-11-29.note';
 
 function setup(
@@ -124,6 +126,14 @@ describe("Today's Mini", () => {
     expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
   });
 
+  it('reopens a note made in the old notes folder, and makes no new one', async () => {
+    const {ctx, sdk, files} = setup();
+    files.written.set(OLD_NOTE, '');
+    await startTodaysMini(ctx);
+    expect(sdk.createNote).not.toHaveBeenCalled();
+    expect(sdk.openNote).toHaveBeenCalledWith(OLD_NOTE, 0);
+  });
+
   describe("before today's is out (east of New York, in the morning)", () => {
     // Half past midnight UTC: today's (by this clock) isn't out yet, or, west
     // of UTC, came out "soon" ago. The feed is the day before's.
@@ -178,7 +188,7 @@ describe("Today's Mini", () => {
         )}: write your answers, then tap CHECK.`,
       );
       expect((sdk.createNote as jest.Mock).mock.calls[0][0].notePath).toMatch(
-        new RegExp(`Mini - nyt-${DATE}\\.note$`),
+        new RegExp(`/Document/Games/${DATE}/Mini\\.note$`),
       );
     });
 
@@ -195,7 +205,7 @@ describe("Today's Mini", () => {
     const {ctx, sdk} = setup();
     await startTodaysMini(ctx);
     expect((sdk.createNote as jest.Mock).mock.calls[0][0].notePath).toMatch(
-      /Mini - nyt-2026-11-28\.note$/,
+      /\/Document\/Games\/2026-11-28\/Mini\.note$/,
     );
   });
 
@@ -291,7 +301,7 @@ describe("Today's Mini", () => {
 
   it('asks for an open note on 102', async () => {
     const {ctx} = setup({extra: {createNote: async () => fail(102)}});
-    expect(await startTodaysMini(ctx)).toMatch(/Open any note first/);
+    expect(await startTodaysMini(ctx)).toBe(MAKE_FROM_A_NOTE);
   });
 });
 

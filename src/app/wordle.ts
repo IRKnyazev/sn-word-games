@@ -57,7 +57,7 @@ import {encodeBase64} from '../render/base64';
 import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
-import {localDate, noteDir, templateDir} from '../sdk/paths';
+import {gameNoteOf, gameNotePath, localDate, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import {emptyState, type PuzzleState} from '../state/store';
@@ -72,6 +72,12 @@ import {
   writeMarks,
   type MarksTarget,
 } from './mini';
+import {
+  createGameNote,
+  existingGameNote,
+  openItYourself,
+  type GameNoteKey,
+} from './notes';
 
 const TAG = 'wordle';
 
@@ -81,18 +87,17 @@ const TAG = 'wordle';
  */
 export const WORDLE_TILE_STYLE: 'clear' | 'solid' = 'solid';
 
+/** Where today's Wordle note goes (Document/Games/<date>/Wordle.note). */
 export function wordleNotePath(date: string, root: string): string {
-  return `${noteDir(root)}/Wordle - ${date}.note`;
+  return gameNotePath('Wordle', date, root);
 }
 
+/** A Wordle note's date, from its path (its day's folder, or the old name). */
 export function wordleDateFromPath(
   path: string | null | undefined,
 ): string | null {
-  const m =
-    /\/Note\/SupernotePuzzles\/Wordle - (\d{4}-\d{2}-\d{2})\.note$/i.exec(
-      path ?? '',
-    );
-  return m ? m[1] : null;
+  const n = gameNoteOf(path);
+  return n?.game === 'Wordle' ? n.key : null;
 }
 
 export function isWordleNotePath(path: string | null | undefined): boolean {
@@ -190,24 +195,17 @@ export async function startTodaysWordle(ctx: ProbeContext): Promise<string> {
     }
   }
   const root = ctx.files.externalRoot;
-  const notePath = wordleNotePath(date, root);
-  await ctx.files.mkdir(noteDir(root));
-  if (await ctx.files.exists(notePath)) {
+  const key: GameNoteKey = {game: 'Wordle', date, oldKey: date};
+  let notePath = await existingGameNote(ctx, key);
+  if (notePath !== null) {
     ctx.log.info(TAG, 'note exists, reopening');
   } else {
     const template = await drawWordleTemplate(ctx, date);
-    const created = await ctx.sdk.createNote({
-      notePath,
-      template,
-      mode: 0,
-      isPortrait: true,
-    });
-    ctx.log.info(TAG, `createNote ${describe(created)}`, {notePath});
-    if (!created.ok) {
-      return created.code === 102
-        ? 'Open any note first, then use the Puzzles button from that note.'
-        : `Couldn't create the note: ${describe(created)}`;
+    const created = await createGameNote(ctx, key, template);
+    if ('message' in created) {
+      return created.message;
     }
+    notePath = created.path;
     await resetState(ctx, kept.id, notePath);
   }
   await ctx.sdk.closePluginView();
@@ -215,7 +213,7 @@ export async function startTodaysWordle(ctx: ProbeContext): Promise<string> {
   ctx.log.info(TAG, `openNote ${describe(opened)}`);
   return opened.ok
     ? `${wordleTitle(date)}: write a guess in the first row, then tap CHECK.`
-    : `Made "Wordle - ${date}"; open it from Note/SupernotePuzzles.`;
+    : openItYourself(notePath, root);
 }
 
 export interface WordlePage {

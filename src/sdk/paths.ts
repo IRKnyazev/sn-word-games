@@ -8,8 +8,98 @@ export function templateDir(root = EXTERNAL_ROOT): string {
   return `${root}/MyStyle/${FOLDER}`;
 }
 
+/** Where game notes were made before 2026-12-09 (still found and played). */
 export function noteDir(root = EXTERNAL_ROOT): string {
   return `${root}/Note/${FOLDER}`;
+}
+
+/** The games a note can be (and its file name in a day's folder). */
+export type GameNoteName = 'Mini' | 'Midi' | 'Wordle' | 'Minute Cryptic';
+
+const GAME_NAMES: readonly GameNoteName[] = [
+  'Mini',
+  'Midi',
+  'Wordle',
+  'Minute Cryptic',
+];
+
+/** A day's games, one folder per day (owner, 2026-12-08). */
+export function gamesDir(date: string, root = EXTERNAL_ROOT): string {
+  return `${root}/Document/Games/${date}`;
+}
+
+/** Where a new game note goes: Document/Games/<date>/<Game>.note. */
+export function gameNotePath(
+  game: GameNoteName,
+  date: string,
+  root = EXTERNAL_ROOT,
+): string {
+  return `${gamesDir(date, root)}/${game}.note`;
+}
+
+/**
+ * Where the same game's note was made before: Note/SupernotePuzzles/
+ * "<Game> - <key>.note" (key: the date, or a Mini's or Midi's puzzle id).
+ */
+export function oldGameNotePath(
+  game: GameNoteName,
+  key: string,
+  root = EXTERNAL_ROOT,
+): string {
+  return `${noteDir(root)}/${game} - ${key}.note`;
+}
+
+/** "Document/Games/2026-12-08": a folder as the owner finds it. */
+export function shownFolder(path: string, root = EXTERNAL_ROOT): string {
+  const dir = path.slice(0, path.lastIndexOf('/'));
+  return dir.startsWith(`${root}/`) ? dir.slice(root.length + 1) : dir;
+}
+
+const canonicalGame = (name: string): GameNoteName | null =>
+  GAME_NAMES.find(g => g.toLowerCase() === name.toLowerCase()) ?? null;
+
+/**
+ * Which game a note is, from its path (any storage root): a day's folder
+ * (`key` is the date) or the old notes folder (`key` as in its name: a date,
+ * or a Mini's or Midi's puzzle id).
+ */
+export function gameNoteOf(
+  path: string | null | undefined,
+): {game: GameNoteName; key: string; old: boolean} | null {
+  const p = path ?? '';
+  const day =
+    /\/Document\/Games\/(\d{4}-\d{2}-\d{2})\/(Mini|Midi|Wordle|Minute Cryptic)\.note$/i.exec(
+      p,
+    );
+  if (day) {
+    const game = canonicalGame(day[2]);
+    return game ? {game, key: day[1], old: false} : null;
+  }
+  const old =
+    /\/Note\/SupernotePuzzles\/(Mini|Midi|Wordle|Minute Cryptic) - ([A-Za-z0-9_-]+)\.note$/i.exec(
+      p,
+    );
+  const game = old ? canonicalGame(old[1]) : null;
+  if (!old || !game) {
+    return null;
+  }
+  // Wordle and Minute Cryptic notes were always named by date.
+  if (
+    (game === 'Wordle' || game === 'Minute Cryptic') &&
+    !/^\d{4}-\d{2}-\d{2}$/.test(old[2])
+  ) {
+    return null;
+  }
+  return {game, key: old[2], old: true};
+}
+
+/**
+ * What kind of file is open, for the log: its extension only ("note",
+ * "pdf", "epub"…), never its name or folder.
+ */
+export function fileKind(path: string | null | undefined): string {
+  const m = /\.([A-Za-z0-9]{1,8})$/.exec(path ?? '');
+  return m ? m[1].toLowerCase() : 'none';
 }
 
 export function logDir(root = EXTERNAL_ROOT): string {

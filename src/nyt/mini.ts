@@ -27,8 +27,14 @@ export function nytPuzzleId(date: string, kind: GridKind = 'mini'): string {
   return kind === 'mini' ? `nyt-${date}` : `nyt-${kind}-${date}`;
 }
 
-export function kindName(kind: GridKind): string {
+export function kindName(kind: GridKind): 'Mini' | 'Midi' {
   return kind === 'midi' ? 'Midi' : 'Mini';
+}
+
+/** The date an NYT puzzle id names ("nyt-midi-2026-12-08" → 2026-12-08). */
+export function puzzleDate(id: string): string | null {
+  const m = /^nyt-(?:[a-z]+-)?(\d{4}-\d{2}-\d{2})$/.exec(id);
+  return m ? m[1] : null;
 }
 
 export type FeedProblem =

@@ -48,7 +48,7 @@ import {encodeBase64} from '../render/base64';
 import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {GreyCanvas, renderLayout, strokeSegment} from '../render/raster';
-import {localDate, noteDir, templateDir} from '../sdk/paths';
+import {gameNoteOf, gameNotePath, localDate, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import {emptyState, type PuzzleState} from '../state/store';
@@ -63,19 +63,24 @@ import {
   writeMarks,
   type MarksTarget,
 } from './mini';
+import {
+  createGameNote,
+  existingGameNote,
+  openItYourself,
+  type GameNoteKey,
+} from './notes';
 
 const TAG = 'mc';
 
+/** Where today's note goes (Document/Games/<date>/Minute Cryptic.note). */
 export function mcNotePath(date: string, root: string): string {
-  return `${noteDir(root)}/Minute Cryptic - ${date}.note`;
+  return gameNotePath('Minute Cryptic', date, root);
 }
 
+/** A Minute Cryptic note's date, from its path (its day's folder, or the old name). */
 export function mcDateFromPath(path: string | null | undefined): string | null {
-  const m =
-    /\/Note\/SupernotePuzzles\/Minute Cryptic - (\d{4}-\d{2}-\d{2})\.note$/i.exec(
-      path ?? '',
-    );
-  return m ? m[1] : null;
+  const n = gameNoteOf(path);
+  return n?.game === 'Minute Cryptic' ? n.key : null;
 }
 
 export function isMcNotePath(path: string | null | undefined): boolean {
@@ -142,24 +147,17 @@ export async function startTodaysMinuteCryptic(
     return kept;
   }
   const root = ctx.files.externalRoot;
-  const notePath = mcNotePath(date, root);
-  await ctx.files.mkdir(noteDir(root));
-  if (await ctx.files.exists(notePath)) {
+  const key: GameNoteKey = {game: 'Minute Cryptic', date, oldKey: date};
+  let notePath = await existingGameNote(ctx, key);
+  if (notePath !== null) {
     ctx.log.info(TAG, 'note exists, reopening');
   } else {
     const template = await drawMcTemplate(ctx, kept);
-    const created = await ctx.sdk.createNote({
-      notePath,
-      template,
-      mode: 0,
-      isPortrait: true,
-    });
-    ctx.log.info(TAG, `createNote ${describe(created)}`, {notePath});
-    if (!created.ok) {
-      return created.code === 102
-        ? 'Open any note first, then use the Puzzles button from that note.'
-        : `Couldn't create the note: ${describe(created)}`;
+    const created = await createGameNote(ctx, key, template);
+    if ('message' in created) {
+      return created.message;
     }
+    notePath = created.path;
     await resetState(ctx, kept.id, notePath);
   }
   await ctx.sdk.closePluginView();
@@ -167,7 +165,7 @@ export async function startTodaysMinuteCryptic(
   ctx.log.info(TAG, `openNote ${describe(opened)}`);
   return opened.ok
     ? `${mcTitle(date)}: write the answer in the boxes, then tap CHECK.`
-    : `Made "Minute Cryptic - ${date}"; open it from Note/SupernotePuzzles.`;
+    : openItYourself(notePath, root);
 }
 
 export interface McPage {

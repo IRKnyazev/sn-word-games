@@ -17,7 +17,13 @@ import {
 } from '../layout/mini';
 import {buildGridPuzzle, type GridKind, type GridPuzzle} from '../model/grid';
 import {fetchMiniFeed} from '../nyt/feed';
-import {FeedError, kindName, longDate, parseMiniFeed} from '../nyt/mini';
+import {
+  FeedError,
+  kindName,
+  longDate,
+  parseMiniFeed,
+  puzzleDate,
+} from '../nyt/mini';
 import {clockTime, crosswordReleaseUtc} from '../nyt/release';
 import type {ProbeContext} from '../probes/context';
 import {
@@ -30,9 +36,15 @@ import {encodeBase64} from '../render/base64';
 import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
-import {localDate, noteDir, templateDir} from '../sdk/paths';
+import {localDate, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
-import {puzzleNotePath, resetState, switchClues} from './mini';
+import {resetState, switchClues} from './mini';
+import {
+  createGameNote,
+  existingGameNote,
+  openItYourself,
+  type GameNoteKey,
+} from './notes';
 
 const TAG = 'today';
 
@@ -222,10 +234,14 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
   }
   const {puzzle, note} = current;
   const root = ctx.files.externalRoot;
-  const notePath = puzzleNotePath(puzzle, root);
-  await ctx.files.mkdir(noteDir(root));
-  const made = !(await ctx.files.exists(notePath));
-  if (!made) {
+  const key: GameNoteKey = {
+    game: kindName(kind),
+    date: puzzleDate(puzzle.id) ?? localDate(ctx.date()),
+    oldKey: puzzle.id,
+  };
+  let notePath = await existingGameNote(ctx, key);
+  const made = notePath === null;
+  if (notePath !== null) {
     ctx.log.info(TAG, 'note exists, reopening');
   } else {
     if (!miniCluesFit(puzzle)) {
@@ -235,18 +251,11 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
       )} has more clue text than fits on the page; this version can't print it yet.`;
     }
     const template = await drawTemplate(ctx, puzzle);
-    const created = await ctx.sdk.createNote({
-      notePath,
-      template,
-      mode: 0,
-      isPortrait: true,
-    });
-    ctx.log.info(TAG, `createNote ${describe(created)}`, {notePath});
-    if (!created.ok) {
-      return created.code === 102
-        ? 'Open any note first, then use the Puzzles button from that note.'
-        : `Couldn't create the note: ${describe(created)}`;
+    const created = await createGameNote(ctx, key, template);
+    if ('message' in created) {
+      return created.message;
     }
+    notePath = created.path;
     await resetState(ctx, puzzle.id, notePath);
   }
   await ctx.sdk.closePluginView();
@@ -265,7 +274,5 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
   }
   return opened.ok
     ? `${lead}${puzzle.title}: write your answers, then tap CHECK.`
-    : `Made "${notePath.slice(
-        notePath.lastIndexOf('/') + 1,
-      )}"; open it from Note/SupernotePuzzles.`;
+    : openItYourself(notePath, root);
 }

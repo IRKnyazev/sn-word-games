@@ -75,7 +75,8 @@ import {encodeBase64} from '../render/base64';
 import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
-import {noteDir, templateDir} from '../sdk/paths';
+import {nytPuzzleId} from '../nyt/mini';
+import {gameNoteOf, noteDir, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import type {ProbeContext} from '../probes/context';
@@ -96,14 +97,20 @@ export function puzzleNotePath(
   }.note`;
 }
 
-/** The puzzle id a note path belongs to, or null. */
+/**
+ * The puzzle id a note path belongs to, or null: a day's folder names the
+ * NYT's puzzle of that date; the old notes folder named the id.
+ */
 export function puzzleIdFromPath(
   path: string | null | undefined,
 ): string | null {
-  const m = /\/Note\/SupernotePuzzles\/Mi[nd]i - ([A-Za-z0-9_-]+)\.note$/i.exec(
-    path ?? '',
-  );
-  return m ? m[1] : null;
+  const n = gameNoteOf(path);
+  if (!n || (n.game !== 'Mini' && n.game !== 'Midi')) {
+    return null;
+  }
+  return n.old
+    ? n.key
+    : nytPuzzleId(n.key, n.game === 'Midi' ? 'midi' : 'mini');
 }
 
 /** The puzzle a page template name belongs to ("user_mini-sample-1-<sha>"). */

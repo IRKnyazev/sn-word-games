@@ -49,7 +49,8 @@ const FEED = {
 };
 const PRIVATE = '/data/user/0/host/files/plugins/x';
 const ROOT = '/storage/emulated/0';
-const NOTE = `${ROOT}/Note/SupernotePuzzles/Wordle - ${DATE}.note`;
+const NOTE = `${ROOT}/Document/Games/${DATE}/Wordle.note`;
+const OLD_NOTE = `${ROOT}/Note/SupernotePuzzles/Wordle - ${DATE}.note`;
 const MINI_NOTE = `${ROOT}/Note/SupernotePuzzles/Mini - sample-1.note`;
 const layout = wordleLayout(DATE, 'x');
 const TEMPLATE = `user_wordle2-${DATE}-0123456789`;
@@ -219,6 +220,7 @@ describe('Wordle notes and pages', () => {
     expect(wordleNotePath(DATE, ROOT)).toBe(NOTE);
     expect(wordleDateFromPath(NOTE)).toBe(DATE);
     expect(isWordleNotePath(NOTE)).toBe(true);
+    expect(wordleDateFromPath(OLD_NOTE)).toBe(DATE);
     expect(isWordleNotePath(MINI_NOTE)).toBe(false);
     expect(isWordleNotePath(`${ROOT}/Note/Wordle - ${DATE}.note`)).toBe(false);
     expect(wordleDateFromTemplate(`user_wordle-${DATE}-0123456789`)).toBe(DATE);

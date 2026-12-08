@@ -16,7 +16,7 @@ import {askFileAccess, runProbe} from './probes/runner';
 import {ProbeState} from './probes/state';
 import type {MotionLike} from './probes/tap';
 import {deviceFetch, deviceFiles, deviceSdk, iconUri} from './sdk/device';
-import {logFile} from './sdk/paths';
+import {fileKind, logFile} from './sdk/paths';
 import {isGranted} from './sdk/permissions';
 import {fileStateStore} from './state/store';
 import {setRoute} from './ui/route';
@@ -69,7 +69,9 @@ export function start(): void {
 
   try {
     Promise.resolve(
-      PluginManager.registerButton(1, ['NOTE'], {
+      // In notes and in the document reader (PDF, EPUB…): Play makes the
+      // game's own note, so it needn't start from a note (owner, 2026-12-08).
+      PluginManager.registerButton(1, ['NOTE', 'DOC'], {
         id: 100,
         name: 'Puzzles',
         icon: iconUri(),
@@ -83,7 +85,18 @@ export function start(): void {
   }
   PluginManager.registerButtonListener({
     onButtonPress: (e: unknown) => {
-      log.info('button', 'press', e);
+      // Only the button id and the open file's kind: a document's name is
+      // the owner's own.
+      const id = (e as {id?: unknown} | null)?.id;
+      deviceSdk
+        .getCurrentFilePath()
+        .then(r =>
+          log.info('button', 'press', {
+            id: typeof id === 'number' ? id : String(id),
+            in: r.ok ? fileKind(r.value) : `unknown (${r.code ?? '-'})`,
+          }),
+        )
+        .catch(() => log.info('button', 'press', {id: String(id)}));
       // The toolbar button always opens the menu, never a stale screen.
       setRoute({screen: 'menu'});
       // The view is opening: ask now for missing file access (an update

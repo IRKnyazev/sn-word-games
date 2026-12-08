@@ -4,6 +4,7 @@
  */
 import type {ProbeContext} from '../probes/context';
 import {runProbe, type RunResult} from '../probes/runner';
+import {gameNoteOf} from '../sdk/paths';
 import {PERMISSION} from '../sdk/types';
 import {checkMc, hintMc, isMcNotePath, mcTemplateInfo, revealMc} from './mc';
 import {
@@ -89,7 +90,7 @@ async function currentGame(ctx: ProbeContext): Promise<Game | null> {
 
 /** A Midi's note (its tabs switch the clue list). */
 export function isMidiNotePath(path: string): boolean {
-  return /\/Midi - [^/]+\.note$/.test(path);
+  return gameNoteOf(path)?.game === 'Midi';
 }
 
 async function isMidiOpen(ctx: ProbeContext): Promise<boolean> {
