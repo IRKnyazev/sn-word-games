@@ -5,6 +5,323 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-08 — M-C.2 results (build 1092)
+
+Evidence: the owner's log and a screenshot of the solved page ("i am
+happy").
+
+- **Measured:** the feed's reveal order counts from 0 (`orderFrom` 0).
+- **Measured:** two REVEALs, each after a letter was written in the box:
+  the owner's stroke (1 each time) went out in the same write as the
+  letters, every letter was found again ("2 of 2", "3 of 3"), and the
+  page was redrawn after. About 1.1 s from "Reveal" to done; the redraw
+  before the question about 0.6 s. Close changed nothing.
+- **Measured:** CHECK took the 2 revealed letters as written (6 boxes
+  inked, 8 letters known), judged it right and kept the letter pictures.
+  The grey S sits beside the owner's letters, clearly printed.
+- **Seen:** the first REVEAL after installing found the kept puzzle gone
+  (an update empties the plugin's folder) and the network down; the next
+  tap, with Wi-Fi, fetched it again. As designed.
+- **Owner:** the screenshot (one grey letter, the S) was taken before the
+  second REVEAL; the tick came from an earlier CHECK.
+
+## 2026-12-08 — Minute Cryptic REVEAL, letter by letter (M-C.2)
+
+Owner: "add letter by letter reveal functionality".
+
+- **Decision:** REVEAL asks first ("Reveal a letter? It counts toward
+  par.", with hints used and letters revealed so far), as the next hint
+  does: a stray tap would cost par. On "Reveal" the next letter in the
+  feed's `letterRevealOrder` is printed in its box.
+- **Decision:** the letter is printed in the box, a grey capital (0x60)
+  about half the box high, as the website fills the letter in. The plan
+  said a dialog and the Mini's grey triangle; a letter in the box is what
+  the owner would write there, and CHECK can take it as written. It is a
+  picture (the eraser reached lines, build 1086), drawn on the device
+  from a new glyph set (semi-bold, 128 px, A–Z only; the atlas grew
+  127 KB), kept as `mcletter-<content id>.png` in
+  MyStyle/SupernotePuzzles: the name never says which letter. Found again
+  by position, exactly on a box.
+- **Decision:** each REVEAL writes every revealed letter again with the
+  new one, so one deleted from the page comes back. The page is redrawn
+  before the question (build 1086's vanishing letters).
+- **Decision:** CHECK takes a revealed letter as written; ink in that box
+  (e.g. traced over it) is left out. Revealed means the state says so or
+  a letter picture sits on the box, so a save that failed, or a state
+  that can't be read, doesn't make a printed letter read as empty. A
+  failed save after printing is said in the dialog.
+- **Decision (owner):** REVEAL takes the owner's ink out of the box it
+  fills ("reveal should remove ink under that grey letter"): the strokes
+  that start in that box, of any length, seen just before the write, go
+  in the same write as the letter (nothing is lost if the write fails).
+  That write removes strokes, which redraws only their patch, so a write
+  of our hairline after it redraws the page (about 0.2 s more). Ink
+  written over a revealed letter later stays, and CHECK leaves it out;
+  the log counts the strokes taken out, nothing more.
+- **Decision:** the reveal order is taken counted from 0 or from 1 (each
+  must be every position once; which one isn't measured: the log says
+  `orderFrom` 0, 1 or none); otherwise left to right.
+- **Decision:** REVEAL runs like CHECK and the hints: one run at a time
+  (a tap during it is turned away), its dialog not logged, and the 2 s
+  debounce starts again when it ends. Logs hold counts only: never the
+  letter, the box or the picture's name.
+
+## 2026-12-08 — M-C.1.3 results (build 1089)
+
+Evidence: the owner's log and a photo of today's page; "everything seems
+good".
+
+- **Measured:** the hint buttons printed with today's types (INDICATORS,
+  FODDER, DEFINITION; the longest at 38 px fit). Each tap showed its own
+  hint; a hint seen again wasn't counted (hints used 1, 2, 3 over 7 taps).
+  Every range's end (6 of 6) again fell at a word's end read as [start,
+  end).
+- **Measured:** CHECK with a box empty or unread (twice), and every hint,
+  redrew the page first (two writes, about 0.4 s); no letters vanished
+  (owner).
+- **Measured:** the cross and then the tick went in as a picture and were
+  found again by position ("2 of 2 found after"); the tick replaced the
+  cross.
+- **Seen:** one hint tap 2.0 s after the previous one was dropped by the
+  2 s debounce (meant for a double tap on the same button); the next tap
+  worked.
+
+## 2026-12-08 — The crosswords before today's is out
+
+- **Owner (in the Philippines):** "in the morning … only Wordle and minute
+  cryptic get fetched. The crosswords are still set to yesterdays, later
+  today I will be able to access the crosswords too."
+- **Measured (2026-12-08 00:28 UTC, 08:28 in Manila):** the Mini's and the
+  Midi's "current" feeds were 7 December's; 8 and 9 December by date
+  answered 404. So today's can't be fetched early: it isn't out.
+- **The NYT's hours** (as reported by Beebom and Bored Panda): Monday to
+  Saturday's crossword at 10 p.m. New York time the evening before,
+  Sunday's at 6 p.m. on Saturday. In Manila: 11:00, Sunday's at 07:00 (an
+  hour earlier in New York's summer time). The Midi is taken to keep the
+  same hours (not confirmed).
+- **Before:** Today's Mini and Midi opened the NYT's current puzzle, the day
+  before's in the owner's morning, without a word.
+- **Decision:** when the NYT's newest is from before the device's date,
+  Today's Mini (Midi) says when today's comes out, by the device's clock,
+  and asks "Open Monday's Mini instead?" (Open Monday's / Not now). Not now
+  makes no note and says to try again then. Open says on the page dialog
+  which day it is. A feed for today or later (west of New York) is opened
+  as before. The log has the wait in minutes, never the local clock time
+  (it says roughly where the owner is).
+- Wordle and Minute Cryptic go by the device's date already: unchanged.
+- **Later:** the morning download can wait for the release time.
+
+## 2026-12-07 — Minute Cryptic: choose the hint (page version 4)
+
+- **Owner:** "with the hints i should be able to chose which hint i get
+  shown like the actual website so chose indicator, definition, fodder".
+- **Decision: page version 4.** HINT gives way to one button per hint,
+  between REVEAL and CHECK, named by the hint's type as the feed gives it,
+  in capitals ("DEFINITION", "INDICATOR", "FODDER"), in the feed's order.
+  - Three spots, 290 px wide, about 42 px apart; one hint takes the
+    middle, two the outer spots. No or more than three hints: HINT as
+    before. A hint without a type is "HINT n"; a repeated type is numbered.
+  - Labels share one size, the largest that fits them all (38 px for those
+    three; measured widths in the tests).
+  - The middle spot lies inside HINT's, so on an older page a tap there is
+    still HINT; the outer spots do nothing there.
+- **Decision:** a tap shows that hint straight away ("Definition hint", the
+  clue with its parts in bold, the hint, hints used against par), as on
+  the website. The first time counts toward par; again, it doesn't. No
+  question first: one tap, one hint. Logs: which hint (its number), never
+  its type or text.
+- After a wrong answer, CHECK names the hints not seen yet ("Tap
+  DEFINITION or FODDER for a hint.").
+- **Rejected:** a choice in the firmware dialog (two buttons at most), and a
+  screen of its own (a tap away from the page; the owner chose the dialog
+  for hints).
+- Notes made before keep their page and HINT. To try the buttons, today's
+  note is made again (its hints used start again) or tomorrow's.
+
+## 2026-12-07 — Minute Cryptic, take 3: redraw after a dialog; the mark as a picture
+
+Evidence: the owner's log (build 1086) and a screenshot ("pressing check
+wiped out previous text when i didnt have all the boxes filled, but then it
+all appeared again later", "the tick/cross can be partially erased using
+the pens eraser").
+
+- **Measured:** the tick and cross changed on screen at once (4 CHECKs,
+  wrong and right in turn, pen and finger). Take 2 works.
+- **Measured:** the first CHECK, by pen with 5 of 6 boxes written, wrote
+  nothing and showed what it read. The owner's letters then went from the
+  screen. The next CHECK, 12 s later, read every stroke (14), wrote its
+  mark, and the letters were back.
+- **Inference:** the letters were in the note all along; the screen showed
+  the page without them until a write redrew it. Every dialog that wrote
+  nothing could do the same: CHECK with a box empty or nothing written,
+  CHECK stopped at "Is this what you wrote?", HINT and REVEAL.
+- **Decision:** before such a dialog, Minute Cryptic redraws the page: two
+  writes of our hairline. The first takes off the tap dots with it; the
+  second removes no stroke, which is the kind that redraws the page. About
+  0.3–0.5 s. The tap dot of a CHECK that judged nothing now goes too.
+- **Decision:** the tick and cross are now a picture (drawn on the device
+  with a round 10 px pen, kept in MyStyle/SupernotePuzzles as
+  `mcmark-<content id>.png`), placed on the verdict spot. The eraser
+  erased the lines; a placed picture it shouldn't (Wordle's tiles are
+  pictures; to be seen on the device). Our picture is found by where it
+  sits, as Wordle's. Marks drawn as lines on pages checked before are
+  removed as before. If the picture can't be made, lines as before.
+- **Rejected:** redrawing after the dialog closes (a hook from the tap
+  handler back to the game): writes before the result dialog are what
+  left the letters showing in take 2, so the same order is used.
+- **Not changed:** the Mini, Midi and Wordle. No one has seen their ink
+  vanish; if it does, the same redraw fits them.
+
+## 2026-12-07 — Minute Cryptic, take 2: the mark redraws; the page re-laid
+
+Evidence: the owner's log (build 1085) and a screenshot ("the tick or
+cross does not change after a new submission", "the wheel a little
+bigger", the title "not covered by the toolbar", the notes "just above the
+reveal hint check boxes", the boxes "closest to the question").
+
+- **Measured:** every CHECK that changed the verdict did so in the note
+  (old marks and a pen tap's dot removed, the new mark added and found
+  again), but the screen kept the old mark, even after the result dialog
+  closed. Builds 1084 (cross to tick) and 1085 (tick to cross). The
+  screenshot, taken later, shows the right mark.
+- **Inference:** as with the Midi tabs: a write that removes a pen tap's
+  dot redraws only the dot's patch on screen.
+- **Decision:** CHECK takes the tap dots off first, in a write of their own
+  (with our hairline: a batch can't be empty). Then the verdict's write
+  removes no stroke, which redraws the page (Midi tabs since take 6).
+- **Decision (owner): page version 3.**
+  - The title 50 px lower (the toolbar covers the top ~115 px).
+  - The boxes 60 px under the clue's last line, and the verdict spot 50 px
+    under the boxes.
+  - The notes just above the buttons.
+  - The wheel in the middle of the space left, bigger: radius 200 + 7 per
+    letter, at most 330 (242 at 6 letters; it was 186).
+  - Pages made with versions 1 and 2 are read with their own box
+    positions, found by the template's version.
+- **Measured:** letters written around the wheel (18 strokes on the page)
+  didn't change what CHECK read.
+- **Not changed:** the Mini, Midi and Wordle titles are also at 150 and may
+  sit under the toolbar too; their CHECKs still remove dots in the same
+  write as the marks (their dialog redrew them in take 3).
+
+## 2026-12-07 — M-C.1 results (build 1084); an anagram wheel
+
+Evidence: the owner's log and six screenshots of today's puzzle.
+
+- **Measured:** Today's Minute Cryptic fetched, drew (0.8 s) and encoded
+  (2.6 s; speed work later) the page, made the note and opened it.
+- **Measured:** HINT 1, 2 and 3: every range's end (5 of 5) fell at a
+  word's end read as "the character after", none read as "the last
+  character"; the bold parts in the screenshots are whole words.
+  **Decision:** ranges are [start, end), the code's default; the counts
+  stay in the log in case a puzzle disagrees.
+- **Measured:** CHECK on a page with no answer asked for one; with a box
+  empty it showed what it read; full, it asked, then drew a cross; after a
+  fix, a tick that replaced the cross. Tap dots on the buttons were tidied.
+- **Seen:** a pen tap on a dialog's button also leaves a dot on the page
+  under it (the dots by the instructions). They aren't tidied: they're
+  outside the buttons and could be the owner's own ink. A finger on the
+  dialog's buttons leaves none.
+- **Decision (owner):** an anagram wheel, "template dots (the same number
+  as the answer's length) in the shape of a circle". Grey dots (18 px)
+  around a circle below the instructions, the first at the top, then
+  clockwise; the circle grows with the letters (radius 150 + 6 per letter,
+  at most 270: 85 px or more between dots). Printed only: CHECK reads the
+  boxes, so letters written at the wheel are left out. Page layout version
+  2 (the boxes haven't moved); a note made before keeps its page.
+
+## 2026-12-07 — M-C.1: the Minute Cryptic page, HINT and CHECK
+
+- **Decision:** one page drawn on the device, like Wordle: the clue large
+  (48 px regular, added to the glyph atlas), one box per letter with gaps
+  between words from `config`, the verdict spot under the boxes. The
+  boxes depend only on the word lengths, so CHECK finds them again from
+  the kept puzzle.
+- **Decision:** HINT is a third printed button between REVEAL and CHECK.
+  It overlaps where a Midi's ACROSS/DOWN tabs are; a tap there is HINT
+  only on a Minute Cryptic note and a tab only on a Midi.
+- **Decision:** a hint is shown once without asking; the next one only
+  after "Next hint" in a question that shows the last one again, so a
+  stray tap never uses up a hint. Hints are kept in the state as
+  `hint1`…; letters revealed (M-C.2) will join them for par.
+- **Decision:** CHECK judges only a full answer, after "Is this what you
+  wrote?" (as Wordle and the Mini). Its mark is a tick or a cross under
+  the boxes, our straight lines found by position as in the Mini.
+- **Kept to the rules:** the log has no clue, hint, answer, setter, what
+  was read, time zone or web address; HINT and CHECK dialogs aren't
+  logged. The hint's range ends are logged as yes/no counts only.
+
+## 2026-12-07 — M-C.0 results: send the clock's offset; hints in bold
+
+Evidence: the owner's log (build 1080, 4 runs of P11) and a screenshot of
+the hint styles ("from the prompts i like 5 the most").
+
+- **Measured:** the Manta names a time zone, and it agrees with the clock.
+  Today's puzzle with that zone and with the clock's offset as
+  `Etc/GMT±N`: HTTP 200, the same puzzle. With no zone: HTTP 400. The
+  puzzle's date was the device's date. Content type `text/plain`; about
+  2 KB.
+- **Decision:** the game sends the clock's offset (`Etc/GMT±N`), not the
+  zone's name: it gives the same "today" and says less about where the
+  owner is. The name is sent only when the offset isn't whole hours (no
+  `Etc` zone exists for it).
+- **Measured (shape only):** `puzzleId` (a 36-character id), `clue` (parts
+  `{text, type}`; type null), `answer`, `config` (the word lengths),
+  `puzzlePieces` (one per letter, keyed: `answer`, `isRevealed`, `input`),
+  `letterRevealOrder`, `hints` (3: `text`, `type`, `colour`,
+  `highlighting` [[start, end], …]), `hint` (null), `par`, `parDetails`
+  (average par, solve counts), `setterName`, `date`, `hasBonus`, and video
+  links (not used).
+- **Measured:** the clue's parts joined with single spaces are 70
+  characters; the highlight ranges run 0–69. So the ranges count
+  characters of the clue joined with spaces. Whether an end is inclusive
+  is checked in M-C.1 (on the device, as yes/no counts).
+- **Decision (owner):** a hint's highlighted part is shown in **bold**
+  (Unicode sans-serif bold letters, style 5): the Manta's dialog shows
+  them. The combining underline (4) came out uneven. Only letters and
+  digits turn bold; punctuation stays as it is.
+- **Fixed:** a probe's result showed at the bottom of the menu, below every
+  button, so it looked as if nothing happened. It is now above the buttons.
+
+## 2026-12-07 — NYT account sync: what a logged-out web session shows
+
+Evidence: the owner's Burp history of the web Wordle and Mini, logged out
+("so later i can play on my supernote while actually submitting results so
+my friends can see how i did"). Read for addresses, header names, field
+names and shapes only; nothing from it is in the repo.
+
+- **Measured:** logged out, the games submit nothing; progress stays in the
+  browser. No login cookie was in the capture.
+- **Measured (from the game code):** logged in, results are saved with
+  `POST https://www.nytimes.com/svc/games/state` and read back with
+  `GET /svc/games/state/<game>/latests?puzzle_ids=…` (403 logged out).
+  Crossword game names: `crossword_mini`, `crossword_midi`, and others.
+  Today's puzzle numbers come from `/svc/crosswords/v3/games-hub-puzzles.json`
+  without a login.
+- **Not known:** the save's body (built by scripts the browser had cached),
+  and what friends' views read.
+- **Decision:** account sync comes after Minute Cryptic; plan in
+  `docs/NYT-SYNC-PLAN.md`. It needs the owner to change the cookie rule
+  first (the NYT-S cookie is never sent today), and a safe way to send it.
+
+## 2026-12-07 — M-C.0: the Minute Cryptic probe (P11)
+
+The owner's go-ahead: "finish midi off before moving onto minutecryptic"
+(the Midi's PR is open).
+
+- **Decision:** P11 asks for today's puzzle with the device's zone name,
+  with the clock's offset as `Etc/GMT±N`, and with no zone, so we learn
+  whether the game needs the name at all. It sends no cookies and no NYT
+  headers, and keeps nothing.
+- **Decision (privacy):** the zone's name and the URL that carries it are
+  never logged. The log says only whether the device names a zone and
+  whether it agrees with the clock. `fetchUrl` logs a label, never a URL.
+- **Decision:** the hint prompt's look is chosen on the device: an invented
+  clue marked 7 ways in the firmware dialog, because its font decides
+  what shows (combining underline and Unicode bold may not).
+- **Rejected:** a guessed zone such as `UTC` when the device names none: it
+  could give yesterday's or tomorrow's puzzle near midnight.
+
 ## 2026-12-07 — Midi close-out review: ticks kept only when their ink goes
 
 The final review of the `midi` branch, before its PR.

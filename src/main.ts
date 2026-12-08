@@ -7,7 +7,7 @@ import {PluginManager} from 'sn-plugin-lib';
 import {fileSink} from './diag/fileSink';
 import {Logger, describeError} from './diag/logger';
 import type {ProbeContext} from './probes/context';
-import {openGameReveal, runCheck} from './app/games';
+import {openGameReveal, runCheck, runHint} from './app/games';
 import {switchClues} from './app/mini';
 import {startupLine} from './probes/env';
 import {readProbePage} from './probes/p1';
@@ -112,6 +112,7 @@ export function start(): void {
       ),
     check: () => runCheck(ctx),
     reveal: () => openGameReveal(ctx),
+    hint: zone => runHint(ctx, zone),
     clues: (to, penAt, waited) =>
       runProbe(
         ctx,

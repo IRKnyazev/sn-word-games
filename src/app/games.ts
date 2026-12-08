@@ -5,6 +5,7 @@
 import type {ProbeContext} from '../probes/context';
 import {runProbe, type RunResult} from '../probes/runner';
 import {PERMISSION} from '../sdk/types';
+import {checkMc, hintMc, isMcNotePath, mcTemplateInfo, revealMc} from './mc';
 import {
   checkPuzzle,
   isPuzzleNotePath,
@@ -18,11 +19,13 @@ import {
   wordleDateFromTemplate,
 } from './wordle';
 
-export type Game = 'mini' | 'wordle';
+export type Game = 'mini' | 'wordle' | 'mc';
 
 export function gameOf(path: string | null | undefined): Game | null {
   return isWordleNotePath(path)
     ? 'wordle'
+    : isMcNotePath(path)
+    ? 'mc'
     : isPuzzleNotePath(path)
     ? 'mini'
     : null;
@@ -32,12 +35,14 @@ export function isGameNotePath(path: string | null | undefined): boolean {
   return gameOf(path) !== null;
 }
 
-/** The game a page template belongs to ("user_wordle-…", "user_mini-…"). */
+/** The game a page template belongs to ("user_wordle-…", "user_mini-…", "user_mc1-…"). */
 export function gameOfTemplate(name: unknown): Game | null {
   return wordleDateFromTemplate(name) !== null
     ? 'wordle'
     : puzzleIdFromTemplate(name) !== null
     ? 'mini'
+    : mcTemplateInfo(name) !== null
+    ? 'mc'
     : null;
 }
 
@@ -94,18 +99,33 @@ async function isMidiOpen(ctx: ProbeContext): Promise<boolean> {
 
 /** CHECK on whichever game is open (the Mini's message if none is). */
 export async function checkGame(ctx: ProbeContext): Promise<string> {
-  return (await currentGame(ctx)) === 'wordle'
+  const game = await currentGame(ctx);
+  return game === 'wordle'
     ? checkWordle(ctx)
+    : game === 'mc'
+    ? checkMc(ctx)
     : checkPuzzle(ctx);
 }
 
-/** The printed CHECK button. A Wordle dialog shows the guesses: not logged. */
+/**
+ * The printed CHECK button. A Wordle or Minute Cryptic dialog shows what was
+ * read (and Minute Cryptic's the hints used): not logged.
+ */
 export async function runCheck(ctx: ProbeContext): Promise<RunResult> {
-  return (await currentGame(ctx)) === 'wordle'
+  const game = await currentGame(ctx);
+  return game === 'wordle'
     ? runProbe(ctx, 'Wordle CHECK', [PERMISSION.read], () => checkWordle(ctx), {
         logSummary: false,
         ask: false,
       })
+    : game === 'mc'
+    ? runProbe(
+        ctx,
+        'Minute Cryptic CHECK',
+        [PERMISSION.read],
+        () => checkMc(ctx),
+        {logSummary: false, ask: false},
+      )
     : runProbe(
         ctx,
         `${(await isMidiOpen(ctx)) ? 'Midi' : 'Mini'} CHECK`,
@@ -115,9 +135,42 @@ export async function runCheck(ctx: ProbeContext): Promise<RunResult> {
       );
 }
 
-/** The printed REVEAL button. */
+/**
+ * The printed REVEAL button. Minute Cryptic's runs on the page (a question,
+ * then the letter printed), busy like CHECK, its dialog not logged.
+ */
 export async function openGameReveal(ctx: ProbeContext): Promise<void> {
-  return (await currentGame(ctx)) === 'wordle'
-    ? openWordleReveal(ctx)
-    : openReveal(ctx);
+  const game = await currentGame(ctx);
+  if (game === 'mc') {
+    const r = await runProbe(
+      ctx,
+      'Minute Cryptic REVEAL',
+      [PERMISSION.read],
+      () => revealMc(ctx),
+      {logSummary: false, ask: false},
+    );
+    // Quiet when it worked or the owner closed the question.
+    if (!r.ok || r.summary) {
+      await ctx.sdk.showDialog(r.summary, r.ok);
+    }
+    return;
+  }
+  return game === 'wordle' ? openWordleReveal(ctx) : openReveal(ctx);
+}
+
+/**
+ * A printed hint button or HINT (Minute Cryptic; `zone` says which). The
+ * hint is never logged.
+ */
+export async function runHint(
+  ctx: ProbeContext,
+  zone: string = 'HINT',
+): Promise<RunResult> {
+  return runProbe(
+    ctx,
+    'Minute Cryptic HINT',
+    [PERMISSION.read],
+    () => hintMc(ctx, zone),
+    {logSummary: false, ask: false},
+  );
 }

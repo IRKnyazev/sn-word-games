@@ -723,6 +723,7 @@ export function overlayLayout(
           to: {x: sh.to.x + dx, y: sh.to.y + dy},
         };
       case 'text':
+      case 'dot':
         return {...sh, at: {x: sh.at.x + dx, y: sh.at.y + dy}};
     }
   });

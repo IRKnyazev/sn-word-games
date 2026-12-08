@@ -1,3 +1,4 @@
+import {MC_HINT_ZONE, MC_HINT_ZONES} from '../../src/layout/mc';
 import {MIDI_TAB_ZONES} from '../../src/layout/mini';
 import {probeZones} from '../../src/layout/probe';
 import {armP4, createMotionHandler} from '../../src/probes/p4';
@@ -195,6 +196,21 @@ describe('page buttons on puzzle notes', () => {
     expect(actions.reveal).toHaveBeenCalledTimes(1);
     expect(sdk.showDialog).not.toHaveBeenCalled();
   });
+
+  it('restarts the debounce once REVEAL is done', async () => {
+    let t = 0;
+    const sdk = fakeSdk(onPuzzle);
+    const ctx = testContext(sdk, {now: () => t});
+    const reveal = jest.fn(async () => {
+      t = 15_000; // the question and the letter took 5 s
+    });
+    const handler = createMotionHandler(ctx, {...noActions(), reveal});
+    t = 10_000;
+    tapAt(handler, centreOf('TAP'));
+    await flush();
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(ctx.state.lastFireAt).toBe(15_000);
+  });
 });
 
 describe('the Midi tabs', () => {
@@ -336,5 +352,115 @@ describe('the Midi tabs', () => {
     await flush();
     await flush();
     expect(clues).not.toHaveBeenCalled();
+  });
+});
+
+describe('HINT on a Minute Cryptic', () => {
+  const MC =
+    '/storage/emulated/0/Note/SupernotePuzzles/Minute Cryptic - 2026-11-27.note';
+  const MIDI =
+    '/storage/emulated/0/Note/SupernotePuzzles/Midi - nyt-midi-2026-11-29.note';
+  const r = MC_HINT_ZONE.rect;
+  // Between the Midi's tabs: HINT's alone.
+  const middle = {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2};
+  // Over the Midi's ACROSS tab too.
+  const overAcross = {x: r.left + 40, y: middle.y};
+  const page = (path: string, template: string) =>
+    fakeSdk({
+      getCurrentFilePath: async () => ok(path),
+      getNotePageTemplate: async () => ok({name: template, md5: 'x'}),
+    });
+  const mcPage = () => page(MC, 'user_mc1-2026-11-27-0123456789');
+
+  it('shows the hint', async () => {
+    const sdk = mcPage();
+    const ctx = testContext(sdk);
+    const hint = jest.fn(async () => ({ok: true, summary: 'Hint 1 of 3'}));
+    const clues = jest.fn(async () => ({ok: true, summary: ''}));
+    const handler = createMotionHandler(ctx, {...noActions(), hint, clues});
+    tapAt(handler, overAcross, 2);
+    await flush();
+    await flush();
+    expect(hint).toHaveBeenCalledTimes(1);
+    expect(clues).not.toHaveBeenCalled();
+    expect(sdk.showDialog).toHaveBeenCalledWith('Hint 1 of 3', true);
+  });
+
+  it('tells the game which hint button was tapped', async () => {
+    const at = (z: {rect: typeof r}) => ({
+      x: (z.rect.left + z.rect.right) / 2,
+      y: middle.y,
+    });
+    const taps: [{x: number; y: number}, string][] = [
+      ...MC_HINT_ZONES.map(
+        z => [at(z), z.id] as [{x: number; y: number}, string],
+      ),
+      // HINT's edge, outside the middle button: HINT (older pages).
+      [{x: r.left + 5, y: middle.y}, 'HINT'],
+    ];
+    for (const [p, id] of taps) {
+      const sdk = page(MC, 'user_mc4-2026-11-27-0123456789');
+      const hint = jest.fn(async (_zone: string) => ({ok: true, summary: ''}));
+      const handler = createMotionHandler(testContext(sdk), {
+        ...noActions(),
+        hint,
+      });
+      tapAt(handler, p, 2);
+      await flush();
+      await flush();
+      expect(hint.mock.calls).toEqual([[id]]);
+      expect(sdk.showDialog).not.toHaveBeenCalled();
+    }
+  });
+
+  it('is quiet when the owner closed the question', async () => {
+    const sdk = mcPage();
+    const ctx = testContext(sdk);
+    const hint = jest.fn(async () => ({ok: true, summary: ''}));
+    const handler = createMotionHandler(ctx, {...noActions(), hint});
+    tapAt(handler, middle);
+    await flush();
+    await flush();
+    expect(hint).toHaveBeenCalledTimes(1);
+    expect(sdk.showDialog).not.toHaveBeenCalled();
+  });
+
+  it('CHECK and REVEAL work there as on every game', async () => {
+    const sdk = mcPage();
+    const ctx = testContext(sdk);
+    const actions = noActions();
+    const handler = createMotionHandler(ctx, actions);
+    tapAt(handler, centreOf('TAP'));
+    await flush();
+    expect(actions.reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a tab on a Midi, and just page on a Mini', async () => {
+    const midi = page(
+      MIDI,
+      'user_midi-L2c150s1-nyt-midi-2026-11-29-0123456789',
+    );
+    const hint = jest.fn(async () => ({ok: true, summary: 'x'}));
+    const clues = jest.fn(async () => ({ok: true, summary: ''}));
+    const h1 = createMotionHandler(testContext(midi), {
+      ...noActions(),
+      hint,
+      clues,
+    });
+    tapAt(h1, overAcross);
+    await flush();
+    await flush();
+    expect(clues).toHaveBeenCalledWith('across', undefined);
+
+    const mini = page(
+      '/storage/emulated/0/Note/SupernotePuzzles/Mini - sample-1.note',
+      'user_mini-sample-1-0123456789',
+    );
+    const h2 = createMotionHandler(testContext(mini), {...noActions(), hint});
+    tapAt(h2, middle);
+    await flush();
+    await flush();
+    expect(hint).not.toHaveBeenCalled();
+    expect(mini.showDialog).not.toHaveBeenCalled();
   });
 });

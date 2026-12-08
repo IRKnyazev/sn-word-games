@@ -113,6 +113,11 @@ export function ProbeMenu({ctx, sdkVersion, header}: Props): React.JSX.Element {
           Plugin context not ready. Close and open again.
         </Text>
       ) : null}
+      {/* Above the buttons, so a result is never scrolled out of sight
+          (M-C.0: P11's result was below a long menu). */}
+      <View style={styles.resultBox}>
+        <Text style={styles.result}>{result}</Text>
+      </View>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}>
@@ -141,10 +146,6 @@ export function ProbeMenu({ctx, sdkVersion, header}: Props): React.JSX.Element {
             </View>
           </View>
         ))}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Result</Text>
-          <Text style={styles.result}>{result}</Text>
-        </View>
         <View style={styles.section}>
           <View style={styles.row}>
             <Pressable
@@ -216,6 +217,12 @@ const styles = StyleSheet.create({
   buttonActive: {backgroundColor: '#000000'},
   buttonText: {fontSize: 20, color: '#000000', textAlign: 'center'},
   buttonTextActive: {color: '#ffffff'},
+  resultBox: {
+    marginTop: 12,
+    borderWidth: 2,
+    borderColor: '#000000',
+    padding: 12,
+  },
   result: {fontSize: 18, color: '#000000', lineHeight: 26},
   log: {fontSize: 12, color: '#000000', fontFamily: 'monospace', marginTop: 8},
 });

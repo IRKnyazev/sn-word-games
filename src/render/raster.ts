@@ -4,7 +4,7 @@
  * grey buffer. Lines and boxes follow the SVG renderer's pixel snapping;
  * text comes from the glyph atlas.
  */
-import type {Rect} from '../layout/geometry';
+import type {Point, Rect} from '../layout/geometry';
 import type {Grey, PageLayout, Shape} from '../layout/types';
 import type {GlyphLibrary} from './glyphs';
 
@@ -85,6 +85,61 @@ function drawLine(c: GreyCanvas, s: Extract<Shape, {kind: 'line'}>): void {
   }
 }
 
+/** A filled disc, its edge smoothed over one pixel. */
+function drawDot(c: GreyCanvas, s: Extract<Shape, {kind: 'dot'}>): void {
+  const g = clampGrey(s.grey ?? 0);
+  const {x: cx, y: cy} = s.at;
+  const r = s.radius;
+  for (let y = Math.floor(cy - r - 1); y <= Math.ceil(cy + r + 1); y++) {
+    for (let x = Math.floor(cx - r - 1); x <= Math.ceil(cx + r + 1); x++) {
+      // Distance from the pixel's centre.
+      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+      c.blend(x, y, g, Math.min(1, Math.max(0, r + 0.5 - d)));
+    }
+  }
+}
+
+/**
+ * A pen line with round ends, its edge smoothed over one pixel (a mark
+ * drawn as a picture: the Minute Cryptic tick and cross). It only darkens,
+ * so where two lines meet nothing is drawn twice.
+ */
+export function strokeSegment(
+  c: GreyCanvas,
+  from: Point,
+  to: Point,
+  width: number,
+  grey: Grey = 0,
+): void {
+  const g = clampGrey(grey);
+  const r = width / 2;
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len2 = dx * dx + dy * dy;
+  const y0 = Math.max(0, Math.floor(Math.min(from.y, to.y) - r - 1));
+  const y1 = Math.min(c.height - 1, Math.ceil(Math.max(from.y, to.y) + r + 1));
+  const x0 = Math.max(0, Math.floor(Math.min(from.x, to.x) - r - 1));
+  const x1 = Math.min(c.width - 1, Math.ceil(Math.max(from.x, to.x) + r + 1));
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      // Distance from the pixel's centre to the nearest point of the line.
+      const px = x + 0.5 - from.x;
+      const py = y + 0.5 - from.y;
+      const t =
+        len2 === 0 ? 0 : Math.min(1, Math.max(0, (px * dx + py * dy) / len2));
+      const d = Math.hypot(px - t * dx, py - t * dy);
+      const a = Math.min(1, Math.max(0, r + 0.5 - d));
+      if (a > 0) {
+        const i = y * c.width + x;
+        const v = Math.round(255 * (1 - a) + g * a);
+        if (v < c.pixels[i]) {
+          c.pixels[i] = v;
+        }
+      }
+    }
+  }
+}
+
 function drawText(
   c: GreyCanvas,
   s: Extract<Shape, {kind: 'text'}>,
@@ -136,6 +191,9 @@ export function drawShape(c: GreyCanvas, s: Shape, glyphs: GlyphLibrary): void {
       return;
     case 'line':
       drawLine(c, s);
+      return;
+    case 'dot':
+      drawDot(c, s);
       return;
     case 'text':
       drawText(c, s, glyphs);

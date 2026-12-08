@@ -72,6 +72,12 @@ export function shapeToSvg(shape: Shape): string {
         shape.grey ?? 0,
       )}" stroke-width="${w}" stroke-linecap="butt"/>`;
     }
+    case 'dot':
+      return `<circle cx="${shape.at.x}" cy="${shape.at.y}" r="${
+        shape.radius
+      }" fill="${greyHex(
+        shape.grey ?? 0,
+      )}" shape-rendering="geometricPrecision"/>`;
     case 'text':
       return `<text x="${shape.at.x}" y="${shape.at.y}" font-size="${
         shape.size

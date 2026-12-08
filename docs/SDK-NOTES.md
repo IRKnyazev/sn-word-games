@@ -49,6 +49,11 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   pictures show only after the next redraw, e.g. when a dialog closes. The
   same write without a stroke removed redraws the page (Midi tabs, builds
   1066 and 1068).
+- Minute Cryptic CHECK by pen (builds 1084, 1085): one write removed the
+  tap's dot and the old tick and added a cross. The screen kept the tick,
+  even after the result dialog closed (the Midi's CHECK dialog redrew in
+  take 3). Taking the dot off in a write of its own first fixes the Midi
+  tabs; CHECK does the same since 1086.
 - A pen stroke lands in the note (gets a `numInPage`) some time after the pen
   lifts: usually before a read 0.3–0.5 s later, sometimes not for seconds.
   If it lands during a plugin write, the screen redraws only its patch
@@ -67,7 +72,14 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   tap's dot) on screen as it looked at some moment, sometimes with the dot
   still in it. Later redraws, finger tab switches included, don't clear it
   (Midi tabs, build 1072 screenshot). Untested: what does clear it.
-- The eraser erases plugin-inserted geometry (build 1070).
+- The eraser erases plugin-inserted geometry (build 1070; Minute Cryptic's
+  tick and cross, build 1086). Untested: whether it erases a placed picture
+  (Minute Cryptic's mark is one since 1087).
+- After a pen CHECK that wrote nothing and showed a dialog, the screen showed
+  the page without the owner's recent letters, which were still in the
+  note; the next plugin write brought them back (Minute Cryptic, build 1086,
+  the first CHECK on a page the plugin had just opened). Since 1087 its
+  dialogs that change nothing redraw the page first.
 - Plugin page writes break the owner's Undo for earlier strokes (M1.3):
   after inserts Undo is offered but does nothing; after
   `batchUpdatePageElements` it isn't offered; after `deleteLassoElements`
