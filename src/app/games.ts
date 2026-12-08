@@ -135,14 +135,27 @@ export async function runCheck(ctx: ProbeContext): Promise<RunResult> {
       );
 }
 
-/** The printed REVEAL button. */
+/**
+ * The printed REVEAL button. Minute Cryptic's runs on the page (a question,
+ * then the letter printed), busy like CHECK, its dialog not logged.
+ */
 export async function openGameReveal(ctx: ProbeContext): Promise<void> {
   const game = await currentGame(ctx);
-  return game === 'wordle'
-    ? openWordleReveal(ctx)
-    : game === 'mc'
-    ? revealMc(ctx)
-    : openReveal(ctx);
+  if (game === 'mc') {
+    const r = await runProbe(
+      ctx,
+      'Minute Cryptic REVEAL',
+      [PERMISSION.read],
+      () => revealMc(ctx),
+      {logSummary: false, ask: false},
+    );
+    // Quiet when it worked or the owner closed the question.
+    if (!r.ok || r.summary) {
+      await ctx.sdk.showDialog(r.summary, r.ok);
+    }
+    return;
+  }
+  return game === 'wordle' ? openWordleReveal(ctx) : openReveal(ctx);
 }
 
 /**

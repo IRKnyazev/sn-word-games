@@ -17,10 +17,18 @@ import {
   mcDateFromPath,
   mcNotePath,
   mcTemplateInfo,
+  LETTER_FILL,
+  LETTER_GLYPHS,
+  LETTER_GREY,
+  letterCanvas,
+  letterImage,
+  revealedBoxes,
+  revealMc,
   startTodaysMinuteCryptic,
   verdictImage,
   type McPage,
 } from '../../src/app/mc';
+import {GLYPH_SETS} from '../../src/assets/glyphs.generated';
 import {anchorMark, tickMarks} from '../../src/games/mini';
 import {mcLayout} from '../../src/layout/mc';
 import {MC_HOST} from '../../src/mc/feed';
@@ -692,14 +700,288 @@ describe('CHECK', () => {
   });
 });
 
+const BOX_SIZE = {
+  width: layout.boxes[0].right - layout.boxes[0].left,
+  height: layout.boxes[0].bottom - layout.boxes[0].top,
+};
+
+/** A revealed letter's file name: its content, nothing else. */
+const letterFile = (letter: string) =>
+  `mcletter-${contentId10(letterImage(letter, BOX_SIZE))}.png`;
+
+const stateOf = (ctx: ReturnType<typeof setup>['ctx']) =>
+  ctx.store.load(`mc-${MC_DATE}`, NOTE);
+
+async function revealed(
+  ctx: ReturnType<typeof setup>['ctx'],
+  keys: string[],
+): Promise<void> {
+  const state = await stateOf(ctx);
+  state.revealed = keys;
+  await ctx.store.save(state);
+}
+
+/** A letter picture already on the page, exactly on box `c`. */
+const printedAt = (c: number): ElementLike =>
+  ({
+    uuid: `printed-${c}`,
+    type: 200,
+    numInPage: 70 + c,
+    layerNum: 0,
+    picture: {picturePath: 'kept-by-the-note', rect: layout.boxes[c]},
+  } as ElementLike);
+
 describe('REVEAL', () => {
-  it('says it comes next, after redrawing the page', async () => {
-    const {ctx, sdk, page} = setup(boxes(['P']));
-    await openGameReveal(ctx);
-    expect((sdk.showDialog as jest.Mock).mock.calls[0][0]).toMatch(
-      /REVEAL isn't ready yet for Minute Cryptic/,
+  // The invented feed's order: B (box 6) first, then P (box 1), N (box 4)….
+  it('asks, then prints the next letter in grey in its box', async () => {
+    const {ctx, sdk, page} = setup(boxes(['P', 'E']));
+    expect(await revealMc(ctx)).toBe('');
+    const [[asked, yes, no]] = (sdk.confirm as jest.Mock).mock.calls;
+    expect(asked).toBe(
+      'Reveal a letter? It counts toward par.\n\nHints used: 0 of 3 · par 2',
     );
+    expect([yes, no]).toEqual(['Reveal', 'Close']);
+    // The page is redrawn before the question (build 1086's vanishing ink).
+    const firstWrite = Math.min(
+      ...(sdk.insertPageElements as jest.Mock).mock.invocationCallOrder,
+      ...(sdk.batchUpdatePageElements as jest.Mock).mock.invocationCallOrder,
+    );
+    expect(firstWrite).toBeLessThan(
+      (sdk.confirm as jest.Mock).mock.invocationCallOrder[0],
+    );
+    expect(pictures(sdk)).toEqual([
+      {
+        path: `${ROOT}/MyStyle/SupernotePuzzles/${letterFile('B')}`,
+        rect: layout.boxes[5],
+      },
+    ]);
+    expect(onPage(page.els, 200)).toHaveLength(1);
+    expect(onPage(page.els, 700)).toHaveLength(1);
+    expect(onPage(page.els, 0)).toHaveLength(2);
+    expect((await stateOf(ctx)).revealed).toEqual(['letter6']);
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(
+      /letter revealed.*"revealed":1,"of":6,"orderFrom":0,"marked":"done","kept":true/,
+    );
+    expect(log).not.toMatch(/mcletter|letter6|"box"/);
+    expectQuietLog(ctx.lines());
+  });
+
+  it('prints every revealed letter again with the next one', async () => {
+    const {ctx, sdk, page} = setup();
+    await revealMc(ctx);
+    (sdk.createPictureElement as jest.Mock).mockClear();
+    expect(await revealMc(ctx)).toBe('');
+    expect((sdk.confirm as jest.Mock).mock.calls[1][0]).toMatch(
+      /Hints used: 0 of 3 · letters revealed: 1 · par 2$/,
+    );
+    expect(pictures(sdk)).toEqual([
+      {
+        path: `${ROOT}/MyStyle/SupernotePuzzles/${letterFile('P')}`,
+        rect: layout.boxes[0],
+      },
+      {
+        path: `${ROOT}/MyStyle/SupernotePuzzles/${letterFile('B')}`,
+        rect: layout.boxes[5],
+      },
+    ]);
+    // The first letter's picture replaced, not doubled.
+    expect(onPage(page.els, 200)).toHaveLength(2);
+    expect(onPage(page.els, 700)).toHaveLength(1);
+    expect((await stateOf(ctx)).revealed).toEqual(['letter6', 'letter1']);
+    expect(letterFile('P')).not.toBe(letterFile('B'));
+  });
+
+  it('changes nothing but the redraw when the owner closes the question', async () => {
+    const {ctx, sdk, page} = setup(boxes(['P']), {
+      confirm: async () => ok(false),
+    });
+    expect(await revealMc(ctx)).toBe('');
     expectRedrawOnly(sdk, page, 1);
+    expect((await stateOf(ctx)).revealed).toEqual([]);
+    expect(ctx.lines().join('\n')).toMatch(/reveal: closed/);
+  });
+
+  it('says so when every letter is revealed', async () => {
+    const {ctx, sdk, page} = setup();
+    await revealed(ctx, [
+      'hint1',
+      ...[1, 2, 3, 4, 5, 6].map(n => `letter${n}`),
+    ]);
+    expect(await revealMc(ctx)).toBe(
+      'Every letter is revealed. Hints used: 1 of 3 · letters revealed: 6 · par 2.',
+    );
+    expect(sdk.confirm).not.toHaveBeenCalled();
+    expectRedrawOnly(sdk, page, 0);
+  });
+
+  it("reveals nothing when it can't read what's been revealed", async () => {
+    const {ctx, sdk} = setup();
+    ctx.store.load = async () => {
+      throw new Error('unreadable');
+    };
+    expect(await revealMc(ctx)).toMatch(/^Couldn't read what's been revealed/);
+    expect(sdk.confirm).not.toHaveBeenCalled();
+    expect(sdk.createPictureElement).not.toHaveBeenCalled();
+  });
+
+  it("reveals nothing when the letter can't be printed", async () => {
+    const {ctx, page} = setup([], {
+      createPictureElement: async () => fail(500, 'no'),
+    });
+    expect(await revealMc(ctx)).toMatch(/^Couldn't print the letter/);
+    expect(onPage(page.els, 200)).toHaveLength(0);
+    expect((await stateOf(ctx)).revealed).toEqual([]);
+    expect(ctx.lines().join('\n')).toMatch(
+      /createPictureElement failed \(500\)/,
+    );
+    expectQuietLog(ctx.lines());
+  });
+
+  it("says so when it can't keep the letter, and CHECK still reads it", async () => {
+    const {ctx, page} = setup();
+    const save = ctx.store.save;
+    ctx.store.save = async () => {
+      throw new Error('full');
+    };
+    expect(await revealMc(ctx)).toMatch(/^The letter is printed, but saving/);
+    expect(onPage(page.els, 200)).toHaveLength(1);
+    ctx.store.save = save;
+    page.els.push(...boxes(['P', 'E', 'N', 'N', 'I']));
+    expect(await checkMc(ctx)).toBe(
+      'Solved! Hints used: 0 of 3 · letters revealed: 1 · par 2.',
+    );
+  });
+
+  it('runs from the printed button: its dialog shown, not logged', async () => {
+    const {ctx, sdk} = setup();
+    await revealed(
+      ctx,
+      [1, 2, 3, 4, 5, 6].map(n => `letter${n}`),
+    );
+    await openGameReveal(ctx);
+    expect(sdk.showDialog).toHaveBeenCalledWith(
+      'Every letter is revealed. Hints used: 0 of 3 · letters revealed: 6 · par 2.',
+      true,
+    );
+    expect(ctx.lines().join('\n')).toMatch(
+      /Minute Cryptic REVEAL.*done \(dialog text not logged\)/,
+    );
+    // Quiet when a letter is printed: the page shows it.
+    const quiet = setup();
+    await openGameReveal(quiet.ctx);
+    expect(quiet.sdk.showDialog).not.toHaveBeenCalled();
+    expect(onPage(quiet.page.els, 200)).toHaveLength(1);
+    expectQuietLog([...ctx.lines(), ...quiet.ctx.lines()]);
+  });
+
+  it('is turned away while another run is busy', async () => {
+    const {ctx, sdk} = setup();
+    ctx.state.tryBegin('Minute Cryptic CHECK', ctx.now());
+    await openGameReveal(ctx);
+    expect(sdk.confirm).not.toHaveBeenCalled();
+    expect((sdk.showDialog as jest.Mock).mock.calls[0][0]).toMatch(
+      /^Busy with Minute Cryptic CHECK/,
+    );
+  });
+});
+
+describe('CHECK with revealed letters', () => {
+  it('takes a revealed letter as written, and keeps its picture', async () => {
+    const {ctx, sdk, page} = setup(boxes(['P', 'E', 'N', 'N', 'I']));
+    await revealMc(ctx);
+    (sdk.confirm as jest.Mock).mockClear();
+    expect(await checkMc(ctx)).toBe(
+      'Solved! Hints used: 0 of 3 · letters revealed: 1 · par 2.',
+    );
+    expect((sdk.confirm as jest.Mock).mock.calls[0][0]).toContain(
+      'PEN NIB (3,3)',
+    );
+    // The letter and the tick.
+    expect(onPage(page.els, 200)).toHaveLength(2);
+    expect(ctx.lines().join('\n')).toMatch(
+      /answer read.*"inked":5,"revealed":1/,
+    );
+    expectQuietLog(ctx.lines());
+  });
+
+  it('leaves out ink written in a revealed box', async () => {
+    const {ctx} = setup(boxes('PENNIX'));
+    await revealMc(ctx);
+    expect(await checkMc(ctx)).toMatch(/^Solved!/);
+  });
+
+  it('shows a revealed letter in what was read so far', async () => {
+    const {ctx, sdk} = setup(boxes(['P', 'E']));
+    await revealMc(ctx);
+    expect(await checkMc(ctx)).toMatch(/^Read so far: PE· ··B\n/);
+    expect(sdk.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('with only revealed letters on the page, still checks', async () => {
+    const {ctx} = setup();
+    await revealed(
+      ctx,
+      [1, 2, 3, 4, 5, 6].map(n => `letter${n}`),
+    );
+    expect(await checkMc(ctx)).toBe(
+      'Solved! Hints used: 0 of 3 · letters revealed: 6 · par 2.',
+    );
+  });
+
+  it('reads a letter printed on the page even when the state lost it', async () => {
+    const {ctx} = setup([printedAt(5), ...boxes(['P', 'E', 'N', 'N', 'I'])]);
+    expect(await checkMc(ctx)).toBe(
+      'Solved! Hints used: 0 of 3 · letters revealed: 1 · par 2.',
+    );
+  });
+});
+
+describe('the revealed letter as a picture', () => {
+  it('lists revealed boxes from the state, from 0, once each', () => {
+    const state = {
+      revealed: [
+        'hint1',
+        'letter6',
+        'letter1',
+        'letter1',
+        'letter0',
+        'letter9',
+      ],
+    } as any;
+    expect(revealedBoxes(state, 6)).toEqual([0, 5]);
+  });
+
+  it('draws a grey capital, centred, about half the box high', () => {
+    const c = letterCanvas('H', BOX_SIZE);
+    let [top, bottom, left, right, darkest] = [Infinity, -1, Infinity, -1, 255];
+    for (let y = 0; y < c.height; y++) {
+      for (let x = 0; x < c.width; x++) {
+        const v = c.pixels[y * c.width + x];
+        if (v < 255) {
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y);
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+          darkest = Math.min(darkest, v);
+        }
+      }
+    }
+    expect(darkest).toBe(LETTER_GREY);
+    const high = bottom - top + 1;
+    expect(Math.abs(high - LETTER_FILL * c.height)).toBeLessThanOrEqual(3);
+    expect(Math.abs(top - (c.height - 1 - bottom))).toBeLessThanOrEqual(2);
+    expect(Math.abs(left - (c.width - 1 - right))).toBeLessThanOrEqual(2);
+    expect(contentId10(letterImage('H', BOX_SIZE))).toBe(
+      contentId10(letterImage('H', BOX_SIZE)),
+    );
+  });
+
+  it('comes from a set of the capitals alone', () => {
+    const set = GLYPH_SETS.find(
+      s => s.weight === LETTER_GLYPHS.weight && s.size === LETTER_GLYPHS.size,
+    );
+    expect(set?.chars).toBe('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
   });
 });
 

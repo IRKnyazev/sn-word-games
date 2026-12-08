@@ -196,6 +196,21 @@ describe('page buttons on puzzle notes', () => {
     expect(actions.reveal).toHaveBeenCalledTimes(1);
     expect(sdk.showDialog).not.toHaveBeenCalled();
   });
+
+  it('restarts the debounce once REVEAL is done', async () => {
+    let t = 0;
+    const sdk = fakeSdk(onPuzzle);
+    const ctx = testContext(sdk, {now: () => t});
+    const reveal = jest.fn(async () => {
+      t = 15_000; // the question and the letter took 5 s
+    });
+    const handler = createMotionHandler(ctx, {...noActions(), reveal});
+    t = 10_000;
+    tapAt(handler, centreOf('TAP'));
+    await flush();
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(ctx.state.lastFireAt).toBe(15_000);
+  });
 });
 
 describe('the Midi tabs', () => {

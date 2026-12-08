@@ -40,9 +40,16 @@ describe('parsing a Minute Cryptic feed', () => {
     expect(
       parseMcFeed(feed({letterRevealOrder: [0, 0, 1, 2, 3, 4]})).revealOrder,
     ).toEqual([0, 1, 2, 3, 4, 5]);
-    expect(
-      parseMcFeed(feed({letterRevealOrder: [0, 1, 2, 3, 4, 6]})).revealOrder,
-    ).toEqual([0, 1, 2, 3, 4, 5]);
+    const off = parseMcFeed(feed({letterRevealOrder: [0, 1, 2, 3, 4, 6]}));
+    expect(off.revealOrder).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(off.revealOrderFrom).toBeNull();
+  });
+
+  it('takes a reveal order counted from 0 or from 1', () => {
+    expect(parseMcFeed(MC_FEED).revealOrderFrom).toBe(0);
+    const fromOne = parseMcFeed(feed({letterRevealOrder: [6, 1, 4, 2, 5, 3]}));
+    expect(fromOne.revealOrder).toEqual([5, 0, 3, 1, 4, 2]);
+    expect(fromOne.revealOrderFrom).toBe(1);
   });
 
   it('drops empty hints and ranges outside the clue', () => {

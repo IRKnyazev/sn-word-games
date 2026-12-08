@@ -23,8 +23,13 @@ export interface McPuzzle {
   words: number[];
   /** A–Z only, upper case. */
   answer: string;
-  /** Letter positions in the order REVEAL gives them. */
+  /** Letter positions (from 0) in the order REVEAL gives them. */
   revealOrder: number[];
+  /**
+   * What the feed's order counted from (0 or 1), or null where it didn't
+   * fit and the letters go left to right. Logged by REVEAL: no position.
+   */
+  revealOrderFrom: 0 | 1 | null;
   hints: McHint[];
   par: number | null;
   setter: string;
@@ -84,16 +89,22 @@ export function parseMcFeed(json: unknown): McPuzzle {
   const order = Array.isArray(json.letterRevealOrder)
     ? json.letterRevealOrder
     : [];
+  // The order's base isn't measured yet: from 0 or from 1, each must be
+  // every position once.
+  const orderFrom = ([0, 1] as const).find(
+    base =>
+      order.length === answer.length &&
+      new Set(order).size === order.length &&
+      order.every(
+        n =>
+          Number.isInteger(n) &&
+          (n as number) >= base &&
+          (n as number) < answer.length + base,
+      ),
+  );
   const revealOrder =
-    order.length === answer.length &&
-    new Set(order).size === order.length &&
-    order.every(
-      n =>
-        Number.isInteger(n) &&
-        (n as number) >= 0 &&
-        (n as number) < answer.length,
-    )
-      ? (order as number[])
+    orderFrom !== undefined
+      ? (order as number[]).map(n => n - orderFrom)
       : [...answer].map((_, i) => i);
   const hints: McHint[] = (Array.isArray(json.hints) ? json.hints : [])
     .filter(isObject)
@@ -121,6 +132,7 @@ export function parseMcFeed(json: unknown): McPuzzle {
     words,
     answer,
     revealOrder,
+    revealOrderFrom: orderFrom ?? null,
     hints,
     par:
       typeof json.par === 'number' && Number.isFinite(json.par)

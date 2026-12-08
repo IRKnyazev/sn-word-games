@@ -233,6 +233,12 @@ Not built yet; each needs its own plan and the owner's go-ahead.
 - **Faster, more seamless responses** (owner): less delay after every tap
   (a Midi CHECK takes about 22 s, a tab switch 1.5–3.5 s). Worked on once a
   good working version exists.
+- **Something to look back on after a puzzle** (owner, 2026-12-08): once
+  the Mini, a crossword or the Minute Cryptic is solved, a short review to
+  help remember the interesting things it covered (words, trivia, how a
+  clue worked). Light, not flashcard decks. What it draws on (the clues
+  and answers, the cryptic's hints) and where it lives: to be planned with
+  the owner.
 - **Harden every user flow** with a thorough walk-through before release:
   e.g. CHECK on an older Wordle, after an update, offline, on a page added
   to a game note, with the saved copy gone.

@@ -12,12 +12,19 @@ import {Resvg} from '@resvg/resvg-js';
 export interface GlyphSetSpec {
   weight: 400 | 600 | 700;
   size: number;
+  /** Only these characters (default: GLYPH_CHARS). */
+  chars?: string;
 }
 
-/** Sizes the Mini layouts draw text at (see src/layout/mini.ts). */
+/**
+ * Sizes the Mini layouts draw text at (see src/layout/mini.ts), and the
+ * capitals Minute Cryptic's REVEAL prints in a box (semi-bold, scaled down
+ * to fit; src/app/mc.ts LETTER_GLYPHS).
+ */
 export const GLYPH_SETS: GlyphSetSpec[] = [
   ...[24, 26, 28, 32, 48].map(size => ({weight: 400 as const, size})),
   ...[24, 28, 32, 38, 44, 52].map(size => ({weight: 700 as const, size})),
+  {weight: 600, size: 128, chars: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'},
 ];
 
 /** Printable ASCII (space is advance-only) plus typography common in clues. */
@@ -125,7 +132,9 @@ export function renderGlyphSet(
 ): GlyphSetData {
   const ttf = parseTtf(readFileSync(fontFile));
   const px = (units: number) => (units * spec.size) / ttf.unitsPerEm;
-  const chars = [...GLYPH_CHARS].filter(c => ttf.advanceOf(c) !== null);
+  const chars = [...(spec.chars ?? GLYPH_CHARS)].filter(
+    c => ttf.advanceOf(c) !== null,
+  );
   // One SVG with every glyph in its own cell, rendered once.
   const cell = Math.ceil(spec.size * 2);
   const pad = Math.ceil(spec.size * 0.5);

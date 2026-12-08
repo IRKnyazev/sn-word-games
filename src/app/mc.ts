@@ -10,10 +10,14 @@
  *   first time, it counts toward par.
  * - On older pages, HINT shows the next hint. Once one is seen, HINT shows
  *   it again and asks before giving the next.
+ * - REVEAL (M-C.2) asks, then prints the next letter, in the puzzle's own
+ *   order, in its box in grey (a picture, as the website fills it in).
+ *   Letters count toward par with hints; CHECK takes them as written.
  * - CHECK reads the boxes as one word (square by square where that doesn't
  *   fit), asks "Is this what you wrote?", then draws a tick or a cross.
  * - Logs never contain the clue, a hint, the answer or what was read: only
- *   counts and timings. Hints used are kept in the state as "hint1"….
+ *   counts and timings. Hints used are kept in the state as "hint1"…,
+ *   letters revealed as "letter1"… (by box, from 1).
  */
 import {GLYPH_SETS} from '../assets/glyphs.generated';
 import {anchorMark, crossMarks, tickMarks} from '../games/mini';
@@ -229,11 +233,17 @@ async function loadState(
   }
 }
 
-async function saveState(ctx: ProbeContext, state: PuzzleState) {
+/** Saves the state; false (and a warning) if that failed. */
+async function saveState(
+  ctx: ProbeContext,
+  state: PuzzleState,
+): Promise<boolean> {
   try {
     await ctx.store.save(state);
+    return true;
   } catch (e) {
     ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
+    return false;
   }
 }
 
@@ -242,10 +252,27 @@ export function hintsUsed(state: PuzzleState): number {
   return state.revealed.filter(k => /^hint\d+$/.test(k)).length;
 }
 
-const parLine = (p: McPuzzle, hints: number) =>
+/** The boxes REVEAL has filled (0-based), from the state's "letterN". */
+export function revealedBoxes(state: PuzzleState, letters: number): number[] {
+  const out = new Set<number>();
+  for (const k of state.revealed) {
+    const m = /^letter(\d+)$/.exec(k);
+    const i = m ? Number(m[1]) - 1 : -1;
+    if (i >= 0 && i < letters) {
+      out.add(i);
+    }
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+/** Hints used and letters revealed (once any are), against par. */
+const parLine = (p: McPuzzle, hints: number, letters = 0) =>
   `Hints used: ${hints} of ${p.hints.length}${
-    p.par !== null ? ` · par ${p.par}` : ''
-  }`;
+    letters > 0 ? ` · letters revealed: ${letters}` : ''
+  }${p.par !== null ? ` · par ${p.par}` : ''}`;
+
+const lettersOf = (p: McPuzzle, state: PuzzleState) =>
+  revealedBoxes(state, p.answer.length).length;
 
 /**
  * A tap on a hint button (`zone`: "HINT-1" … on a version 4 page) or on
@@ -300,7 +327,11 @@ async function chosenHint(
     ranges: p.hints[n - 1].ranges.length,
     endsAtWordEnd: endFits(p.clue, p.hints[n - 1].ranges),
   });
-  return `${hintPrompt(p, n, {chosen: true})}\n\n${parLine(p, used)}`;
+  return `${hintPrompt(p, n, {chosen: true})}\n\n${parLine(
+    p,
+    used,
+    lettersOf(p, state),
+  )}`;
 }
 
 /**
@@ -322,12 +353,15 @@ async function nextHintMc(ctx: ProbeContext, w: McPage): Promise<string> {
       return `${hintPrompt(p, used)}\n\nThat was the last hint. ${parLine(
         p,
         used,
+        lettersOf(p, state),
       )}`;
     }
     const r = await ctx.sdk.confirm(
-      `${hintPrompt(p, used)}\n\n${parLine(p, used)}. Show hint ${
-        used + 1
-      }? It counts toward par.`,
+      `${hintPrompt(p, used)}\n\n${parLine(
+        p,
+        used,
+        lettersOf(p, state),
+      )}. Show hint ${used + 1}? It counts toward par.`,
       'Next hint',
       'Close',
     );
@@ -348,13 +382,15 @@ async function nextHintMc(ctx: ProbeContext, w: McPage): Promise<string> {
     ranges: p.hints[show - 1].ranges.length,
     endsAtWordEnd: endFits(p.clue, p.hints[show - 1].ranges),
   });
-  return `${hintPrompt(p, show)}\n\n${parLine(p, show)}`;
+  return `${hintPrompt(p, show)}\n\n${parLine(p, show, lettersOf(p, state))}`;
 }
 
 export interface AnswerRead {
   /** One per box: the letter read, or null. */
   letters: (string | null)[];
   hasInk: boolean[];
+  /** Boxes with a picture exactly on them: a letter REVEAL printed. */
+  printed: boolean[];
   wholeWord: boolean;
   strokes: number;
   calls: number;
@@ -427,6 +463,7 @@ export async function readAnswer(
       return isLetter(ch) ? ch.toUpperCase() : null;
     };
     const hasInk = keys.map(k => assignment.byCell.has(k));
+    const printed = w.layout.boxes.map(b => infos.some(i => isOnBox(i, b)));
     let letters: (string | null)[] = keys.map(() => null);
     let wholeWord = false;
     if (hasInk.some(Boolean)) {
@@ -448,6 +485,7 @@ export async function readAnswer(
     return {
       letters,
       hasInk,
+      printed,
       wholeWord,
       strokes: strokeIdx.length,
       calls,
@@ -584,9 +622,157 @@ async function verdictPng(
   return path;
 }
 
-/** For tests: forget the mark pictures made so far. */
+/** For tests: forget the mark and letter pictures made so far. */
 export function clearVerdictCache(): void {
   verdictPaths.clear();
+  letterPaths.clear();
+}
+
+/** A revealed letter's grey (the owner's ink is black). */
+export const LETTER_GREY = 0x60;
+/** A capital's height, as a share of its box. */
+export const LETTER_FILL = 0.55;
+/** The capitals REVEAL prints come from this set (scripts/glyphs.ts). */
+export const LETTER_GLYPHS = {weight: 600, size: 128} as const;
+
+/**
+ * A revealed letter drawn the size of its box: the capital in grey, scaled
+ * from the large glyph set (each pixel averages 4×4 samples), its capital
+ * height centred.
+ */
+export function letterCanvas(letter: string, size: Size): GreyCanvas {
+  glyphs ??= new GlyphLibrary(GLYPH_SETS);
+  const set = glyphs.get(LETTER_GLYPHS.weight, LETTER_GLYPHS.size);
+  const g = set.glyph(letter);
+  const c = new GreyCanvas(size.width, size.height);
+  const cap = set.glyph('H')?.h ?? g?.h ?? 0;
+  if (g && g.w > 0 && g.h > 0 && cap > 0) {
+    const k = (LETTER_FILL * size.height) / cap;
+    const baseline = (size.height + cap * k) / 2;
+    const x0 = (size.width - g.w * k) / 2;
+    const y0 = baseline + g.dy * k;
+    const top = Math.max(0, Math.floor(y0));
+    const bottom = Math.min(size.height, Math.ceil(y0 + g.h * k));
+    const left = Math.max(0, Math.floor(x0));
+    const right = Math.min(size.width, Math.ceil(x0 + g.w * k));
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) {
+        let sum = 0;
+        for (let sy = 0; sy < 4; sy++) {
+          const gy = Math.floor((y + (sy + 0.5) / 4 - y0) / k);
+          if (gy < 0 || gy >= g.h) {
+            continue;
+          }
+          for (let sx = 0; sx < 4; sx++) {
+            const gx = Math.floor((x + (sx + 0.5) / 4 - x0) / k);
+            if (gx >= 0 && gx < g.w) {
+              sum += g.coverage[gy * g.w + gx];
+            }
+          }
+        }
+        const a = sum / (16 * 15);
+        if (a > 0) {
+          c.pixels[y * size.width + x] = Math.round(
+            255 * (1 - a) + LETTER_GREY * a,
+          );
+        }
+      }
+    }
+  }
+  return c;
+}
+
+/** The letter as a PNG: its white is see-through on the page. */
+export function letterImage(letter: string, size: Size): Uint8Array {
+  const c = letterCanvas(letter, size);
+  return encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+}
+
+const letterPaths = new Map<string, string>();
+
+/**
+ * A revealed letter's picture, drawn on the device once and kept. Its name
+ * is its content only: it mustn't say which letter it is (shared storage).
+ */
+async function letterPng(
+  ctx: ProbeContext,
+  letter: string,
+  size: Size,
+): Promise<string> {
+  const k = `${letter}-${size.width}x${size.height}`;
+  const hit = letterPaths.get(k);
+  if (hit && (await ctx.files.exists(hit))) {
+    return hit;
+  }
+  const png = letterImage(letter, size);
+  const root = ctx.files.externalRoot;
+  const path = `${templateDir(root)}/mcletter-${contentId10(png)}.png`;
+  if (!(await ctx.files.exists(path))) {
+    await ctx.files.mkdir(templateDir(root));
+    await ctx.files.writeBase64(path, encodeBase64(png));
+  }
+  letterPaths.set(k, path);
+  return path;
+}
+
+/** A picture exactly on box `b`: a letter REVEAL printed (found by where it sits). */
+function isOnBox(i: ElementInfo, b: Rect): boolean {
+  return (
+    i.type === ELEMENT_TYPE.picture &&
+    i.bounds !== null &&
+    (i.numInPage ?? 0) >= 1 &&
+    (i.layer === undefined || i.layer === 0) &&
+    sameRect(b, i.bounds)
+  );
+}
+
+/** REVEAL's letters (pictures exactly on a box) and the hairline. */
+function lettersTarget(w: McPage): MarksTarget {
+  const hair = hairlineTarget(w);
+  return {
+    ...hair,
+    isOurs: (i: ElementInfo) =>
+      hair.isOurs(i) || w.layout.boxes.some(b => isOnBox(i, b)),
+  };
+}
+
+/** The revealed letters' pictures, in their boxes, and the hairline. */
+async function letterElements(
+  ctx: ProbeContext,
+  w: McPage,
+  boxes: readonly number[],
+): Promise<ElementLike[]> {
+  const created: ElementLike[] = [];
+  try {
+    for (const i of boxes) {
+      const r = w.layout.boxes[i];
+      const path = await letterPng(ctx, w.puzzle.answer[i], {
+        width: r.right - r.left,
+        height: r.bottom - r.top,
+      });
+      const el = await ctx.sdk.createPictureElement(path, r, w.page);
+      if (!el.ok) {
+        // The code only: a message could name the file.
+        ctx.log.warn(TAG, `createPictureElement failed (${el.code ?? '-'})`);
+        ctx.sdk.recycle(created);
+        return [];
+      }
+      created.push(el.value);
+    }
+  } catch (e) {
+    ctx.log.warn(
+      TAG,
+      `letter picture: ${e instanceof Error ? e.name : 'error'}`,
+    );
+    ctx.sdk.recycle(created);
+    return [];
+  }
+  const line = await hairline(ctx, w);
+  if (line.length === 0) {
+    ctx.sdk.recycle(created);
+    return [];
+  }
+  return [...created, ...line];
 }
 
 /**
@@ -688,11 +874,24 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
     await redrawPage(ctx, w);
     return recognitionFailedMessage(read.failures);
   }
+  // A revealed letter is printed in its box: it counts as written (ink
+  // there, e.g. traced over it, is left out). Revealed: as the state says,
+  // or as the page shows (a save that failed, a state that can't be read).
+  const {state, loaded} = await loadState(ctx, w);
+  const saved = revealedBoxes(state, p.answer.length);
+  const shown = read.letters
+    .map((_, i) => i)
+    .filter(i => saved.includes(i) || read.printed[i]);
+  const letters = read.letters.map((l, i) =>
+    shown.includes(i) ? p.answer[i] : l,
+  );
+  const filled = read.hasInk.map((h, i) => h || shown.includes(i));
   const inked = read.hasInk.filter(Boolean).length;
-  const known = read.letters.filter(Boolean).length;
+  const known = letters.filter(Boolean).length;
   ctx.log.info(TAG, 'answer read', {
     boxes: read.letters.length,
     inked,
+    revealed: shown.length,
     letters: known,
     asWord: read.wholeWord,
     strokes: read.strokes,
@@ -700,16 +899,15 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
     failures: read.failures,
     ms: read.ms,
   });
-  if (inked === 0) {
+  if (inked === 0 && shown.length === 0) {
     await redrawPage(ctx, w);
     return 'Write your answer in the boxes, one letter per box, then tap CHECK.';
   }
-  const written = asWritten(read.letters, read.hasInk, p.words);
-  if (known < read.letters.length) {
+  const written = asWritten(letters, filled, p.words);
+  if (known < letters.length) {
     await redrawPage(ctx, w);
     return `Read so far: ${written}\n(? couldn't be read, · is empty.) Fill every box, rewrite any unclear letter, then tap CHECK again.`;
   }
-  const {state, loaded} = await loadState(ctx, w);
   if (state.confirmed.answer !== written) {
     const answer = await askToConfirm(ctx, [
       `${written} ${enumeration(p.words)}`,
@@ -721,7 +919,7 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
     }
     state.confirmed.answer = written;
   }
-  const right = read.letters.join('') === p.answer;
+  const right = letters.join('') === p.answer;
   await tidyTapDots(ctx, w);
   const outcome = await writeMarks(
     ctx,
@@ -741,11 +939,15 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
     right,
     checks: state.checks,
     hints,
+    revealed: shown.length,
     marked: outcome,
   });
   const summary = right
-    ? `Solved! ${parLine(p, hints)}.`
-    : `Not right yet. ${parLine(p, hints)}. ${whereHintsAre(w, state)}`;
+    ? `Solved! ${parLine(p, hints, shown.length)}.`
+    : `Not right yet. ${parLine(p, hints, shown.length)}. ${whereHintsAre(
+        w,
+        state,
+      )}`;
   return outcome === 'done' || outcome === 'unverified'
     ? summary
     : `${summary}\n(Couldn't update the mark on the page.)`;
@@ -775,15 +977,70 @@ function whereHintsAre(w: McPage, state: PuzzleState): string {
     : 'The hint buttons show the hints again.';
 }
 
-/** REVEAL: letters come in the next build (M-C.2). */
-export async function revealMc(ctx: ProbeContext): Promise<void> {
-  ctx.log.info(TAG, 'reveal: not in this build');
+/**
+ * REVEAL (M-C.2): asks, then prints the next letter in the puzzle's reveal
+ * order in its box, as the website fills it in. Returns the text for a
+ * dialog: '' when it worked (the page shows it) or the owner closed the
+ * question.
+ */
+export async function revealMc(ctx: ProbeContext): Promise<string> {
   const w = await currentMcPage(ctx);
-  if (typeof w !== 'string') {
-    await redrawPage(ctx, w);
+  if (typeof w === 'string') {
+    return w;
   }
-  await ctx.sdk.showDialog(
-    "REVEAL isn't ready yet for Minute Cryptic: it comes in the next build. HINT and CHECK work.",
-    false,
+  const p = w.puzzle;
+  const {state, loaded} = await loadState(ctx, w);
+  const shown = revealedBoxes(state, p.answer.length);
+  const hints = Math.min(hintsUsed(state), p.hints.length);
+  const next = p.revealOrder.find(i => !shown.includes(i));
+  // The dialogs change nothing on the page: redraw it first (see redrawPage).
+  await redrawPage(ctx, w);
+  if (next === undefined) {
+    return `Every letter is revealed. ${parLine(p, hints, shown.length)}.`;
+  }
+  if (!loaded) {
+    return "Couldn't read what's been revealed, so nothing was. Try again.";
+  }
+  // Asked first, as for the next hint: a stray tap would cost par.
+  const r = await ctx.sdk.confirm(
+    `Reveal a letter? It counts toward par.\n\n${parLine(
+      p,
+      hints,
+      shown.length,
+    )}`,
+    'Reveal',
+    'Close',
   );
+  if (!r.ok || r.value !== true) {
+    ctx.log.info(TAG, 'reveal: closed');
+    return '';
+  }
+  // Every revealed letter is written again: one erased or lost comes back.
+  const boxes = [...shown, next].sort((a, b) => a - b);
+  await tidyTapDots(ctx, w);
+  const outcome = await writeMarks(
+    ctx,
+    lettersTarget(w),
+    () => letterElements(ctx, w, boxes),
+    {verify: true, keepDots: true},
+  );
+  const placed = outcome === 'done' || outcome === 'unverified';
+  let kept = false;
+  if (placed) {
+    state.revealed = [...state.revealed, `letter${next + 1}`];
+    kept = await saveState(ctx, state);
+  }
+  // Counts only: never which letter, nor which box.
+  ctx.log.info(TAG, 'letter revealed', {
+    revealed: placed ? boxes.length : shown.length,
+    of: p.answer.length,
+    orderFrom: p.revealOrderFrom ?? 'none',
+    marked: outcome,
+    kept,
+  });
+  return !placed
+    ? "Couldn't print the letter on the page, so none was revealed. Try again."
+    : kept
+    ? ''
+    : 'The letter is printed, but saving that it was revealed failed: the next REVEAL may print the same letter again.';
 }

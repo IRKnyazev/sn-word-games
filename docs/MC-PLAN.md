@@ -29,8 +29,9 @@ wrong, **REVEAL** gives letters. Source and shape: `docs/DECISIONS.md`
   prompt's text (how exactly: decided with the owner at M-C.0).
 - **CHECK**: reads the boxes as one word (rows read well), asks "Is this
   what you wrote?", then ticks or crosses the answer.
-- **REVEAL**: one letter at a time in the feed's reveal order, shown on a
-  screen; the box gets the grey triangle, as in the Mini.
+- **REVEAL**: one letter at a time in the feed's reveal order, printed in
+  its box in grey, as the website fills it in (M-C.2; planned as a dialog
+  and the Mini's grey triangle, changed: see DECISIONS 2026-12-08).
 - State: hints used, letters revealed, solved, compared with par.
 
 ## Before building (M-C.0, one device session)
@@ -101,11 +102,13 @@ P11 does both (`docs/MC.0-DEVICE-CHECKLIST.md`):
   per hint, named by its type (DEFINITION, INDICATOR, FODDER), between
   REVEAL and CHECK; a tap shows that hint, counted toward par once.
 
-## Next: M-C.2 REVEAL
+## M-C.2 REVEAL (built; device test next)
 
-- One letter at a time in `letterRevealOrder`, shown in the dialog, the
-  box marked with the grey triangle, state key `letterN`; letters count
-  toward par with hints.
+- REVEAL asks ("Reveal a letter? It counts toward par."), then prints the
+  next letter of `letterRevealOrder` in its box: a grey capital, as a
+  picture the eraser can't reach. State key `letterN` (box N, from 1);
+  letters count toward par with hints. CHECK takes a revealed letter as
+  written, from the state or from the picture on the page.
 
 ## Open
 

@@ -5,6 +5,42 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-08 — Minute Cryptic REVEAL, letter by letter (M-C.2)
+
+Owner: "add letter by letter reveal functionality".
+
+- **Decision:** REVEAL asks first ("Reveal a letter? It counts toward
+  par.", with hints used and letters revealed so far), as the next hint
+  does: a stray tap would cost par. On "Reveal" the next letter in the
+  feed's `letterRevealOrder` is printed in its box.
+- **Decision:** the letter is printed in the box, a grey capital (0x60)
+  about half the box high, as the website fills the letter in. The plan
+  said a dialog and the Mini's grey triangle; a letter in the box is what
+  the owner would write there, and CHECK can take it as written. It is a
+  picture (the eraser reached lines, build 1086), drawn on the device
+  from a new glyph set (semi-bold, 128 px, A–Z only; the atlas grew
+  127 KB), kept as `mcletter-<content id>.png` in
+  MyStyle/SupernotePuzzles: the name never says which letter. Found again
+  by position, exactly on a box.
+- **Decision:** each REVEAL writes every revealed letter again with the
+  new one, so one deleted from the page comes back. The page is redrawn
+  before the question (build 1086's vanishing letters).
+- **Decision:** CHECK takes a revealed letter as written; ink in that box
+  (e.g. traced over it) is left out. Revealed means the state says so or
+  a letter picture sits on the box, so a save that failed, or a state
+  that can't be read, doesn't make a printed letter read as empty. A
+  failed save after printing is said in the dialog.
+- **Open (owner):** a letter written in a box before REVEAL prints there
+  stays under the grey letter, and CHECK ignores it. Take that ink off,
+  say so, or leave it?
+- **Decision:** the reveal order is taken counted from 0 or from 1 (each
+  must be every position once; which one isn't measured: the log says
+  `orderFrom` 0, 1 or none); otherwise left to right.
+- **Decision:** REVEAL runs like CHECK and the hints: one run at a time
+  (a tap during it is turned away), its dialog not logged, and the 2 s
+  debounce starts again when it ends. Logs hold counts only: never the
+  letter, the box or the picture's name.
+
 ## 2026-12-08 — M-C.1.3 results (build 1089)
 
 Evidence: the owner's log and a photo of today's page; "everything seems

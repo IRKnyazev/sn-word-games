@@ -240,6 +240,7 @@ export async function handleTap(
   }
   if (button === 'REVEAL') {
     await actions.reveal();
+    ctx.state.lastFireAt = ctx.now();
     await ctx.log.flush();
     return;
   }
