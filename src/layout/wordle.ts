@@ -10,9 +10,11 @@
  */
 import {cellKey} from '../model/grid';
 import type {Rect, Size} from './geometry';
-import {MANTA_PAGE} from './probe';
-import {TILE_GREY} from './tiletest';
+import {MANTA_PAGE} from './page';
 import type {Cell, Group, PageLayout, Shape, Zone} from './types';
+
+/** Tile greys (chosen with the tile test, M3.0): dark = right place, light = elsewhere. */
+export const TILE_GREY = {light: 0xc9, dark: 0x9d} as const;
 
 export const WORDLE_ROWS = 6;
 export const WORDLE_COLS = 5;

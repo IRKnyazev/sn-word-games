@@ -25,7 +25,7 @@ import {assignStrokes, type StrokeBox} from '../ink/assign';
 import {detectFrameFromMany, toPagePx} from '../ink/frame';
 import {containsRect, outset, type Rect, type Size} from '../layout/geometry';
 import {MC_LAYOUT_VERSION, mcLayout, type McLayout} from '../layout/mc';
-import {MANTA_PAGE} from '../layout/probe';
+import {MANTA_PAGE} from '../layout/page';
 import {endFits, hintPrompt} from '../mc/hint';
 import {enumeration, type McPuzzle} from '../mc/puzzle';
 import {fetchAndKeepToday, loadMc, loadOrRecoverMc} from '../mc/repository';

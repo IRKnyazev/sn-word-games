@@ -14,7 +14,7 @@
 import {cellKey} from '../model/grid';
 import type {Point, Rect, Size} from './geometry';
 import {wrapText} from './mini';
-import {MANTA_PAGE} from './probe';
+import {MANTA_PAGE} from './page';
 import type {Cell, PageLayout, Shape, Zone} from './types';
 
 /**

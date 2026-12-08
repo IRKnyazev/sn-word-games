@@ -1,17 +1,15 @@
 import {MC_HINT_ZONE, MC_HINT_ZONES} from '../../src/layout/mc';
 import {MIDI_TAB_ZONES} from '../../src/layout/mini';
-import {probeZones} from '../../src/layout/probe';
-import {armP4, createMotionHandler} from '../../src/probes/p4';
+import {createMotionHandler, PUZZLE_ZONES} from '../../src/probes/p4';
 import {fail, fakeSdk, ok, testContext} from '../helpers/fakes';
 
-const zone = (id: string) => probeZones().find(z => z.id === id)!.rect;
+const zone = (id: string) => PUZZLE_ZONES.find(z => z.id === id)!.rect;
 const centreOf = (id: string) => {
   const r = zone(id);
   return {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2};
 };
 const noActions = () => ({
-  read: jest.fn(),
-  check: jest.fn(),
+  check: jest.fn(async () => ({ok: true, summary: 'checked'})),
   reveal: jest.fn(async () => undefined),
 });
 const flush = () => new Promise<void>(r => setImmediate(() => r()));
@@ -25,9 +23,16 @@ function tapAt(
   handler({action: 1, ...p, toolType, pointerCount: 1});
 }
 
+const GAME_NOTE = '/storage/emulated/0/Document/Games/2026-12-08/Mini.note';
+const onGame = {
+  getCurrentFilePath: async () => ok(GAME_NOTE),
+  getNotePageTemplate: async () =>
+    ok({name: 'user_mini-nyt-2026-12-08-0123456789', md5: 'x'}),
+};
+
 describe('page buttons', () => {
   it('ignores pen moves without touching the SDK', () => {
-    const sdk = fakeSdk();
+    const sdk = fakeSdk(onGame);
     const ctx = testContext(sdk);
     const handler = createMotionHandler(ctx, noActions());
     for (let i = 0; i < 100; i++) {
@@ -37,108 +42,110 @@ describe('page buttons', () => {
     expect(ctx.lines()).toHaveLength(0);
   });
 
-  it('TAP on a probe note shows a dialog', async () => {
-    const sdk = fakeSdk();
+  it('ignores hover and other non-tap actions', () => {
+    const sdk = fakeSdk(onGame);
     const ctx = testContext(sdk);
     const handler = createMotionHandler(ctx, noActions());
-    tapAt(handler, centreOf('TAP'), 2);
+    for (const action of [2, 7, 9, 10]) {
+      handler({action, ...centreOf('CHECK'), toolType: 2});
+    }
+    expect(sdk.getCurrentFilePath).not.toHaveBeenCalled();
+  });
+
+  it('CHECK on a game note in its day folder runs and shows its summary', async () => {
+    const sdk = fakeSdk(onGame);
+    const ctx = testContext(sdk);
+    const actions = noActions();
+    const handler = createMotionHandler(ctx, actions);
+    tapAt(handler, centreOf('CHECK'), 2);
     await flush();
-    expect(sdk.showDialog).toHaveBeenCalledWith('TAP received (pen).');
+    await flush();
+    expect(actions.check).toHaveBeenCalledTimes(1);
+    expect(sdk.showDialog).toHaveBeenCalledWith('checked', true);
     expect(
-      ctx.lines().some(l => l.includes('tap TAP by pen') && l.includes('FIRE')),
+      ctx
+        .lines()
+        .some(l => l.includes('tap CHECK by pen') && l.includes('FIRE')),
     ).toBe(true);
   });
 
-  it('READ runs the read action and shows its summary', async () => {
-    const sdk = fakeSdk();
-    const ctx = testContext(sdk);
-    const read = jest.fn(async () => ({ok: true, summary: 'read 3 cells'}));
-    const handler = createMotionHandler(ctx, {...noActions(), read});
-    tapAt(handler, centreOf('READ'));
-    await flush();
-    await flush();
-    expect(read).toHaveBeenCalledTimes(1);
-    expect(sdk.showDialog).toHaveBeenCalledWith('read 3 cells', true);
-  });
-
-  it('ignores hover and other non-tap actions even when armed', () => {
-    const sdk = fakeSdk();
-    const ctx = testContext(sdk);
-    armP4(ctx);
-    const handler = createMotionHandler(ctx, noActions());
-    for (const action of [2, 7, 9, 10]) {
-      handler({action, ...centreOf('TAP'), toolType: 2});
-    }
-    expect(ctx.state.motions).toHaveLength(0);
-    expect(ctx.lines().filter(l => l.includes('motion'))).toHaveLength(0);
-  });
-
   it('two quick taps fire once', async () => {
-    const sdk = fakeSdk();
+    const sdk = fakeSdk(onGame);
     const ctx = testContext(sdk);
-    const handler = createMotionHandler(ctx, noActions());
-    tapAt(handler, centreOf('TAP'));
-    tapAt(handler, centreOf('TAP'));
+    const actions = noActions();
+    const handler = createMotionHandler(ctx, actions);
+    tapAt(handler, centreOf('CHECK'));
+    tapAt(handler, centreOf('CHECK'));
     await flush();
     await flush();
-    expect(sdk.showDialog).toHaveBeenCalledTimes(1);
+    expect(actions.check).toHaveBeenCalledTimes(1);
     expect(ctx.state.tapSince).toBe(0);
   });
 
-  it('stays silent on other notes unless armed', async () => {
-    const sdk = fakeSdk({
-      getCurrentFilePath: async () => ok('/storage/emulated/0/Note/Diary.note'),
-    });
-    const ctx = testContext(sdk);
-    const handler = createMotionHandler(ctx, noActions());
-    tapAt(handler, centreOf('TAP'));
-    await flush();
-    expect(sdk.showDialog).not.toHaveBeenCalled();
-    expect(ctx.lines()).toHaveLength(0);
-
-    armP4(ctx);
-    tapAt(handler, centreOf('TAP'));
-    await flush();
-    expect(sdk.showDialog).not.toHaveBeenCalled();
-    expect(ctx.lines().some(l => l.includes('ignored'))).toBe(true);
-    expect(ctx.lines().some(l => l.includes('motion action=0'))).toBe(true);
+  it('stays silent on other notes and in documents, and logs nothing', async () => {
+    for (const path of [
+      '/storage/emulated/0/Note/Diary.note',
+      '/storage/emulated/0/Document/My Taxes 2026.pdf',
+      '/storage/emulated/0/Note/SupernotePuzzles/Probe 2026-11-27 101500.note',
+    ]) {
+      const sdk = fakeSdk({getCurrentFilePath: async () => ok(path)});
+      const ctx = testContext(sdk);
+      const actions = noActions();
+      const handler = createMotionHandler(ctx, actions);
+      tapAt(handler, centreOf('CHECK'));
+      tapAt(handler, centreOf('REVEAL'));
+      await flush();
+      await flush();
+      expect(actions.check).not.toHaveBeenCalled();
+      expect(actions.reveal).not.toHaveBeenCalled();
+      expect(sdk.showDialog).not.toHaveBeenCalled();
+      expect(ctx.lines()).toHaveLength(0);
+    }
   });
 
   it('ignores taps that pass through the top menu (canHandwrite false)', async () => {
-    const sdk = fakeSdk({canHandwrite: async () => ok(false)});
+    const sdk = fakeSdk({...onGame, canHandwrite: async () => ok(false)});
     const ctx = testContext(sdk);
-    const handler = createMotionHandler(ctx, noActions());
-    tapAt(handler, centreOf('TAP'));
+    const actions = noActions();
+    const handler = createMotionHandler(ctx, actions);
+    tapAt(handler, centreOf('CHECK'));
     await flush();
+    expect(actions.check).not.toHaveBeenCalled();
     expect(sdk.showDialog).not.toHaveBeenCalled();
   });
 
   it('ignores taps when the note app is not on screen (118, e.g. the file manager keyboard)', async () => {
     const sdk = fakeSdk({
+      ...onGame,
       canHandwrite: async () => fail(118, 'The handwriting app is not open'),
     });
     const ctx = testContext(sdk);
-    const handler = createMotionHandler(ctx, noActions());
-    tapAt(handler, centreOf('TAP'));
+    const actions = noActions();
+    const handler = createMotionHandler(ctx, actions);
+    tapAt(handler, centreOf('CHECK'));
     await flush();
-    expect(sdk.showDialog).not.toHaveBeenCalled();
+    expect(actions.check).not.toHaveBeenCalled();
   });
 
   it('debounces a second tap within 2 s', async () => {
     let t = 0;
-    const sdk = fakeSdk();
+    const sdk = fakeSdk(onGame);
     const ctx = testContext(sdk, {now: () => t});
-    const handler = createMotionHandler(ctx, noActions());
+    const actions = noActions();
+    const handler = createMotionHandler(ctx, actions);
     t = 10_000;
-    tapAt(handler, centreOf('TAP'));
+    tapAt(handler, centreOf('CHECK'));
+    await flush();
     await flush();
     t = 11_000;
-    tapAt(handler, centreOf('TAP'));
+    tapAt(handler, centreOf('CHECK'));
+    await flush();
     await flush();
     t = 13_000;
-    tapAt(handler, centreOf('TAP'));
+    tapAt(handler, centreOf('CHECK'));
     await flush();
-    expect(sdk.showDialog).toHaveBeenCalledTimes(2);
+    await flush();
+    expect(actions.check).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -158,8 +165,8 @@ describe('page buttons on puzzle notes', () => {
     const ctx = testContext(sdk);
     const actions = noActions();
     const handler = createMotionHandler(ctx, actions);
-    tapAt(handler, centreOf('READ'));
-    tapAt(handler, centreOf('TAP'));
+    tapAt(handler, centreOf('CHECK'));
+    tapAt(handler, centreOf('REVEAL'));
     await flush();
     await flush();
     expect(actions.check).not.toHaveBeenCalled();
@@ -178,11 +185,10 @@ describe('page buttons on puzzle notes', () => {
       })),
     };
     const handler = createMotionHandler(ctx, actions);
-    tapAt(handler, centreOf('READ'));
+    tapAt(handler, centreOf('CHECK'));
     await flush();
     await flush();
     expect(actions.check).toHaveBeenCalledTimes(1);
-    expect(actions.read).not.toHaveBeenCalled();
     expect(sdk.showDialog).toHaveBeenCalledWith('9 of 10 entries right.', true);
   });
 
@@ -191,7 +197,7 @@ describe('page buttons on puzzle notes', () => {
     const ctx = testContext(sdk);
     const actions = noActions();
     const handler = createMotionHandler(ctx, actions);
-    tapAt(handler, centreOf('TAP'));
+    tapAt(handler, centreOf('REVEAL'));
     await flush();
     expect(actions.reveal).toHaveBeenCalledTimes(1);
     expect(sdk.showDialog).not.toHaveBeenCalled();
@@ -206,7 +212,7 @@ describe('page buttons on puzzle notes', () => {
     });
     const handler = createMotionHandler(ctx, {...noActions(), reveal});
     t = 10_000;
-    tapAt(handler, centreOf('TAP'));
+    tapAt(handler, centreOf('REVEAL'));
     await flush();
     expect(reveal).toHaveBeenCalledTimes(1);
     expect(ctx.state.lastFireAt).toBe(15_000);
@@ -336,8 +342,7 @@ describe('the Midi tabs', () => {
         ['across', undefined],
       ]);
       t += 500;
-      const r = probeZones().find(z => z.id === 'READ')!.rect;
-      tapAt(handler, {x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2});
+      tapAt(handler, centreOf('CHECK'));
       await settle();
       expect(check).not.toHaveBeenCalled();
     });
@@ -430,7 +435,7 @@ describe('HINT on a Minute Cryptic', () => {
     const ctx = testContext(sdk);
     const actions = noActions();
     const handler = createMotionHandler(ctx, actions);
-    tapAt(handler, centreOf('TAP'));
+    tapAt(handler, centreOf('REVEAL'));
     await flush();
     expect(actions.reveal).toHaveBeenCalledTimes(1);
   });

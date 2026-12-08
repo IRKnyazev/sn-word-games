@@ -15,7 +15,6 @@ export interface IntlLike {
     options?: Record<string, unknown>,
   ) => {
     resolvedOptions(): {timeZone?: string};
-    formatToParts(d: Date): {type: string; value: string}[];
   };
 }
 
@@ -69,46 +68,6 @@ export function offsetZone(minutesBehindUtc: number): string | null {
     return null;
   }
   return `Etc/GMT${h > 0 ? '+' : '-'}${Math.abs(h)}`;
-}
-
-/**
- * Whether a zone shows the same date and time as the device's clock: true,
- * false, or null when the device can't tell (no Intl, or it refused the
- * zone).
- */
-export function agreesWithClock(
-  zone: string,
-  now: Date,
-  intl: unknown = (globalThis as {Intl?: unknown}).Intl,
-): boolean | null {
-  const i = intlOf(intl);
-  if (!i) {
-    return null;
-  }
-  try {
-    const parts = i
-      .DateTimeFormat('en-US', {
-        timeZone: zone,
-        year: 'numeric',
-        month: 'numeric',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: 'numeric',
-        hourCycle: 'h23',
-      })
-      .formatToParts(now);
-    const get = (t: string) =>
-      Number(parts.find(p => p.type === t)?.value ?? NaN);
-    return (
-      get('year') === now.getFullYear() &&
-      get('month') === now.getMonth() + 1 &&
-      get('day') === now.getDate() &&
-      get('hour') % 24 === now.getHours() &&
-      get('minute') === now.getMinutes()
-    );
-  } catch {
-    return null;
-  }
 }
 
 /**

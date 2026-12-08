@@ -7,9 +7,8 @@
  * read back in full and can be undone exactly (or the caller is told it
  * can't, and must stop).
  */
-import {emrMaxFor, emrRectToPx} from './frame';
-import type {Point, Rect, Size} from '../layout/geometry';
-import type {PointsAccessor, RecognPoint} from '../sdk/types';
+import type {Point, Rect} from '../layout/geometry';
+import type {PointsAccessor} from '../sdk/types';
 
 export interface Offset {
   dx: number;
@@ -39,46 +38,6 @@ export function rowOffsets(
     dx: x0 + i * pitch - c.left,
     dy: cells[0].top - c.top,
   }));
-}
-
-function near(a: Rect, b: Rect, tol: number): boolean {
-  return (
-    Math.abs(a.left - b.left) <= tol &&
-    Math.abs(a.top - b.top) <= tol &&
-    Math.abs(a.right - b.right) <= tol &&
-    Math.abs(a.bottom - b.bottom) <= tol
-  );
-}
-
-/**
- * The move to apply to a stroke's recognition points, given where they lie
- * relative to its sample points (page px). They may be page px too, or EMR
- * (rotated 90°, ~8.45× larger on a Manta); otherwise unknown (null).
- */
-export function recognDelta(
-  recog: Rect,
-  strokePx: Rect,
-  d: Offset,
-  page: Size,
-): {dX: number; dY: number; frame: 'px' | 'emr'} | null {
-  const tol = Math.max(
-    20,
-    0.3 *
-      Math.max(strokePx.right - strokePx.left, strokePx.bottom - strokePx.top),
-  );
-  if (near(recog, strokePx, tol)) {
-    return {dX: d.dx, dY: d.dy, frame: 'px'};
-  }
-  const max = emrMaxFor(page);
-  if (max && near(emrRectToPx(recog, page), strokePx, tol)) {
-    // x_px = (W-1) - y_emr·(W-1)/maxY ; y_px = x_emr·(H-1)/maxX
-    return {
-      dX: (d.dy * max.maxX) / (page.height - 1),
-      dY: (-d.dx * max.maxY) / (page.width - 1),
-      frame: 'emr',
-    };
-  }
-  return null;
 }
 
 /** How setRange's `end` argument counts: the last index, or one past it. */
@@ -227,5 +186,3 @@ export async function movePoints<T>(
 
 export const samePoint = (a: Point, b: Point) =>
   Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
-export const sameRecogn = (a: RecognPoint, b: RecognPoint) =>
-  Math.abs(a.X - b.X) < 0.5 && Math.abs(a.Y - b.Y) < 0.5;

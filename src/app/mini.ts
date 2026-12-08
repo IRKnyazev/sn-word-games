@@ -9,7 +9,6 @@
  * (smaller than TAP_MARK_PX) wholly inside the printed buttons (owner's
  * decision of 2026-11-28).
  */
-import {PUZZLE_TEMPLATES} from '../assets/templates.generated';
 import {
   inkTicks,
   nextTicked,
@@ -42,7 +41,7 @@ import {
   type MidiFixed,
   type MiniLayout,
 } from '../layout/mini';
-import {MANTA_PAGE} from '../layout/probe';
+import {MANTA_PAGE} from '../layout/page';
 import {assignStrokes, type StrokeBox} from '../ink/assign';
 import {detectFrameFromMany, toPagePx} from '../ink/frame';
 import {
@@ -54,7 +53,6 @@ import {
   type EndIndex,
 } from '../ink/relayout';
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
-import {PUZZLES} from '../puzzles/sample';
 import {setRoute} from '../ui/route';
 import {askToConfirm, stoppedMessage} from './confirm';
 import {
@@ -76,26 +74,16 @@ import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
 import {nytPuzzleId} from '../nyt/mini';
-import {gameNoteOf, noteDir, templateDir} from '../sdk/paths';
+import {gameNoteOf, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import type {ProbeContext} from '../probes/context';
 import {describeAll, type ElementInfo} from '../probes/elements';
-import {ensurePng} from '../probes/note';
 import {loadOrRecoverMini} from '../puzzles/recover';
 import {recognisedText} from '../recognise/text';
 import {emptyState, type PuzzleState} from '../state/store';
 
 const TAG = 'mini';
-
-export function puzzleNotePath(
-  p: Pick<GridPuzzle, 'id'> & {kind?: GridPuzzle['kind']},
-  root: string,
-): string {
-  return `${noteDir(root)}/${p.kind === 'midi' ? 'Midi' : 'Mini'} - ${
-    p.id
-  }.note`;
-}
 
 /**
  * The puzzle id a note path belongs to, or null: a day's folder names the
@@ -137,50 +125,6 @@ export function midiLayoutFromTemplate(name: unknown): MidiFixed | null {
 
 export function isPuzzleNotePath(path: string | null | undefined): boolean {
   return puzzleIdFromPath(path) !== null;
-}
-
-/** "Start sample Mini": write the template, create the note (or reuse it), open it. */
-export async function startPuzzle(
-  ctx: ProbeContext,
-  puzzleId: string,
-): Promise<string> {
-  const p = PUZZLES[puzzleId];
-  const tpl = p ? PUZZLE_TEMPLATES[`mini-${p.id}`] : undefined;
-  if (!p || !tpl) {
-    return `Unknown puzzle ${puzzleId}.`;
-  }
-  const template = await ensurePng(ctx, tpl);
-  const root = ctx.files.externalRoot;
-  const notePath = puzzleNotePath(p, root);
-  await ctx.files.mkdir(noteDir(root));
-  if (await ctx.files.exists(notePath)) {
-    ctx.log.info(TAG, `note exists, reopening ${notePath}`);
-  } else {
-    const created = await ctx.sdk.createNote({
-      notePath,
-      template,
-      mode: 0,
-      isPortrait: true,
-    });
-    ctx.log.info(TAG, `createNote ${describe(created)}`, {notePath, template});
-    if (created.ok) {
-      // A new note starts with no checks or reveals, whatever was saved before.
-      await saveState(ctx, emptyState(p.id, notePath));
-    }
-    if (!created.ok) {
-      return created.code === 102
-        ? 'Open any note first, then use the Puzzles button from that note.'
-        : `Couldn't create the note: ${describe(created)}`;
-    }
-  }
-  await ctx.sdk.closePluginView();
-  const opened = await ctx.sdk.openNote(notePath, 0);
-  ctx.log.info(TAG, `openNote ${describe(opened)}`);
-  return opened.ok
-    ? `${p.title}: write your answers, then tap CHECK.`
-    : `Created "${notePath.slice(
-        notePath.lastIndexOf('/') + 1,
-      )}"; open it from Note/SupernotePuzzles.`;
 }
 
 export interface PuzzlePage {

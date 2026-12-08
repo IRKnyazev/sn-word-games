@@ -34,9 +34,7 @@ function App(): React.JSX.Element {
     );
   }
   const header = `v${BUILD_INFO.versionName} (${BUILD_INFO.versionCode}) ${BUILD_INFO.gitSha} · sn-plugin-lib ${SDK_VERSION}`;
-  return (
-    <ProbeMenu ctx={getContext()} sdkVersion={SDK_VERSION} header={header} />
-  );
+  return <ProbeMenu ctx={getContext()} header={header} />;
 }
 
 export default App;

@@ -10,7 +10,7 @@
 import type {GridPuzzle} from '../model/grid';
 import {cellKey} from '../model/grid';
 import type {Rect, Size} from './geometry';
-import {MANTA_PAGE} from './probe';
+import {MANTA_PAGE} from './page';
 import type {Cell, Group, PageLayout, Shape, Zone} from './types';
 
 export interface MiniLayout {

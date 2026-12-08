@@ -5,7 +5,6 @@ import {
   clampTo,
   contains,
   containsRect,
-  formatRect,
   height,
   inset,
   intersection,
@@ -216,19 +215,5 @@ describe('clampTo', () => {
   it('collapses a rect entirely outside the page onto the edge', () => {
     expect(clampTo(R(120, 210, 150, 260), page)).toEqual(R(100, 200, 100, 200));
     expect(clampTo(R(-50, -50, -10, -10), page)).toEqual(R(0, 0, 0, 0));
-  });
-});
-
-describe('formatRect', () => {
-  it('prints integers as integers', () => {
-    expect(formatRect(R(1, 2, 3, 4))).toBe('[1,2 → 3,4]');
-  });
-
-  it('prints fractions with one decimal place', () => {
-    expect(formatRect(R(1.5, 2.25, 3, 4.04))).toBe('[1.5,2.3 → 3,4.0]');
-  });
-
-  it('prints negatives', () => {
-    expect(formatRect(R(-10, -2.5, 0, 0))).toBe('[-10,-2.5 → 0,0]');
   });
 });

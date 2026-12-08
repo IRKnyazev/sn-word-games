@@ -141,10 +141,7 @@ export function fakeSdk(
   overrides: Partial<Record<keyof Sdk, (...args: any[]) => unknown>> = {},
 ): FakeSdk {
   const base: Record<keyof Sdk, (...args: any[]) => unknown> = {
-    getCurrentFilePath: async () =>
-      ok(
-        '/storage/emulated/0/Note/SupernotePuzzles/Probe 2026-11-27 101500.note',
-      ),
+    getCurrentFilePath: async () => ok('/storage/emulated/0/Note/Diary.note'),
     getCurrentPageNum: async () => ok(0),
     getPageSize: async () => ok({width: 1920, height: 2560}),
     getPageDisplaySize: async () => ok({width: 1920, height: 2560}),
@@ -267,7 +264,6 @@ export function testContext(
     date: () => new Date(2026, 10, 27, 10, 15, 0),
     store: memoryStore(),
     makeLogSink: () => ({append: async () => undefined}),
-    listenPenUp: jest.fn(() => ({remove: jest.fn()})),
     lines: () => log.tail(1000),
   };
 }

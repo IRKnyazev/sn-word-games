@@ -8,7 +8,7 @@ import {
   type Size,
 } from '../../src/layout/geometry';
 import {miniLayout, wrapText, type MiniLayout} from '../../src/layout/mini';
-import {MANTA_PAGE, probeZones} from '../../src/layout/probe';
+import {MANTA_PAGE} from '../../src/layout/page';
 import type {Shape} from '../../src/layout/types';
 import {cellKey, whiteCells} from '../../src/model/grid';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
@@ -156,14 +156,6 @@ describe.each([
         expect(intersects(b, r)).toBe(false);
       }
     }
-  });
-
-  it('puts CHECK where the probe pages have READ and REVEAL where they have TAP', () => {
-    // The page-button handler relies on the zones being in the same place.
-    const probe = probeZones(size);
-    const at = (id: string) => probe.find(z => z.id === id)?.rect;
-    expect(check).toEqual(at('READ'));
-    expect(reveal).toEqual(at('TAP'));
   });
 
   it('has a wrong zone and a reveal zone for every white square', () => {

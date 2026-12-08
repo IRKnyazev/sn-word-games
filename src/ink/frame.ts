@@ -1,7 +1,7 @@
 /**
  * Coordinate frames. SDK 0.2.x gives page pixels; 0.1.x (and pen-up on some
  * firmware) gave EMR digitizer units: rotated 90° and ~8.45× larger on a
- * Manta. P2 measures which one we get; this module detects and converts.
+ * Manta. P2 measured which one we get; this module detects and converts.
  */
 import type {Point, Rect, Size} from '../layout/geometry';
 

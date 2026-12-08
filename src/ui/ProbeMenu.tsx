@@ -1,5 +1,5 @@
 /**
- * Full-screen Probes menu. Finger only: never write in this view with the
+ * Full-screen Puzzles menu. Finger only: never write in this view with the
  * pen (pen strokes here land in the note underneath). Black on white, large
  * targets, no animation, for e-ink.
  */
@@ -13,19 +13,18 @@ import {logFile} from '../sdk/paths';
 
 interface Props {
   ctx: ProbeContext | null;
-  sdkVersion: string;
   header: string;
 }
 
-export function ProbeMenu({ctx, sdkVersion, header}: Props): React.JSX.Element {
-  const actions = useMemo(() => menuActions(sdkVersion), [sdkVersion]);
+export function ProbeMenu({ctx, header}: Props): React.JSX.Element {
+  const actions = useMemo(() => menuActions(), []);
   // The id and start time of the run in progress. A run older than
   // BUSY_STALE_MS no longer blocks the menu (a hung SDK call can't lock it).
   const [running, setRunning] = useState<{id: string; since: number} | null>(
     null,
   );
   const [result, setResult] = useState<string>(
-    'Pick a probe. Results also go to the log file.',
+    'Pick a game. Results also go to the log file.',
   );
   const [showLog, setShowLog] = useState(false);
 

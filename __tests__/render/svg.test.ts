@@ -1,4 +1,7 @@
-import {probePages} from '../../src/layout/probe';
+import {mcLayout} from '../../src/layout/mc';
+import {miniLayout} from '../../src/layout/mini';
+import {wordleLayout} from '../../src/layout/wordle';
+import {SAMPLE_MINI} from '../../src/puzzles/sample';
 import type {PageLayout, Shape} from '../../src/layout/types';
 import {
   TEMPLATE_FONT_FAMILY,
@@ -369,8 +372,21 @@ describe('the self-check helper', () => {
 describe.each([
   ['Manta', {width: 1920, height: 2560}],
   ['1404×1872', {width: 1404, height: 1872}],
-])('rendering the probe pages (%s)', (_name, size) => {
-  const pages = probePages(size);
+])('rendering the game pages (%s)', (_name, size) => {
+  // Invented clue and setter.
+  const mc = {
+    date: '2026-12-08',
+    clue: 'Invented & clue <with> "marks" (5)',
+    words: [5],
+    setter: 'Setter',
+    par: 3,
+    hints: [{type: 'definition'}, {type: 'wordplay'}],
+  };
+  const pages: PageLayout[] = [
+    miniLayout(SAMPLE_MINI, size).page,
+    wordleLayout('wordle-2026-12-08', 'Wordle', size).page,
+    mcLayout(mc, 'Minute Cryptic', size).page,
+  ];
 
   it.each(pages.map(p => [p.id, p] as const))(
     '%s is well-formed',
@@ -390,7 +406,7 @@ describe.each([
       const svg = layoutToSvg(page);
       const texts = page.shapes.filter(s => s.kind === 'text').length;
       expect((svg.match(/<text\b/g) ?? []).length).toBe(texts);
-      const elements = (svg.match(/<(rect|line|text)\b/g) ?? []).length;
+      const elements = (svg.match(/<(rect|line|text|circle)\b/g) ?? []).length;
       expect(elements).toBe(page.shapes.length + 1); // + background
     },
   );

@@ -1,8 +1,8 @@
-import {probeZones} from '../../src/layout/probe';
+import {PUZZLE_ZONES} from '../../src/probes/p4';
 import {TapDetector, toolName} from '../../src/probes/tap';
 
-const zones = probeZones();
-const read = zones.find(z => z.id === 'READ')!.rect;
+const zones = PUZZLE_ZONES;
+const read = zones.find(z => z.id === 'CHECK')!.rect;
 const mid = {x: (read.left + read.right) / 2, y: (read.top + read.bottom) / 2};
 
 describe('TapDetector', () => {
@@ -10,7 +10,7 @@ describe('TapDetector', () => {
     const d = new TapDetector(zones);
     expect(d.feed({action: 0, ...mid, toolType: 1})).toBeNull();
     const tap = d.feed({action: 1, x: mid.x + 10, y: mid.y, toolType: 1});
-    expect(tap?.zone.id).toBe('READ');
+    expect(tap?.zone.id).toBe('CHECK');
     expect(tap?.tool).toBe('finger');
     expect(tap?.moved).toBe(10);
   });

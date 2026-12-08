@@ -1,6 +1,6 @@
 import {PNG} from 'pngjs';
 import {GLYPH_SETS} from '../../src/assets/glyphs.generated';
-import {PUZZLE_TEMPLATES} from '../../src/assets/templates.generated';
+import {SAMPLE_MINI_TEMPLATE} from '../helpers/sampleMiniTemplate.generated';
 import {miniLayout} from '../../src/layout/mini';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
 import {GlyphLibrary} from '../../src/render/glyphs';
@@ -139,7 +139,7 @@ describe('the sample Mini drawn on the device vs. the development-time template'
   it('matches resvg closely (no kerning is the only expected difference)', () => {
     const c = renderLayout(miniLayout(SAMPLE_MINI).page, glyphs);
     const ref = PNG.sync.read(
-      Buffer.from(PUZZLE_TEMPLATES['mini-sample-1'].base64, 'base64'),
+      Buffer.from(SAMPLE_MINI_TEMPLATE.base64, 'base64'),
     );
     let sum = 0;
     let far = 0;

@@ -7,10 +7,8 @@ import {
   openReveal,
   puzzleIdFromPath,
   puzzleIdFromTemplate,
-  puzzleNotePath,
   recordReveal,
   revealSquares,
-  startPuzzle,
   tidyTapMarks,
 } from '../../src/app/mini';
 import {NOTHING_CHECKED} from '../../src/app/confirm';
@@ -67,9 +65,23 @@ function setup(
 }
 
 describe('puzzle note paths', () => {
-  it('names and recognises puzzle notes', () => {
-    expect(puzzleNotePath(SAMPLE_MINI, '/storage/emulated/0')).toBe(NOTE);
+  it('recognises puzzle notes, old and new', () => {
     expect(puzzleIdFromPath(NOTE)).toBe('sample-1');
+    expect(
+      puzzleIdFromPath(
+        '/storage/emulated/0/Document/Games/2026-12-08/Mini.note',
+      ),
+    ).toBe('nyt-2026-12-08');
+    expect(
+      puzzleIdFromPath(
+        '/storage/emulated/0/Document/Games/2026-12-08/Midi.note',
+      ),
+    ).toBe('nyt-midi-2026-12-08');
+    expect(
+      isPuzzleNotePath(
+        '/storage/emulated/0/Document/Games/2026-12-08/Wordle.note',
+      ),
+    ).toBe(false);
     expect(isPuzzleNotePath(NOTE)).toBe(true);
     expect(isPuzzleNotePath('/storage/emulated/0/Note/Diary.note')).toBe(false);
     expect(
@@ -82,38 +94,6 @@ describe('puzzle note paths', () => {
     );
     expect(puzzleIdFromTemplate('user_p1-letters-8733f9fd31')).toBeNull();
     expect(puzzleIdFromTemplate(undefined)).toBeNull();
-  });
-});
-
-describe('startPuzzle', () => {
-  it('writes the template, creates the note and opens it', async () => {
-    const sdk = fakeSdk();
-    const ctx = testContext(sdk);
-    const msg = await startPuzzle(ctx, 'sample-1');
-    const [params] = sdk.createNote.mock.calls[0];
-    expect(params.notePath).toBe(NOTE);
-    expect(params.template).toMatch(
-      /MyStyle\/SupernotePuzzles\/mini-sample-1-\w{10}\.png$/,
-    );
-    expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
-    expect(msg).toMatch(/tap CHECK/);
-  });
-
-  it('reopens an existing note instead of creating it again', async () => {
-    const sdk = fakeSdk();
-    const ctx = testContext(sdk);
-    await ctx.files.writeUtf8(NOTE, '');
-    await startPuzzle(ctx, 'sample-1');
-    expect(sdk.createNote).not.toHaveBeenCalled();
-    expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
-  });
-
-  it('explains 102 and unknown puzzles', async () => {
-    const sdk = fakeSdk({createNote: async () => fail(102, 'not allowed')});
-    expect(await startPuzzle(testContext(sdk), 'sample-1')).toMatch(
-      /Open any note first/,
-    );
-    expect(await startPuzzle(testContext(), 'nope')).toMatch(/Unknown puzzle/);
   });
 });
 

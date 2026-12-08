@@ -1,7 +1,6 @@
 /**
  * Plugin start-up: one context for the plugin's lifetime, the toolbar
- * button, and the global motion listener for page buttons. Pen-up is only
- * subscribed while P2 is armed.
+ * button, and the global motion listener for page buttons.
  */
 import {PluginManager} from 'sn-plugin-lib';
 import {fileSink} from './diag/fileSink';
@@ -10,7 +9,6 @@ import type {ProbeContext} from './probes/context';
 import {openGameReveal, runCheck, runHint} from './app/games';
 import {switchClues} from './app/mini';
 import {startupLine} from './probes/env';
-import {readProbePage} from './probes/p1';
 import {createMotionHandler} from './probes/p4';
 import {askFileAccess, runProbe} from './probes/runner';
 import {ProbeState} from './probes/state';
@@ -20,7 +18,7 @@ import {fileKind, logFile} from './sdk/paths';
 import {isGranted} from './sdk/permissions';
 import {fileStateStore} from './state/store';
 import {setRoute} from './ui/route';
-import {PERMISSION, type ElementLike} from './sdk/types';
+import {PERMISSION} from './sdk/types';
 
 export const SDK_VERSION: string = (() => {
   try {
@@ -55,11 +53,6 @@ export function start(): void {
       const r = await deviceSdk.getPluginDirPath();
       return r.ok ? r.value ?? null : null;
     }),
-    listenPenUp: onElements =>
-      PluginManager.registerEventListener('event_pen_up', 1, {
-        onMsg: (msg: unknown) =>
-          onElements(Array.isArray(msg) ? (msg as ElementLike[]) : []),
-      }),
   };
   context = ctx;
 
@@ -115,14 +108,6 @@ export function start(): void {
   });
 
   const onMotion = createMotionHandler(ctx, {
-    read: () =>
-      runProbe(
-        ctx,
-        'P1 READ (page button)',
-        [PERMISSION.read],
-        () => readProbePage(ctx, 'button'),
-        {ask: false},
-      ),
     check: () => runCheck(ctx),
     reveal: () => openGameReveal(ctx),
     hint: zone => runHint(ctx, zone),

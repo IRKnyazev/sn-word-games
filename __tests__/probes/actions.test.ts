@@ -1,66 +1,91 @@
 import {menuActions, runAction} from '../../src/probes/actions';
-import {runEnvProbe, startupLine} from '../../src/probes/env';
-import {fakeSdk, testContext} from '../helpers/fakes';
+import {startupLine} from '../../src/probes/env';
+import {tokenDropPath} from '../../src/sdk/paths';
+import {fakeSdk, ok, testContext} from '../helpers/fakes';
 
 describe('menu actions', () => {
-  const actions = menuActions('0.2.3');
+  const actions = menuActions();
 
-  it('has unique ids and covers every probe', () => {
+  it('offers Play and Setup only: no test screens, no sample Mini', () => {
     const ids = actions.map(a => a.id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const p of ['P1', 'P2', 'P4', 'P5', 'P6']) {
-      expect(actions.some(a => a.section.startsWith(p))).toBe(true);
-    }
+    expect([...new Set(actions.map(a => a.section))]).toEqual([
+      'Play',
+      'Setup',
+    ]);
+    expect(actions.map(a => a.label)).toEqual([
+      "Today's Mini",
+      "Today's Midi",
+      "Today's Wordle",
+      "Today's Minute Cryptic",
+      'CHECK this puzzle',
+      'Import NYT token (nyt-s.txt)',
+      'Forget NYT token',
+    ]);
   });
 
-  it("offers Today's Wordle, and the menu CHECK keeps its dialog out of the log", () => {
-    const wordle = actions.find(a => a.id === 'wordle')!;
-    expect(wordle.label).toBe("Today's Wordle");
-    expect(wordle.section).toBe('Play');
+  it('keeps the menu CHECK dialog out of the log', () => {
     expect(actions.find(a => a.id === 'minicheck')!.logSummary).toBe(false);
   });
 
-  it('closes the view first and reports by dialog for page-visible probes', async () => {
+  it('closes the view first and reports by dialog for CHECK', async () => {
     const sdk = fakeSdk();
     const ctx = testContext(sdk);
-    const save = actions.find(a => a.id === 'p6save')!;
-    const r = await runAction(ctx, save);
-    expect(r.ok).toBe(true);
+    const check = actions.find(a => a.id === 'minicheck')!;
+    const r = await runAction(ctx, check);
     expect(sdk.closePluginView.mock.invocationCallOrder[0]).toBeLessThan(
-      sdk.saveCurrentNote.mock.invocationCallOrder[0],
+      sdk.showDialog.mock.invocationCallOrder[0],
     );
-    expect(sdk.showDialog).toHaveBeenCalledWith(r.summary, true);
+    expect(sdk.showDialog).toHaveBeenCalledWith(r.summary, r.ok);
   });
 
-  it("doesn't close the view when another probe is running", async () => {
+  it("doesn't close the view when another action is running", async () => {
     const sdk = fakeSdk();
     const ctx = testContext(sdk);
-    ctx.state.tryBegin('P1', ctx.now());
-    const r = await runAction(ctx, actions.find(a => a.id === 'p6save')!);
+    ctx.state.tryBegin("Today's Mini", ctx.now());
+    const r = await runAction(ctx, actions.find(a => a.id === 'minicheck')!);
     expect(r.ok).toBe(false);
+    expect(r.summary).toMatch(/Busy with Today's Mini/);
     expect(sdk.closePluginView).not.toHaveBeenCalled();
-    expect(sdk.saveCurrentNote).not.toHaveBeenCalled();
   });
 
-  it('keeps the view open for menu probes', async () => {
+  it('keeps the view open for the token actions', async () => {
     const sdk = fakeSdk();
-    await runAction(testContext(sdk), actions.find(a => a.id === 'p4arm')!);
+    await runAction(testContext(sdk), actions.find(a => a.id === 'nytforget')!);
     expect(sdk.closePluginView).not.toHaveBeenCalled();
     expect(sdk.showDialog).not.toHaveBeenCalled();
   });
 });
 
-describe('environment probe', () => {
-  it('logs the startup line with SDK and firmware', async () => {
-    const ctx = testContext();
-    const summary = await runEnvProbe(ctx, '0.2.3');
-    expect(summary).toContain(startupLine('0.2.3'));
+describe('the NYT token', () => {
+  // Invented token; not a real one.
+  const TOKEN = 'inventedTokenValue0123456789^abc.def';
+  const PRIVATE = '/data/user/0/host/files/plugins/x';
+
+  it('imports from the drop file and forgets it, never logging it', async () => {
+    const sdk = fakeSdk({getPluginDirPath: async () => ok(PRIVATE)});
+    const ctx = testContext(sdk);
+    (ctx.files as any).written.set(
+      tokenDropPath(ctx.files.externalRoot),
+      `NYT-S=${TOKEN}`,
+    );
+    const imp = actions('nytimport');
+    const forget = actions('nytforget');
+    expect(await imp.run(ctx)).toMatch(/imported/);
+    expect(await forget.run(ctx)).toBe('NYT token deleted.');
+    expect(await forget.run(ctx)).toMatch(/no NYT token/);
+    expect(ctx.lines().join('\n')).not.toContain(TOKEN);
+  });
+
+  function actions(id: string) {
+    return menuActions().find(a => a.id === id)!;
+  }
+});
+
+describe('startupLine', () => {
+  it('names the SDK and the firmware', () => {
     expect(startupLine('0.2.3')).toMatch(
       /sn-plugin-lib 0\.2\.3 · firmware Chauvet 3\.31\.45 \(user-reported\)/,
-    );
-    expect(ctx.lines().some(l => l.includes('"deviceType":5'))).toBe(true);
-    expect(summary).toContain(
-      '/storage/emulated/0/Document/SupernotePuzzles/log.txt',
     );
   });
 });

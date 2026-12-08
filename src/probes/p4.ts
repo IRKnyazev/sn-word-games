@@ -1,30 +1,27 @@
 /**
- * P4 page buttons. Every motion event comes through here, so the hot path
+ * Page buttons. Every motion event comes through here, so the hot path
  * (pen moves while writing) returns immediately and SDK calls only happen
- * after a completed tap inside a TAP/READ zone. Taps act only on a probe
- * note and when canHandwrite() isn't false (taps through the top menu).
- * Silent on other notes unless P4 logging is armed.
+ * after a completed tap inside a button's zone. Taps act only on a game
+ * note's own page and when canHandwrite() is true (not through the top
+ * menu). Silent on other notes and documents.
  */
 import {isGameNotePath, isMidiNotePath, onGamePage} from '../app/games';
 import {isMcNotePath} from '../app/mc';
 import {contains, type Point} from '../layout/geometry';
 import {MC_HINT_ZONE, MC_HINT_ZONES} from '../layout/mc';
 import {miniLayout, MIDI_TAB_ZONES} from '../layout/mini';
-import {MANTA_PAGE, probeZones} from '../layout/probe';
+import {MANTA_PAGE} from '../layout/page';
 import type {Zone} from '../layout/types';
 import {SAMPLE_MINI} from '../puzzles/sample';
-import {isProbeNotePath} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import type {ProbeContext} from './context';
 import type {RunResult} from './runner';
 import {TAP_DEBOUNCE_MS} from './state';
-import {ACTION, TapDetector, toolName, type MotionLike, type Tap} from './tap';
+import {ACTION, TapDetector, type MotionLike, type Tap} from './tap';
 
-const TAG = 'P4';
+const TAG = 'tap';
 
 export interface TapActions {
-  /** P1 READ on a probe note. */
-  read: () => Promise<RunResult>;
   /** CHECK on a puzzle note. */
   check: () => Promise<RunResult>;
   /** REVEAL on a puzzle note: opens the Puzzles view on the reveal screen. */
@@ -47,26 +44,17 @@ export interface TapActions {
 }
 
 /**
- * Buttons on game pages sit where the probe pages' TAP/READ are; the Wordle
- * page puts them at the Mini's spots (tested in layout/wordle).
+ * REVEAL and CHECK: the same spots on every game page (the Wordle and
+ * Minute Cryptic pages put them at the Mini's; tested in their layouts).
  */
-const PUZZLE_ZONES: Zone[] = miniLayout(SAMPLE_MINI, MANTA_PAGE).page.zones;
-
-export function armP4(ctx: ProbeContext): string {
-  ctx.state.arm('p4', ctx.now());
-  ctx.log.info(
-    TAG,
-    'armed for 10 minutes: logging every pen/finger down and up',
-  );
-  return 'P4 logging on for 10 minutes. Tap TAP with a finger, then with the pen; then open another note and tap the same spot; then tap TAP while the top menu is open over it.';
-}
+export const PUZZLE_ZONES: Zone[] = miniLayout(SAMPLE_MINI, MANTA_PAGE).page
+  .zones;
 
 export function createMotionHandler(
   ctx: ProbeContext,
   actions: TapActions,
 ): (ev: MotionLike) => void {
   const detector = new TapDetector([
-    ...probeZones(MANTA_PAGE),
     ...PUZZLE_ZONES,
     ...MIDI_TAB_ZONES,
     // After the tabs, which it overlaps: on a Midi a tap there stays a tab
@@ -81,8 +69,8 @@ export function createMotionHandler(
    * (build 1073: a tap on that tab was let go).
    */
   let waiting: Tap | null = null;
-  function run(tap: Tap, armed: boolean, extra: TapExtra): void {
-    handleTap(ctx, tap, armed, actions, extra)
+  function run(tap: Tap, extra: TapExtra): void {
+    handleTap(ctx, tap, actions, extra)
       .catch(e => ctx.log.error(TAG, `tap handler: ${String(e)}`))
       .finally(() => {
         ctx.state.endTap();
@@ -90,7 +78,7 @@ export function createMotionHandler(
         waiting = null;
         const now = ctx.now();
         if (next && ctx.state.tryBeginTap(now)) {
-          run(next, ctx.state.isArmed('p4', now), {waited: true});
+          run(next, {waited: true});
         }
       });
   }
@@ -104,46 +92,19 @@ export function createMotionHandler(
     ) {
       return;
     }
-    const now = ctx.now();
-    const p4 = ctx.state.isArmed('p4', now);
-    if (p4 || ctx.state.isArmed('p2', now)) {
-      ctx.state.addMotion({
-        at: now,
-        action: ev.action,
-        toolType: ev.toolType ?? 0,
-        x: ev.x,
-        y: ev.y,
-        pointerCount: ev.pointerCount ?? 1,
-      });
-    }
-    if (p4) {
-      ctx.log.info(
-        TAG,
-        `motion action=${ev.action} tool=${toolName(
-          ev.toolType,
-        )} at (${Math.round(ev.x)},${Math.round(ev.y)}) pointers=${
-          ev.pointerCount ?? 1
-        }`,
-      );
-    }
     const tap = detector.feed(ev);
     if (!tap) {
       return;
     }
     // Claimed synchronously, so two quick taps can't both get past the checks.
-    if (!ctx.state.tryBeginTap(now)) {
+    if (!ctx.state.tryBeginTap(ctx.now())) {
       if (TAB_IDS.has(tap.zone.id)) {
         // Kept (the latest only), and run when the running tap is done.
         waiting = tap;
-      } else if (p4) {
-        ctx.log.info(
-          TAG,
-          `tap ${tap.zone.id} ignored: previous tap still running`,
-        );
       }
       return;
     }
-    run(tap, p4, {});
+    run(tap, {});
   };
 }
 
@@ -157,24 +118,15 @@ export interface TapExtra {
 export async function handleTap(
   ctx: ProbeContext,
   tap: Tap,
-  armed: boolean,
   actions: TapActions,
   extra: TapExtra = {},
 ): Promise<void> {
   const path = await ctx.sdk.getCurrentFilePath();
   const hw = await ctx.sdk.canHandwrite();
-  const kind = !path.ok
-    ? 'none'
-    : isProbeNotePath(path.value)
-    ? 'probe'
-    : isGameNotePath(path.value)
-    ? 'puzzle'
-    : 'none';
-  // Which printed button this is depends on the kind of note.
+  const kind = path.ok && isGameNotePath(path.value) ? 'puzzle' : 'none';
+  // Which printed button this is depends on the game.
   const zones =
-    kind === 'probe'
-      ? probeZones(MANTA_PAGE)
-      : kind === 'puzzle'
+    kind === 'puzzle'
       ? [
           ...PUZZLE_ZONES,
           // The tabs only on a Midi (they print on newer Midi pages; on
@@ -206,7 +158,9 @@ export async function handleTap(
   const debounced = !tab && now - ctx.state.lastFireAt < TAP_DEBOUNCE_MS;
   const busy = ctx.state.isBusy(now);
   const fire = button !== null && onPage && !debounced && !busy;
-  const loud = armed || kind !== 'none';
+  // Taps on other notes and documents aren't logged (their names are the
+  // owner's own).
+  const loud = kind !== 'none';
   if (loud) {
     ctx.log.info(
       TAG,
@@ -232,8 +186,8 @@ export async function handleTap(
     return;
   }
   ctx.state.lastFireAt = now;
-  if (button === 'READ' || button === 'CHECK') {
-    const res = await (button === 'READ' ? actions.read() : actions.check());
+  if (button === 'CHECK') {
+    const res = await actions.check();
     ctx.state.lastFireAt = ctx.now();
     await ctx.sdk.showDialog(res.summary, res.ok);
     return;
@@ -266,7 +220,6 @@ export async function handleTap(
     }
     return;
   }
-  const shown = await ctx.sdk.showDialog(`TAP received (${tap.tool}).`);
-  ctx.log.info(TAG, `dialog ${describe(shown)}`);
+  // A zone with no button here (the tabs on a Mini, a hint on a crossword).
   await ctx.log.flush();
 }

@@ -25,7 +25,7 @@ import {
 import {assignStrokes, type StrokeBox} from '../ink/assign';
 import {detectFrameFromMany, toPagePx} from '../ink/frame';
 import {containsRect, outset, type Rect, type Size} from '../layout/geometry';
-import {MANTA_PAGE} from '../layout/probe';
+import {MANTA_PAGE} from '../layout/page';
 import {
   keyImageLayout,
   WORDLE_LAYOUT_VERSION,

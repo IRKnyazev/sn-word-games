@@ -113,26 +113,3 @@ export async function describeAll(
   }
   return out;
 }
-
-/** "type0×12 type700×2" and "pen10×12" style counts for logs. */
-export function census(infos: readonly ElementInfo[]): {
-  byType: Record<string, number>;
-  byPen: Record<string, number>;
-  byLayer: Record<string, number>;
-} {
-  const byType: Record<string, number> = {};
-  const byPen: Record<string, number> = {};
-  const byLayer: Record<string, number> = {};
-  for (const i of infos) {
-    byType[i.type] = (byType[i.type] ?? 0) + 1;
-    if (i.penType !== undefined) {
-      byPen[i.penType] = (byPen[i.penType] ?? 0) + 1;
-    }
-    byLayer[i.layer ?? '?'] = (byLayer[i.layer ?? '?'] ?? 0) + 1;
-  }
-  return {byType, byPen, byLayer};
-}
-
-export function fmtPoint(p: Point | undefined): string {
-  return p ? `(${Math.round(p.x)},${Math.round(p.y)})` : '-';
-}

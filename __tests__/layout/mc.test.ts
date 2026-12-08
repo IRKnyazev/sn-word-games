@@ -10,7 +10,7 @@ import {
   mcLayout,
   wheelDots,
 } from '../../src/layout/mc';
-import {MANTA_PAGE} from '../../src/layout/probe';
+import {MANTA_PAGE} from '../../src/layout/page';
 import {cellKey} from '../../src/model/grid';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
 import {GlyphLibrary} from '../../src/render/glyphs';
