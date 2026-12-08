@@ -5,6 +5,26 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-08 — M-C.1.3 results (build 1089)
+
+Evidence: the owner's log and a photo of today's page; "everything seems
+good".
+
+- **Measured:** the hint buttons printed with today's types (INDICATORS,
+  FODDER, DEFINITION; the longest at 38 px fit). Each tap showed its own
+  hint; a hint seen again wasn't counted (hints used 1, 2, 3 over 7 taps).
+  Every range's end (6 of 6) again fell at a word's end read as [start,
+  end).
+- **Measured:** CHECK with a box empty or unread (twice), and every hint,
+  redrew the page first (two writes, about 0.4 s); no letters vanished
+  (owner).
+- **Measured:** the cross and then the tick went in as a picture and were
+  found again by position ("2 of 2 found after"); the tick replaced the
+  cross.
+- **Seen:** one hint tap 2.0 s after the previous one was dropped by the
+  2 s debounce (meant for a double tap on the same button); the next tap
+  worked.
+
 ## 2026-12-08 — The crosswords before today's is out
 
 - **Owner (in the Philippines):** "in the morning … only Wordle and minute
