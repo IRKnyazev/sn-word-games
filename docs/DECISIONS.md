@@ -17,13 +17,13 @@ happy").
   page was redrawn after. About 1.1 s from "Reveal" to done; the redraw
   before the question about 0.6 s. Close changed nothing.
 - **Measured:** CHECK took the 2 revealed letters as written (6 boxes
-  inked, 8 letters known), judged it right and kept the letter pictures;
-  the grey S shows beside the owner's letters, and the tick.
+  inked, 8 letters known), judged it right and kept the letter pictures.
+  The grey S sits beside the owner's letters, clearly printed.
 - **Seen:** the first REVEAL after installing found the kept puzzle gone
   (an update empties the plugin's folder) and the network down; the next
   tap, with Wi-Fi, fetched it again. As designed.
-- **To ask:** the log says two letters were revealed, but the screenshot
-  shows one grey letter (S).
+- **Owner:** the screenshot (one grey letter, the S) was taken before the
+  second REVEAL; the tick came from an earlier CHECK.
 
 ## 2026-12-08 — Minute Cryptic REVEAL, letter by letter (M-C.2)
 
