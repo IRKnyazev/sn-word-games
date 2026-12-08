@@ -5,6 +5,26 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-08 — M-C.2 results (build 1092)
+
+Evidence: the owner's log and a screenshot of the solved page ("i am
+happy").
+
+- **Measured:** the feed's reveal order counts from 0 (`orderFrom` 0).
+- **Measured:** two REVEALs, each after a letter was written in the box:
+  the owner's stroke (1 each time) went out in the same write as the
+  letters, every letter was found again ("2 of 2", "3 of 3"), and the
+  page was redrawn after. About 1.1 s from "Reveal" to done; the redraw
+  before the question about 0.6 s. Close changed nothing.
+- **Measured:** CHECK took the 2 revealed letters as written (6 boxes
+  inked, 8 letters known), judged it right and kept the letter pictures;
+  the grey S shows beside the owner's letters, and the tick.
+- **Seen:** the first REVEAL after installing found the kept puzzle gone
+  (an update empties the plugin's folder) and the network down; the next
+  tap, with Wi-Fi, fetched it again. As designed.
+- **To ask:** the log says two letters were revealed, but the screenshot
+  shows one grey letter (S).
+
 ## 2026-12-08 — Minute Cryptic REVEAL, letter by letter (M-C.2)
 
 Owner: "add letter by letter reveal functionality".

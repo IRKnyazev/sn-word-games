@@ -102,7 +102,7 @@ P11 does both (`docs/MC.0-DEVICE-CHECKLIST.md`):
   per hint, named by its type (DEFINITION, INDICATOR, FODDER), between
   REVEAL and CHECK; a tap shows that hint, counted toward par once.
 
-## M-C.2 REVEAL (built; device test next)
+## M-C.2 REVEAL (build 1092: works on the device)
 
 - REVEAL asks ("Reveal a letter? It counts toward par."), then prints the
   next letter of `letterRevealOrder` in its box: a grey capital, as a
