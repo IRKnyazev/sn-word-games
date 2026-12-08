@@ -989,11 +989,22 @@ export async function revealMc(ctx: ProbeContext): Promise<string> {
   }
   const p = w.puzzle;
   const {state, loaded} = await loadState(ctx, w);
-  const shown = revealedBoxes(state, p.answer.length);
+  const saved = revealedBoxes(state, p.answer.length);
   const hints = Math.min(hintsUsed(state), p.hints.length);
-  const next = p.revealOrder.find(i => !shown.includes(i));
   // The dialogs change nothing on the page: redraw it first (see redrawPage).
   await redrawPage(ctx, w);
+  // A letter printed on the page counts as revealed even if the saved state
+  // is gone (an update empties the plugin's folder; build 1099 printed the
+  // first letter again and took another one off the page).
+  const onPage = await scanMarks(ctx, lettersTarget(w), {dots: false});
+  if (!onPage) {
+    return "Couldn't read the page, so nothing was revealed. Try again.";
+  }
+  const printed = w.layout.boxes
+    .map((b, i) => (onPage.ours.some(o => isOnBox(o, b)) ? i : -1))
+    .filter(i => i >= 0);
+  const shown = [...new Set([...saved, ...printed])].sort((a, b) => a - b);
+  const next = p.revealOrder.find(i => !shown.includes(i));
   if (next === undefined) {
     return `Every letter is revealed. ${parLine(p, hints, shown.length)}.`;
   }
@@ -1046,13 +1057,19 @@ export async function revealMc(ctx: ProbeContext): Promise<string> {
   }
   let kept = false;
   if (placed) {
-    state.revealed = [...state.revealed, `letter${next + 1}`];
+    // Every letter on the page is kept as revealed, the new one too.
+    const keys = boxes.map(i => `letter${i + 1}`);
+    state.revealed = [
+      ...state.revealed,
+      ...keys.filter(k => !state.revealed.includes(k)),
+    ];
     kept = await saveState(ctx, state);
   }
   // Counts only: never which letter, nor which box.
   ctx.log.info(TAG, 'letter revealed', {
     revealed: placed ? boxes.length : shown.length,
     of: p.answer.length,
+    onlyOnPage: shown.length - saved.length,
     inkStrokes: ink?.length ?? 'unread',
     orderFrom: p.revealOrderFrom ?? 'none',
     marked: outcome,

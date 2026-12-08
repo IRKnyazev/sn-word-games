@@ -775,7 +775,7 @@ describe('REVEAL', () => {
     expect((await stateOf(ctx)).revealed).toEqual(['letter6']);
     const log = ctx.lines().join('\n');
     expect(log).toMatch(
-      /letter revealed.*"revealed":1,"of":6,"inkStrokes":0,"orderFrom":0,"marked":"done","kept":true/,
+      /letter revealed.*"revealed":1,"of":6,"onlyOnPage":0,"inkStrokes":0,"orderFrom":0,"marked":"done","kept":true/,
     );
     expect(log).not.toMatch(/mcletter|letter6|"box"/);
     expectQuietLog(ctx.lines());
@@ -841,6 +841,47 @@ describe('REVEAL', () => {
     expect(onPage(page.els, 700)).toHaveLength(1);
     expect((await stateOf(ctx)).revealed).toEqual(['letter6', 'letter1']);
     expect(letterFile('P')).not.toBe(letterFile('B'));
+  });
+
+  it('counts letters printed on the page when the saved state is gone (build 1099)', async () => {
+    // B (box 6) and P (box 1) were revealed; an update emptied the plugin's
+    // folder, so nothing is saved. The next letter is N (box 4), and B and
+    // P stay printed.
+    const {ctx, sdk, page} = setup([printedAt(5), printedAt(0)]);
+    expect(await revealMc(ctx)).toBe('');
+    expect((sdk.confirm as jest.Mock).mock.calls[0][0]).toMatch(
+      /letters revealed: 2 · par 2$/,
+    );
+    expect(pictures(sdk)).toEqual(
+      [0, 3, 5].map(i => ({
+        path: `${ROOT}/MyStyle/SupernotePuzzles/${letterFile(
+          ['P', 'E', 'N', 'N', 'I', 'B'][i],
+        )}`,
+        rect: layout.boxes[i],
+      })),
+    );
+    expect(onPage(page.els, 200)).toHaveLength(3);
+    expect((await stateOf(ctx)).revealed.sort()).toEqual([
+      'letter1',
+      'letter4',
+      'letter6',
+    ]);
+    expect(ctx.lines().join('\n')).toMatch(
+      /letter revealed.*"revealed":3,"of":6,"onlyOnPage":2/,
+    );
+  });
+
+  it("says every letter is revealed when they're all on the page", async () => {
+    const {ctx, sdk} = setup([0, 1, 2, 3, 4, 5].map(printedAt));
+    expect(await revealMc(ctx)).toMatch(/^Every letter is revealed/);
+    expect(sdk.confirm).not.toHaveBeenCalled();
+  });
+
+  it("reveals nothing when it can't read the page", async () => {
+    const {ctx, sdk} = setup([], {getElements: async () => fail(500, 'no')});
+    expect(await revealMc(ctx)).toMatch(/^Couldn't read the page/);
+    expect(sdk.confirm).not.toHaveBeenCalled();
+    expect(sdk.createPictureElement).not.toHaveBeenCalled();
   });
 
   it('changes nothing but the redraw when the owner closes the question', async () => {
