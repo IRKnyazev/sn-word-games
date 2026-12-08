@@ -117,7 +117,12 @@ async function drawMcTemplate(ctx: ProbeContext, p: McPuzzle): Promise<string> {
   const canvas = renderLayout(pageLayout(p).page, glyphs);
   const t1 = ctx.now();
   ctx.state.heartbeat(t1);
-  const png = encodeGreyAsRgbPng(canvas.pixels, canvas.width, canvas.height);
+  const png = encodeGreyAsRgbPng(
+    canvas.pixels,
+    canvas.width,
+    canvas.height,
+    canvas.changed,
+  );
   const root = ctx.files.externalRoot;
   const path = `${templateDir(root)}/mc${MC_LAYOUT_VERSION}-${
     p.date

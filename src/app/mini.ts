@@ -600,7 +600,7 @@ async function panelPictures(
       ctx.state.heartbeat(ctx.now());
       panelGlyphs ??= new GlyphLibrary(GLYPH_SETS);
       const c = renderLayout(overlayLayout(shapes, rect), panelGlyphs);
-      const png = encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+      const png = encodeGreyAsRgbPng(c.pixels, c.width, c.height, c.changed);
       const root = ctx.files.externalRoot;
       path = `${templateDir(root)}/mpanel-${contentId10(png)}.png`;
       if (!(await ctx.files.exists(path))) {

@@ -77,7 +77,12 @@ async function drawTemplate(
   const canvas = renderLayout(miniLayout(puzzle).page, glyphs);
   const t1 = ctx.now();
   ctx.state.heartbeat(t1);
-  const png = encodeGreyAsRgbPng(canvas.pixels, canvas.width, canvas.height);
+  const png = encodeGreyAsRgbPng(
+    canvas.pixels,
+    canvas.width,
+    canvas.height,
+    canvas.changed,
+  );
   const t2 = ctx.now();
   ctx.state.heartbeat(t2);
   const root = ctx.files.externalRoot;

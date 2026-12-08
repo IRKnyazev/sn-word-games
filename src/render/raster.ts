@@ -10,8 +10,28 @@ import type {GlyphLibrary} from './glyphs';
 
 export class GreyCanvas {
   readonly pixels: Uint8Array;
+  /**
+   * changed[y] is 1 when row y may differ from row y - 1 (row 0 always). A
+   * fill marks only its first row and the row after it, since it gives the
+   * rows in between the same values; every other drawing call marks each
+   * row it writes and the row after. A row left at 0 is the same as the one
+   * above, so the PNG encoder can skip comparing them. Code that writes
+   * `pixels` directly must call touchRows, or not pass this to the encoder.
+   */
+  readonly changed: Uint8Array;
   constructor(readonly width: number, readonly height: number) {
     this.pixels = new Uint8Array(width * height).fill(255);
+    this.changed = new Uint8Array(height + 1);
+    this.changed[0] = 1;
+  }
+
+  /** Marks rows [y0, y1] and the row after as possibly changed. */
+  touchRows(y0: number, y1: number): void {
+    const from = Math.max(0, Math.floor(y0));
+    const to = Math.min(this.height, Math.ceil(y1) + 1);
+    if (from <= to) {
+      this.changed.fill(1, from, to + 1);
+    }
   }
 
   /** Fills [x0, x1) × [y0, y1), clipped. */
@@ -21,9 +41,14 @@ export class GreyCanvas {
     const r = Math.min(this.width, Math.round(x1));
     const b = Math.min(this.height, Math.round(y1));
     const g = clampGrey(grey);
+    if (t >= b || l >= r) {
+      return;
+    }
     for (let y = t; y < b; y++) {
       this.pixels.fill(g, y * this.width + l, y * this.width + r);
     }
+    this.changed[t] = 1;
+    this.changed[b] = 1;
   }
 
   /** Blends `grey` over a pixel with coverage a (0..1). */
@@ -33,6 +58,8 @@ export class GreyCanvas {
     }
     const i = y * this.width + x;
     this.pixels[i] = Math.round(this.pixels[i] * (1 - a) + grey * a);
+    this.changed[y] = 1;
+    this.changed[y + 1] = 1;
   }
 }
 
@@ -120,6 +147,7 @@ export function strokeSegment(
   const y1 = Math.min(c.height - 1, Math.ceil(Math.max(from.y, to.y) + r + 1));
   const x0 = Math.max(0, Math.floor(Math.min(from.x, to.x) - r - 1));
   const x1 = Math.min(c.width - 1, Math.ceil(Math.max(from.x, to.x) + r + 1));
+  c.touchRows(y0, y1);
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       // Distance from the pixel's centre to the nearest point of the line.
@@ -161,6 +189,7 @@ function drawText(
     if (g) {
       const gx = Math.round(x) + g.dx;
       const gy = baseline + g.dy;
+      c.touchRows(gy, gy + g.h - 1);
       // Inlined blend (hot loop on the device's interpreter).
       for (let y = 0; y < g.h; y++) {
         const py = gy + y;

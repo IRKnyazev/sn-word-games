@@ -33,7 +33,6 @@ export class GlyphSet {
   readonly space: number;
   private readonly index = new Map<string, number>();
   private readonly offsets: number[] = [];
-  private bytes: Uint8Array | null = null;
   private readonly cache = new Map<string, Glyph>();
 
   constructor(private readonly d: GlyphSetData) {
@@ -64,13 +63,21 @@ export class GlyphSet {
     if (i === undefined) {
       return null;
     }
-    this.bytes ??= decodeBase64(this.d.data);
     const [w, h, dx, dy] = this.d.box.slice(4 * i, 4 * i + 4);
     const coverage = new Uint8Array(w * h);
     const rowBytes = Math.ceil(w / 2);
+    // Decode only this glyph's bytes (base64 turns each 3 bytes into 4
+    // characters): decoding a whole set was most of the first page's draw.
+    const start = this.offsets[i];
+    const from = Math.floor(start / 3);
+    const bytes = decodeBase64(
+      this.d.data.slice(4 * from, 4 * Math.ceil((start + rowBytes * h) / 3)),
+    );
+    const skip = start - 3 * from;
     for (let y = 0; y < h; y++) {
+      const row = skip + y * rowBytes;
       for (let x = 0; x < w; x++) {
-        const b = this.bytes[this.offsets[i] + y * rowBytes + (x >> 1)];
+        const b = bytes[row + (x >> 1)];
         coverage[y * w + x] = x % 2 === 0 ? b >> 4 : b & 15;
       }
     }

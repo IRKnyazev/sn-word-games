@@ -142,7 +142,12 @@ async function drawWordleTemplate(
   );
   const t1 = ctx.now();
   ctx.state.heartbeat(t1);
-  const png = encodeGreyAsRgbPng(canvas.pixels, canvas.width, canvas.height);
+  const png = encodeGreyAsRgbPng(
+    canvas.pixels,
+    canvas.width,
+    canvas.height,
+    canvas.changed,
+  );
   const t2 = ctx.now();
   const root = ctx.files.externalRoot;
   const v = WORDLE_LAYOUT_VERSION > 1 ? String(WORDLE_LAYOUT_VERSION) : '';
