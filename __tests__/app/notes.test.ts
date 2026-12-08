@@ -53,7 +53,9 @@ describe('createGameNote', () => {
   });
 
   it('says to open a note first when both folders answer 102', async () => {
-    const createNote = jest.fn(async () => fail(102, 'not allowed'));
+    const createNote = jest.fn(async (_p: {notePath: string}) =>
+      fail(102, 'not allowed'),
+    );
     const ctx = testContext(fakeSdk({createNote}));
     expect(await createGameNote(ctx, KEY, TEMPLATE)).toEqual({
       message: MAKE_FROM_A_NOTE,
