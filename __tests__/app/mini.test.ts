@@ -4,6 +4,7 @@ import {
   gridPromptLines,
   readGrid,
   isPuzzleNotePath,
+  marksDiff,
   openReveal,
   puzzleIdFromPath,
   puzzleIdFromTemplate,
@@ -16,7 +17,8 @@ import {inMarkZone} from '../../src/games/mini';
 import {miniLayout} from '../../src/layout/mini';
 import {cellKey} from '../../src/model/grid';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
-import type {ElementLike} from '../../src/sdk/types';
+import {describeElement} from '../../src/probes/elements';
+import type {ElementLike, GeometrySpec} from '../../src/sdk/types';
 import {getRoute, setRoute} from '../../src/ui/route';
 import {
   fail,
@@ -132,11 +134,18 @@ describe('currentPuzzlePage', () => {
 });
 
 describe('checkPuzzle', () => {
-  it('solves a correctly filled grid with one call per entry', async () => {
+  it('solves a correctly filled grid reading only the Across entries', async () => {
     const {sdk, ctx, store} = setup(grid());
     const msg = await checkPuzzle(ctx);
     expect(msg).toMatch(/^Solved!/);
-    expect(sdk.recognize).toHaveBeenCalledTimes(SAMPLE_MINI.entries.length);
+    // Every square has its answer read Across, so no Down entry can change
+    // a verdict: one call per Across entry, and no stroke copies moved.
+    const across = SAMPLE_MINI.entries.filter(e => e.direction === 'across');
+    expect(sdk.recognize).toHaveBeenCalledTimes(across.length);
+    expect(sdk.createStrokeElement).not.toHaveBeenCalled();
+    expect(ctx.lines().join('\n')).toMatch(
+      /Down entries Across already decides: not read \{"count":5\}/,
+    );
     // No old marks: one plain insert of anchor + a tick (2 lines) per entry.
     const [inserted] = sdk.insertPageElements.mock.calls[0];
     expect(inserted).toHaveLength(1 + 2 * SAMPLE_MINI.entries.length);
@@ -146,6 +155,19 @@ describe('checkPuzzle', () => {
     expect(s.checks).toBe(1);
     expect(s.solvedAt).not.toBeNull();
     expect(s.lastCheck?.solved).toBe(true);
+  });
+
+  it('reads a Down entry only where Across leaves a square undecided', async () => {
+    const {sdk, ctx} = setup(grid({'1-1': 'X'}));
+    await checkPuzzle(ctx);
+    const read = sdk.recognize.mock.calls.map(([els]) =>
+      (els as Tagged[]).map(e => e.tag).join(''),
+    );
+    // The five Across entries, then only 2D (through the wrong square).
+    expect(read).toEqual(['SPAS', 'TXLES', 'ALIVE', 'TOKEN', 'TENT', 'PXLOT']);
+    expect(ctx.lines().join('\n')).toMatch(
+      /Down entries Across already decides: not read \{"count":4\}/,
+    );
   });
 
   it('marks a wrong square and both its entries', async () => {
@@ -204,9 +226,10 @@ describe('checkPuzzle', () => {
     });
     const msg = await checkPuzzle(ctx);
     expect(msg).toMatch(/^Solved!/);
-    // 10 entry calls + one single read: only square 0-0 (in both broken
+    // 5 Across + 4 Down calls (6D has no square in row 0, whose Across
+    // reading broke) + one single read: only square 0-0 (in both broken
     // entries) has no word reading; the others are read by their crossing words.
-    expect(sdk.recognize.mock.calls.length).toBe(10 + 1);
+    expect(sdk.recognize.mock.calls.length).toBe(5 + 4 + 1);
   });
 
   it('M1 device case: a weak single reading never overrides the word (I as T, K as V)', async () => {
@@ -275,12 +298,22 @@ describe('checkPuzzle', () => {
     });
 
     it('logs the shape of unmapped readings, never their letters', async () => {
-      const {ctx} = replay('A');
+      // Row 2 read a letter short, so the Down entries through it are read.
+      const {ctx} = setup(grid(), {
+        recognize: async (els: Tagged[]) => {
+          const text = els.map(e => e.tag).join('');
+          if (els.length === 1) {
+            return ok(text);
+          }
+          return ok(text === 'ALIVE' ? 'ALIV' : device[text] ?? text);
+        },
+      });
       await checkPuzzle(ctx);
       const lines = ctx.lines();
       const shapes = lines.filter(l => l.includes('not mapped'));
       expect(shapes.join('\n')).toMatch(/"shape":"AAAA"/);
-      expect(lines.join('\n')).not.toMatch(/PLOT|ALKE/);
+      expect(shapes.join('\n')).toMatch(/2D as a column: not mapped/);
+      expect(lines.join('\n')).not.toMatch(/PLOT|ALKE|ALIV/);
     });
   });
 
@@ -531,6 +564,169 @@ describe('checkPuzzle', () => {
     const sdk = fakeSdk();
     expect(await checkPuzzle(testContext(sdk))).toMatch(/not a puzzle/);
     expect(sdk.getElements).not.toHaveBeenCalled();
+  });
+});
+
+describe('marks already on the page', () => {
+  const line = (
+    x: number,
+    num?: number,
+    more: Partial<GeometrySpec> = {},
+  ): ElementLike => ({
+    uuid: `l${x}-${num ?? 'new'}`,
+    type: 700,
+    layerNum: 0,
+    numInPage: num,
+    thickness: more.penWidth ?? 100,
+    geometry: {
+      type: 'straightLine',
+      points: [
+        {x, y: 10},
+        {x: x + 5, y: 20},
+      ],
+      penColor: 0x00,
+      penType: 10,
+      penWidth: 100,
+      ...more,
+    },
+  });
+  const infos = (els: ElementLike[]) =>
+    Promise.all(els.map((e, i) => describeElement(e, i)));
+
+  it('keeps the same marks, removes the rest and adds the new', async () => {
+    const page = [line(1, 11), line(2, 12), line(3, 13)];
+    const created = [line(1), line(3), line(4)];
+    const d = marksDiff(await infos(page), [11, 12, 13, 99], created);
+    expect(d.remove).toEqual([12, 99]);
+    expect(d.add).toEqual([created[2]]);
+    expect(d.kept).toBe(2);
+  });
+
+  it('writes nothing when every mark is already there', async () => {
+    const page = [line(1, 11), line(2, 12)];
+    const d = marksDiff(await infos(page), [11, 12], [line(2), line(1)]);
+    expect(d).toEqual({remove: [], add: [], kept: 2});
+  });
+
+  it('rewrites one kept mark when only removals are left, the white hairline first', async () => {
+    const white = {penColor: 0xfe};
+    const page = [line(1, 11), line(2, 12, white)];
+    const created = [line(1), line(2, undefined, white)];
+    const d = marksDiff(await infos(page), [11, 12, 50], created);
+    expect(d.remove).toEqual([50, 12]);
+    expect(d.add).toEqual([created[1]]);
+    expect(d.kept).toBe(1);
+  });
+
+  it('matches each mark once, and not across colours, widths or pictures', async () => {
+    const page = [
+      line(1, 11),
+      line(2, 12, {penColor: 0x9d}),
+      line(3, 13, {penWidth: 400}),
+      {
+        uuid: 'pic',
+        type: 200,
+        layerNum: 0,
+        numInPage: 14,
+        picture: {
+          picturePath: '/note/cache/1.png',
+          rect: {left: 0, top: 0, right: 9, bottom: 9},
+        },
+      },
+    ];
+    const created: ElementLike[] = [
+      line(1),
+      line(1),
+      line(2),
+      line(3),
+      {
+        uuid: 'newpic',
+        type: 200,
+        picture: {
+          picturePath: '/ours/1.png',
+          rect: {left: 0, top: 0, right: 9, bottom: 9},
+        },
+      },
+    ];
+    const d = marksDiff(await infos(page), [11, 12, 13, 14], created);
+    expect(d.kept).toBe(1);
+    expect(d.remove).toEqual([12, 13, 14]);
+    expect(d.add).toEqual(created.slice(1));
+  });
+
+  it('a width the page leaves out still matches', async () => {
+    const onPage = line(1, 11);
+    delete onPage.thickness;
+    delete onPage.geometry!.penWidth;
+    const d = marksDiff(await infos([onPage]), [11], [line(1)]);
+    expect(d).toEqual({remove: [], add: [], kept: 1});
+  });
+
+  /** A page that keeps what is written to it, as the note does. */
+  function livePage(strokes: Tagged[]) {
+    const page: ElementLike[] = [];
+    let next = 1000;
+    const sdk = fakeSdk({
+      ...onPuzzle,
+      getElements: async () => ok([...strokes, ...page]),
+      recognize: byTags,
+      createGeometryElement: async (spec: GeometrySpec) =>
+        ok({
+          uuid: `geo${next}`,
+          type: 700,
+          thickness: spec.penWidth,
+          geometry: {...spec},
+        }),
+      insertPageElements: async (els: ElementLike[]) => {
+        for (const e of els) {
+          page.push({...e, layerNum: 0, numInPage: next++});
+        }
+        return ok(true);
+      },
+      batchUpdatePageElements: async (nums: number[], els: ElementLike[]) => {
+        const gone = new Set(nums);
+        page.splice(
+          0,
+          page.length,
+          ...page.filter(e => !gone.has(e.numInPage as number)),
+        );
+        for (const e of els) {
+          page.push({...e, layerNum: 0, numInPage: next++});
+        }
+        return ok(true);
+      },
+    });
+    return {sdk, ctx: testContext(sdk), page};
+  }
+
+  it('a second CHECK of the same grid writes nothing; a change writes only its marks', async () => {
+    const strokes = grid();
+    const {sdk, ctx, page} = livePage(strokes);
+    expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
+    const first = page.length;
+    expect(sdk.insertPageElements).toHaveBeenCalledTimes(1);
+
+    expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+    expect(ctx.lines().join('\n')).toContain(
+      `marks: unchanged (${first} kept)`,
+    );
+
+    // One square changed: a cross and two fewer ticks, the rest kept.
+    const wrong = strokes.find(e => e.tag === 'I' && e.stroke)!;
+    wrong.tag = 'X';
+    const msg = await checkPuzzle(ctx);
+    expect(msg).toMatch(/8 of 10 entries right/);
+    const [[removed, added]] = (sdk.batchUpdatePageElements as jest.Mock).mock
+      .calls;
+    expect(removed.length).toBeLessThan(first / 2);
+    expect(added.length).toBeLessThan(first / 2);
+    // The page ends up with exactly what a fresh write would put there.
+    const fresh = livePage(strokes);
+    await checkPuzzle(fresh.ctx);
+    const keys = async (els: ElementLike[]) =>
+      (await infos(els)).map(i => i.markKey).sort();
+    expect(await keys(page)).toEqual(await keys(fresh.page));
   });
 });
 

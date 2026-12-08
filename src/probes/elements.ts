@@ -21,6 +21,10 @@ export interface ElementInfo {
   last?: Point;
   geometryType?: string;
   picturePath?: string;
+  /** Pen width as the element reports it (geometry), if it does. */
+  thickness?: number;
+  /** What makes two marks the same on the page (see markKey). */
+  markKey?: string;
   /** Set when the stroke's points couldn't be read (bounds is then null). */
   readError?: string;
 }
@@ -91,6 +95,8 @@ export async function describeElement(
     }
   } else if (el.type === ELEMENT_TYPE.geometry) {
     info.geometryType = el.geometry?.type;
+    info.thickness = el.thickness ?? el.geometry?.penWidth;
+    info.markKey = markKey(el) ?? undefined;
     info.penType = el.geometry?.penType;
     info.penColor = el.geometry?.penColor;
     info.nPoints = el.geometry?.points?.length ?? 0;
@@ -98,8 +104,36 @@ export async function describeElement(
   } else if (el.type === ELEMENT_TYPE.picture) {
     info.picturePath = el.picture?.picturePath;
     info.bounds = el.picture?.rect ?? null;
+    info.markKey = markKey(el) ?? undefined;
   }
   return info;
+}
+
+const px = (v: number) => Math.round(v);
+
+/**
+ * What makes two of the plugin's marks the same on the page: a geometry's
+ * type, pen, colour and points (to the pixel); a picture's file and rect.
+ * Null for anything else. Pen width is compared separately (widthsAgree).
+ */
+export function markKey(el: ElementLike): string | null {
+  if (el.type === ELEMENT_TYPE.geometry && el.geometry) {
+    const g = el.geometry;
+    const pts = (g.points ?? []).map(p => `${px(p.x)},${px(p.y)}`).join(' ');
+    return `g|${g.type}|${g.penType}|${g.penColor}|${pts}`;
+  }
+  if (el.type === ELEMENT_TYPE.picture && el.picture?.rect) {
+    const r = el.picture.rect;
+    return `p|${el.picture.picturePath}|${px(r.left)},${px(r.top)},${px(
+      r.right,
+    )},${px(r.bottom)}`;
+  }
+  return null;
+}
+
+/** Widths match, or one side doesn't say. */
+export function widthsAgree(a?: number, b?: number): boolean {
+  return a === undefined || b === undefined || a === b;
 }
 
 export async function describeAll(

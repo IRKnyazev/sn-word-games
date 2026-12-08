@@ -57,6 +57,7 @@ import {setRoute} from '../ui/route';
 import {askToConfirm, stoppedMessage} from './confirm';
 import {
   isLetter,
+  acrossDecides,
   letterTokens,
   mapEntryToCells,
   maskReading,
@@ -78,7 +79,12 @@ import {gameNoteOf, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import type {ProbeContext} from '../probes/context';
-import {describeAll, type ElementInfo} from '../probes/elements';
+import {
+  describeAll,
+  markKey,
+  widthsAgree,
+  type ElementInfo,
+} from '../probes/elements';
 import {loadOrRecoverMini} from '../puzzles/recover';
 import {recognisedText} from '../recognise/text';
 import {emptyState, type PuzzleState} from '../state/store';
@@ -240,7 +246,8 @@ async function learnRows(
 /**
  * Reads the squares: one recognition per entry, mapped back to the squares.
  * Down entries are read laid out as a row (private copies, never the page),
- * falling back to the column. A square is read on its own only where that
+ * falling back to the column, and only where the Across readings leave a
+ * square undecided (acrossDecides). A square is read on its own only where that
  * could change its verdict (see needsSingle and judgeCell: Across > Down >
  * the square alone).
  */
@@ -322,7 +329,8 @@ export async function readSquares(
 
     const entryText: Record<string, string> = {};
     const needSingle = new Set<string>();
-    const rows = await learnRows(ctx, w);
+    // Learnt only if a Down entry is read as a row.
+    let learnt: RowReading | null = null;
     const rectOf = new Map(w.layout.page.cells.map(c => [c.id, c.rect]));
 
     /**
@@ -331,6 +339,8 @@ export async function readSquares(
      * copies couldn't be moved, so the column is read instead.
      */
     const readAsRow = async (keys: string[]) => {
+      learnt ??= await learnRows(ctx, w);
+      const rows = learnt;
       if (!rows.mode || rows.broken) {
         return null;
       }
@@ -383,10 +393,25 @@ export async function readSquares(
       return r;
     };
 
-    for (const e of w.puzzle.entries) {
+    // Across first: where every square of a Down entry already has the
+    // answer read Across, reading the Down entry can't change a verdict
+    // (acrossDecides), so it isn't read (about 0.6 s each on the Manta).
+    const across = w.puzzle.entries.filter(e => e.direction === 'across');
+    const down = w.puzzle.entries.filter(e => e.direction !== 'across');
+    let downSkipped = 0;
+    for (const e of [...across, ...down]) {
       const keys = e.cells.map(cellKey);
       const hasInk = keys.map(k => readings[k].hasInk);
       if (!hasInk.some(Boolean)) {
+        continue;
+      }
+      if (
+        e.direction === 'down' &&
+        e.cells.every((c, i) =>
+          acrossDecides(readings[keys[i]], w.puzzle.solution[c.row][c.col]),
+        )
+      ) {
+        downSkipped++;
         continue;
       }
       const inked = hasInk.filter(Boolean).length;
@@ -439,6 +464,11 @@ export async function readSquares(
         if (hasInk[i] && mapped) {
           readings[k][e.direction] = mapped[i] ?? undefined;
         }
+      });
+    }
+    if (downSkipped > 0) {
+      ctx.log.info(TAG, 'Down entries Across already decides: not read', {
+        count: downSkipped,
       });
     }
     // Read a square on its own only where that could change its verdict
@@ -1229,9 +1259,9 @@ async function scanStable(
 }
 
 /**
- * Replaces all of our marks with `marks` in one batch update. The new marks
- * are created first; the old ones are found right before the update, and
- * only if the same note is still open.
+ * Replaces our marks with `marks` in one batch update, leaving those already
+ * on the page as wanted. The new marks are created first; the old ones are
+ * found right before the update, and only if the same note is still open.
  */
 export async function replaceMarks(
   ctx: ProbeContext,
@@ -1245,7 +1275,7 @@ export async function replaceMarks(
       ctx,
       tickTarget(w),
       () => createPageMarks(ctx, w, marks, shown),
-      {removeInk},
+      {removeInk, keepSame: true},
     )) === 'done'
   );
 }
@@ -1277,6 +1307,55 @@ export function withoutPaths(text: string): string {
 export type MarksOutcome = 'done' | 'failed' | 'no tap marks' | 'unverified';
 
 /**
+ * What a marks write removes and adds: our marks already on the page as
+ * wanted (same markKey, widths agreeing) are kept, each matched once; every
+ * other number in `nums` goes and every other new mark is added. A batch
+ * write can't be a pure delete (106), so when something goes and nothing
+ * new comes, one kept mark is rewritten (our white hairline if there is
+ * one: rewriting it changes nothing visible).
+ */
+export function marksDiff(
+  ours: readonly ElementInfo[],
+  nums: readonly number[],
+  created: readonly ElementLike[],
+): {remove: number[]; add: ElementLike[]; kept: number} {
+  const pool = new Map<string, ElementInfo[]>();
+  for (const o of ours) {
+    if (o.markKey !== undefined && o.numInPage !== undefined) {
+      pool.set(o.markKey, [...(pool.get(o.markKey) ?? []), o]);
+    }
+  }
+  const keptNums: number[] = [];
+  const keptEls: ElementLike[] = [];
+  const add: ElementLike[] = [];
+  for (const el of created) {
+    const key = markKey(el);
+    const list = key === null ? undefined : pool.get(key);
+    const width = el.thickness ?? el.geometry?.penWidth;
+    const i = list ? list.findIndex(o => widthsAgree(o.thickness, width)) : -1;
+    if (list && i >= 0) {
+      keptNums.push(list[i].numInPage as number);
+      keptEls.push(el);
+      list.splice(i, 1);
+    } else {
+      add.push(el);
+    }
+  }
+  const keep = new Set(keptNums);
+  const remove = nums.filter(n => !keep.has(n));
+  if (remove.length > 0 && add.length === 0 && keptEls.length > 0) {
+    const j = Math.max(
+      0,
+      keptEls.findIndex(el => el.geometry?.penColor === 0xfe),
+    );
+    add.push(keptEls[j]);
+    remove.push(keptNums[j]);
+    keptNums.splice(j, 1);
+  }
+  return {remove, add, kept: keptNums.length};
+}
+
+/**
  * Replaces our marks on a page with new ones in one batch update (or an
  * insert when there are none yet). `create` makes the new elements first;
  * the old ones are found right before the update, only if the same note
@@ -1292,6 +1371,11 @@ export async function writeMarks(
     keepDots?: boolean;
     /** The owner's ticks to take off the page (strokes seen by an earlier read). */
     removeInk?: readonly InkStroke[];
+    /**
+     * Leave our marks that are already on the page as wanted (marksDiff).
+     * Only geometry can match: the note reports pictures under other paths.
+     */
+    keepSame?: boolean;
   } = {},
 ): Promise<MarksOutcome> {
   let created: ElementLike[] = [];
@@ -1340,15 +1424,27 @@ export async function writeMarks(
       ctx.log.warn(TAG, 'marks: the note or page changed; not touching it');
       return 'failed';
     }
+    // With keepSame, marks already on the page as wanted stay and only the
+    // rest are written (each added mark costs about 60 ms on the Manta).
+    // Without it everything is rewritten, which also redraws the screen.
+    const {remove, add, kept} = opts.keepSame
+      ? marksDiff(found.ours, found.nums, created)
+      : {remove: found.nums, add: created, kept: 0};
+    if (remove.length === 0 && add.length === 0) {
+      ctx.log.info(TAG, `marks: unchanged (${kept} kept)`);
+      return 'done';
+    }
     const res =
-      found.nums.length > 0
-        ? await ctx.sdk.batchUpdatePageElements(found.nums, created, w.page)
-        : await ctx.sdk.insertPageElements(created, w.page);
+      remove.length > 0
+        ? await ctx.sdk.batchUpdatePageElements(remove, add, w.page)
+        : await ctx.sdk.insertPageElements(add, w.page);
     ctx.log.info(
       TAG,
-      `marks: removed ${found.nums.length} (${found.dots} tap dots${
+      `marks: removed ${remove.length} (${found.dots} tap dots${
         inkNums.length > 0 ? `, ${inkNums.length} tick strokes` : ''
-      }), added ${created.length}: ${withoutPaths(describe(res))}`,
+      }), added ${add.length}${
+        opts.keepSame ? `, kept ${kept}` : ''
+      }: ${withoutPaths(describe(res))}`,
     );
     if (!res.ok) {
       return 'failed';

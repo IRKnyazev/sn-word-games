@@ -253,6 +253,15 @@ export function judgeCell(r: CellReadings, answer: string): CellVerdict {
 }
 
 /**
+ * Whether the Across reading alone decides the square: a letter that is the
+ * answer is right whatever Down or the square alone would read (judgeCell),
+ * so CHECK doesn't read a Down entry whose squares are all like this.
+ */
+export function acrossDecides(r: CellReadings, answer: string): boolean {
+  return !r.hasInk || letterOf(r.across) === answer.toUpperCase();
+}
+
+/**
  * Whether reading the square on its own could change its verdict (each read
  * costs ~0.4 s, so only these squares are read alone).
  */
