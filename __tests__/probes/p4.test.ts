@@ -317,7 +317,7 @@ describe('the Midi tabs', () => {
       expect(ctx.state.tapSince).toBe(0);
     });
 
-    it("the tabs aren't debounced (CHECK still is)", async () => {
+    it("the tabs aren't debounced, and don't hold back CHECK", async () => {
       let t = 10_000;
       const sdk = page(MIDI, L3);
       const ctx = testContext(sdk, {now: () => t});
@@ -344,7 +344,12 @@ describe('the Midi tabs', () => {
       t += 500;
       tapAt(handler, centreOf('CHECK'));
       await settle();
-      expect(check).not.toHaveBeenCalled();
+      expect(check).toHaveBeenCalledTimes(1);
+      // CHECK's own double tap still is.
+      t += 500;
+      tapAt(handler, centreOf('CHECK'));
+      await settle();
+      expect(check).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -416,6 +421,33 @@ describe('HINT on a Minute Cryptic', () => {
       expect(hint.mock.calls).toEqual([[id]]);
       expect(sdk.showDialog).not.toHaveBeenCalled();
     }
+  });
+
+  it('debounces a double tap on one hint button, not a tap on another', async () => {
+    let t = 10_000;
+    const sdk = page(MC, 'user_mc4-2026-11-27-0123456789');
+    const hint = jest.fn(async (_zone: string) => ({ok: true, summary: ''}));
+    const handler = createMotionHandler(testContext(sdk, {now: () => t}), {
+      ...noActions(),
+      hint,
+    });
+    const at = (z: {rect: typeof r}) => ({
+      x: (z.rect.left + z.rect.right) / 2,
+      y: middle.y,
+    });
+    const [first, second] = MC_HINT_ZONES;
+    for (const [dt, z] of [
+      [0, first],
+      [1000, first],
+      [1000, second],
+      [2500, second],
+    ] as const) {
+      t += dt;
+      tapAt(handler, at(z), 2);
+      await flush();
+      await flush();
+    }
+    expect(hint.mock.calls).toEqual([[first.id], [second.id], [second.id]]);
   });
 
   it('is quiet when the owner closed the question', async () => {

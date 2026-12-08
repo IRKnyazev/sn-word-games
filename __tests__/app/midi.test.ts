@@ -290,6 +290,30 @@ describe('switching the Midi clue list (one list at a time)', () => {
     expect(batch).toHaveBeenCalledTimes(1);
   });
 
+  it('a switch writes the new list and leaves the line marks that stay', async () => {
+    const {ctx, live, sdk} = onMidi();
+    const cp = layout.cluePanel!;
+    expect(await switchClues(ctx, 'across')).toBe('');
+    const lines = live.els.filter(e => e.type === 700).length;
+    expect(lines).toBeGreaterThan(0);
+    const batch = sdk.batchUpdatePageElements as jest.Mock;
+    batch.mockClear();
+    expect(await switchClues(ctx, 'down')).toBe('');
+    const [[, added]] = batch.mock.calls;
+    expect(
+      (added as ElementLike[])
+        .filter(e => e.type === 200)
+        .map(e => e.picture!.rect),
+    ).toEqual([cp.rect, cp.tabs.down.rect]);
+    expect((added as ElementLike[]).filter(e => e.type === 700)).toHaveLength(
+      0,
+    );
+    expect(ctx.lines().join('\n')).toMatch(
+      new RegExp(`added 2, kept ${lines}:`),
+    );
+    expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.down.rect]);
+  });
+
   describe("a pen tap's dot lands late (build 1070: then the screen kept the old list)", () => {
     const dotAt = (p: {x: number; y: number}) =>
       strokeWithPoints([p, {x: p.x + 2, y: p.y + 1}]);

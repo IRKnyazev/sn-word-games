@@ -800,7 +800,8 @@ export async function switchClues(
     // The dot landed during the switch, and the screen kept the old list
     // (build 1070). Again: the dot out, then the list.
     ctx.log.info(TAG, "switch: the pen's dot landed during it; drawing again");
-    const again = await showList(ctx, w, to, fresh);
+    // Everything is rewritten: the write is what redraws the screen.
+    const again = await showList(ctx, w, to, fresh, false);
     if (again.kind === 'written') {
       shown = again;
     }
@@ -834,13 +835,16 @@ type Shown =
  * write that removes a stroke redraws only that stroke's patch (1066, 1068).
  * So the strokes go first, with the list on show left as it is (its ticks
  * now grey), and the new list goes in a second write that removes none.
- * Either write failing leaves a whole page.
+ * Either write failing leaves a whole page. With `keepSame`, line marks
+ * already on the page as wanted stay (the list's pictures are always
+ * rewritten); without it everything is, to make the screen redraw.
  */
 async function showList(
   ctx: ProbeContext,
   w: PuzzlePage,
   to: 'across' | 'down',
   fresh: boolean,
+  keepSame = true,
 ): Promise<Shown> {
   const label = to === 'down' ? 'Down' : 'Across';
   const ticking = hasTicks(w) && !fresh;
@@ -881,6 +885,7 @@ async function showList(
     const tidied = await writeMarks(ctx, tickTarget(w), marks(from), {
       onlyIfTapMarks: true,
       removeInk: harvest,
+      keepSame,
     });
     ctx.log.info(
       TAG,
@@ -908,9 +913,12 @@ async function showList(
     );
     ctx.log.info(TAG, `switch: removed the tap dots: ${tidied}`);
   }
+  // Only what changes with the list is written (the grid's marks stay); a
+  // write that removes no stroke still redraws the page.
   const outcome = await writeMarks(ctx, miniTarget(w), marks(to), {
     verify: true,
     keepDots: true,
+    keepSame,
   });
   return {kind: 'written', outcome, ticked: ticks?.ticked.size};
 }

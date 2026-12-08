@@ -155,7 +155,10 @@ export async function handleTap(
   // another tap later shows the list again (build 1072: quick taps were
   // dropped).
   const tab = button === 'ACROSS' || button === 'DOWN';
-  const debounced = !tab && now - ctx.state.lastFireAt < TAP_DEBOUNCE_MS;
+  const debounced =
+    !tab &&
+    button === ctx.state.lastFireButton &&
+    now - ctx.state.lastFireAt < TAP_DEBOUNCE_MS;
   const busy = ctx.state.isBusy(now);
   const fire = button !== null && onPage && !debounced && !busy;
   // Taps on other notes and documents aren't logged (their names are the
@@ -186,6 +189,7 @@ export async function handleTap(
     return;
   }
   ctx.state.lastFireAt = now;
+  ctx.state.lastFireButton = button;
   if (button === 'CHECK') {
     const res = await actions.check();
     ctx.state.lastFireAt = ctx.now();

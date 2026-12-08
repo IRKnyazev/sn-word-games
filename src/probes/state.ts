@@ -2,7 +2,11 @@
 
 /** A run that started longer ago than this no longer blocks new runs. */
 export const BUSY_STALE_MS = 3 * 60 * 1000;
-/** Minimum gap between two page-button actions. */
+/**
+ * Minimum gap between two taps on the same page button (a double tap); a
+ * different button isn't held back (build 1089: a hint tap 2.0 s after
+ * another hint button was dropped).
+ */
 export const TAP_DEBOUNCE_MS = 2000;
 
 export class ProbeState {
@@ -11,6 +15,8 @@ export class ProbeState {
   tapSince = 0;
   private nextToken = 1;
   lastFireAt = 0;
+  /** The page button that last fired (its double tap is debounced). */
+  lastFireButton: string | null = null;
 
   /** Claims the busy flag; null if another run holds a fresh claim. */
   tryBegin(name: string, now: number): number | null {
