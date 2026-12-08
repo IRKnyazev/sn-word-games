@@ -5,6 +5,85 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-08 — Speed pass
+
+Owner: "you can move onto speed optimisations." Evidence: the owner's logs
+of builds 1080–1099. Timings below without a build were measured here
+with Node's JIT off, which gave the same draw-to-encode ratio (1:3) as
+the Manta (about 13 times faster than the Manta).
+
+- **Measured:** a new page took about 1 s to draw the first time in a
+  session (0.15 s after) and 2.9 s to encode. A solved 7×7 CHECK took
+  11 s: 4.3 s reading the Across entries, 5.6 s the Down entries, 2.0 s
+  writing marks. A marks write costs about 60 ms per mark added (85
+  removed and 84 added: 5.3 s). A Midi tab switch took 2.5 s, 1.35 s of
+  it rewriting 19 marks.
+- **Decision:** the PNG encoder writes straight into one growing buffer,
+  each match as one precomputed write, and counts zeros four pixels at a
+  time where a row matches the one above. The canvas marks the rows each
+  drawing call may change and the encoder skips comparing the others
+  (about 80% of a page). The bytes are the same as before (tested on all
+  four game pages and on random shapes). Encode 275 → 52 ms here.
+- **Decision:** a glyph decodes only its own bytes, not its whole font
+  set. First draw 55 → 22 ms here.
+- **Decision:** CHECK reads the Across entries first, then a Down entry
+  only if one of its squares isn't already the answer read Across. An
+  Across letter that is the answer decides the square whatever else is
+  read (judgeCell; a test checks every combination), so no verdict
+  changes. A solved grid is read Across only. The confirm dialog's "Read
+  two ways" lines can only come from Down entries that were read.
+- **Decision:** CHECK and REVEAL on the Mini and Midi, and Midi tab
+  switches, leave our line marks already on the page as wanted and write
+  only the others. Marks match by kind, pen, colour and points; widths
+  when both sides give one. Pictures never match (the note reports them
+  under other paths), so the Midi's list is always rewritten. A write
+  that would only remove rewrites one kept mark (a batch can't be a pure
+  delete). Rejected for the Minute Cryptic and Wordle: their marks are
+  pictures, and the Minute Cryptic rewrites them on purpose to redraw the
+  screen after a dialog. The Midi's redraw after a pen dot lands during a
+  switch also rewrites everything.
+- **Decision:** the 2 s debounce holds back only a second tap on the
+  button that fired (build 1089 dropped a hint tap 2.0 s after another
+  hint button). The tabs still aren't debounced.
+- **Not changed:** the Mini, Midi and Wordle titles. The Mini's title has
+  50 px to its byline and 100 px to the grid, so moving it means moving
+  the grid, and old pages would then read wrong without a new page
+  version. Asked the owner.
+- **To measure:** `encodeMs` and `drawMs` on a new page; CHECK's time on a
+  solved grid and on a second CHECK ("marks: unchanged"); a tab switch;
+  that the screen shows every change.
+
+## 2026-12-08 — D.1 results (build 1099)
+
+Evidence: the owner's log-latest.txt and four screenshots: "new games can
+not be created from a document, but once they exist they can be accessed
+from a document."
+
+- **Measured:** from the document reader, `createNote` answered 102 for
+  `Document/Games/<date>/` and again for the old folder; the dialog said
+  to open a note first. From a note, `Mini.note` was made in
+  `Document/Games/2026-12-08/` (76 ms). A game note that exists opens
+  from a PDF. The menu shows Play and Setup only.
+- **Found:** a Minute Cryptic REVEAL after the update printed the first
+  letter again and took the earlier revealed I off the page. The update
+  had emptied the plugin's folder, so the saved list of revealed letters
+  was gone, and REVEAL's write replaces every letter picture.
+  **Decision:** REVEAL reads the page first: a letter printed on a box
+  counts as revealed, the saved list is repaired, and every printed
+  letter is written back with the new one. If the page can't be read,
+  nothing is revealed. The log adds `onlyOnPage` (a count).
+- **Found:** both uploaded logs were cut at an old size: `log.txt` ended
+  at build 1092 and `log-latest.txt` mid-line. **Decision:** Write log
+  now saves `log-session-<date>-<time>.txt`, a new name each time,
+  deletes earlier copies (and `log-latest.txt`), and shows the line count
+  and the time on the last line, so a copy can be checked.
+- **Owner:** Wordle guesses, once checked, should turn into printed
+  letters, like the Minute Cryptic's revealed ones, so they can't be
+  changed. Next, after the speed pass.
+- **Open:** the hints used on a Minute Cryptic and a Mini's CHECK count
+  live only in the plugin's folder and are lost at each update. Asked the
+  owner whether to keep them in shared storage.
+
 ## 2026-12-08 — D.1: games in Documents, Puzzles in documents, a short menu
 
 Owner: "save games under documents (do a general testing artifact
