@@ -231,6 +231,12 @@ export function fakeFiles(
     remove: jest.fn(async (p: string) => {
       written.delete(p);
     }),
+    list: jest.fn(async (dir: string) =>
+      [...written.keys()]
+        .filter(p => p.startsWith(`${dir}/`))
+        .map(p => p.slice(dir.length + 1))
+        .filter(n => !n.includes('/')),
+    ),
   };
 }
 

@@ -274,6 +274,8 @@ export const deviceFiles: Files = {
       await FileUtils.deleteFile(path).catch(() => false);
     }
   },
+  list: async dir =>
+    (await RNFS.readDir(dir)).filter(f => f.isFile()).map(f => f.name),
   // Re-index a file so a computer over USB sees its current size.
   scan: async path => {
     try {

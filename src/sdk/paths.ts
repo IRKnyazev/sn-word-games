@@ -110,9 +110,21 @@ export function logFile(root = EXTERNAL_ROOT): string {
   return `${logDir(root)}/log.txt`;
 }
 
-/** This session's whole log, rewritten by "Write log now". */
-export function logSnapshotFile(root = EXTERNAL_ROOT): string {
-  return `${logDir(root)}/log-latest.txt`;
+/**
+ * This session's whole log, written by "Write log now" under a new name each
+ * time: a computer over USB can keep showing an old size for a file that is
+ * rewritten in place (build 1099's log-latest.txt was cut mid-line).
+ */
+export function logSnapshotFile(at: Date, root = EXTERNAL_ROOT): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  const day = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}`;
+  const time = `${p(at.getHours())}${p(at.getMinutes())}${p(at.getSeconds())}`;
+  return `${logDir(root)}/log-session-${day}-${time}.txt`;
+}
+
+/** Earlier snapshots, deleted when a new one is written. */
+export function isLogSnapshotName(name: string): boolean {
+  return name === 'log-latest.txt' || /^log-session-[\d-]+\.txt$/.test(name);
 }
 
 export function templatePath(

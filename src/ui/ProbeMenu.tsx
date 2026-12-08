@@ -65,7 +65,11 @@ export function ProbeMenu({ctx, header}: Props): React.JSX.Element {
       ok || snapshot
         ? [
             ok ? `Log appended to ${path}.` : null,
-            snapshot ? `This session's whole log: ${snapshot}` : null,
+            snapshot
+              ? `This session's whole log (${snapshot.lines} lines${
+                  snapshot.lastTime ? `, last at ${snapshot.lastTime}` : ''
+                }): ${snapshot.path}`
+              : null,
           ]
             .filter(Boolean)
             .join('\n')

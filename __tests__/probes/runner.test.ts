@@ -132,20 +132,57 @@ describe('runProbe', () => {
 });
 
 describe('writeLogSnapshot', () => {
-  it("writes the whole session's log to log-latest.txt, replacing it", async () => {
-    const ctx = testContext();
+  const DIR = '/storage/emulated/0/Document/SupernotePuzzles';
+
+  it("writes the whole session's log to a new file and deletes older copies", async () => {
+    let t = new Date(2026, 11, 8, 22, 40, 18).getTime();
+    const ctx = {...testContext(), now: () => t};
+    const files = ctx.files as any;
+    files.written.set(`${DIR}/log-latest.txt`, 'old');
+    files.written.set(`${DIR}/log.txt`, 'appended');
+    files.written.set(`${DIR}/nyt-s.txt`, 'kept');
     ctx.log.info('t', 'first line');
     ctx.log.info('t', 'second line');
-    const path = await writeLogSnapshot(ctx);
-    expect(path).toBe(
-      '/storage/emulated/0/Document/SupernotePuzzles/log-latest.txt',
-    );
-    const text = (ctx.files as any).written.get(path) as string;
-    expect(text).toMatch(/first line[\s\S]*second line/);
+    const first = await writeLogSnapshot(ctx);
+    expect(first).toEqual({
+      path: `${DIR}/log-session-2026-12-08-224018.txt`,
+      lines: 2,
+      lastTime: '10:15:00',
+    });
+    const text = files.written.get(first!.path) as string;
+    expect(text).toMatch(/first line[\s\S]*second line\n$/);
+    expect(files.written.has(`${DIR}/log-latest.txt`)).toBe(false);
+    expect(files.written.has(`${DIR}/log.txt`)).toBe(true);
+    expect(files.written.has(`${DIR}/nyt-s.txt`)).toBe(true);
+
+    t += 65_000;
     ctx.log.info('t', 'third line');
-    await writeLogSnapshot(ctx);
-    const again = (ctx.files as any).written.get(path) as string;
+    const second = await writeLogSnapshot(ctx);
+    expect(second!.path).toBe(`${DIR}/log-session-2026-12-08-224123.txt`);
+    expect(second!.lines).toBe(3);
+    expect(files.written.has(first!.path)).toBe(false);
+    const again = files.written.get(second!.path) as string;
     expect(again.match(/first line/g)).toHaveLength(1);
     expect(again).toMatch(/third line/);
+  });
+
+  it('keeps the new copy when the old ones cannot be listed', async () => {
+    const ctx = testContext();
+    (ctx.files as any).list = jest.fn(async () => {
+      throw new Error('denied');
+    });
+    ctx.log.info('t', 'a line');
+    const r = await writeLogSnapshot(ctx);
+    expect(r?.lines).toBe(1);
+    expect((ctx.files as any).written.has(r!.path)).toBe(true);
+    expect(ctx.log.tail(1)[0]).toMatch(/couldn't tidy old log copies/);
+  });
+
+  it('returns null when the file cannot be written', async () => {
+    const ctx = testContext();
+    (ctx.files as any).writeUtf8 = jest.fn(async () => {
+      throw new Error('full');
+    });
+    expect(await writeLogSnapshot(ctx)).toBeNull();
   });
 });

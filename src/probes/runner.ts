@@ -1,5 +1,5 @@
 import {describeError} from '../diag/logger';
-import {logDir, logSnapshotFile} from '../sdk/paths';
+import {isLogSnapshotName, logDir, logSnapshotFile} from '../sdk/paths';
 import {ensurePermission} from '../sdk/permissions';
 import {PERMISSION, type Permission} from '../sdk/types';
 import type {ProbeContext} from './context';
@@ -118,24 +118,51 @@ export async function runProbe(
   }
 }
 
+export interface LogSnapshot {
+  path: string;
+  lines: number;
+  /** The time on the last line, so the owner can check the copy is whole. */
+  lastTime: string | null;
+}
+
 /**
- * Writes this session's whole in-memory log to log-latest.txt (replacing
- * it), so "Write log now" always gives a complete file even if log.txt was
- * deleted or a computer sees a stale copy of it. Returns the path, or null.
+ * Writes this session's whole in-memory log to a new file (see
+ * logSnapshotFile), so "Write log now" always gives a complete file even if
+ * log.txt was deleted or a computer sees a stale copy of it. Earlier
+ * snapshots are deleted. Returns what was written, or null.
  */
 export async function writeLogSnapshot(
   ctx: ProbeContext,
-): Promise<string | null> {
-  const path = logSnapshotFile(ctx.files.externalRoot);
+): Promise<LogSnapshot | null> {
+  const root = ctx.files.externalRoot;
+  const path = logSnapshotFile(new Date(ctx.now()), root);
+  const all = ctx.log.allLines();
   try {
-    await ctx.files.mkdir(logDir(ctx.files.externalRoot));
-    await ctx.files.writeUtf8(path, `${ctx.log.allLines().join('\n')}\n`);
+    await ctx.files.mkdir(logDir(root));
+    await ctx.files.writeUtf8(path, `${all.join('\n')}\n`);
     await ctx.files.scan?.(path);
-    return path;
   } catch (e) {
     ctx.log.warn('log', `couldn't write ${path}: ${describeError(e)}`);
     return null;
   }
+  try {
+    const names = (await ctx.files.list?.(logDir(root))) ?? [];
+    for (const name of names.filter(isLogSnapshotName)) {
+      const old = `${logDir(root)}/${name}`;
+      if (old !== path) {
+        await ctx.files.remove(old);
+        await ctx.files.scan?.(old);
+      }
+    }
+  } catch (e) {
+    // Best-effort: an old snapshot left behind is harmless.
+    ctx.log.warn('log', `couldn't tidy old log copies: ${describeError(e)}`);
+  }
+  let lastTime: string | null = null;
+  for (let i = all.length - 1; i >= 0 && !lastTime; i--) {
+    lastTime = /^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)/.exec(all[i])?.[1] ?? null;
+  }
+  return {path, lines: all.length, lastTime};
 }
 
 /**

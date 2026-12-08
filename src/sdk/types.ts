@@ -191,6 +191,8 @@ export interface Files {
    * connected over USB sees its current size and content. Best-effort.
    */
   scan?(path: string): Promise<void>;
+  /** The names (not paths) of the files in a folder. */
+  list?(dir: string): Promise<string[]>;
 }
 
 export interface HttpResponse {
