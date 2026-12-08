@@ -52,14 +52,23 @@ describe('createGameNote', () => {
     expect(log).not.toContain(ROOT);
   });
 
-  it('says to open a note first on 102, and tries nowhere else', async () => {
+  it('says to open a note first when both folders answer 102', async () => {
     const createNote = jest.fn(async () => fail(102, 'not allowed'));
     const ctx = testContext(fakeSdk({createNote}));
     expect(await createGameNote(ctx, KEY, TEMPLATE)).toEqual({
       message: MAKE_FROM_A_NOTE,
     });
-    expect(createNote).toHaveBeenCalledTimes(1);
+    expect(createNote.mock.calls.map(c => c[0].notePath)).toEqual([DAY, OLD]);
     expect(ctx.lines().join('\n')).toMatch(/createNote .*102/);
+  });
+
+  it('uses the old folder if only Documents answers 102', async () => {
+    const createNote = jest
+      .fn()
+      .mockResolvedValueOnce(fail(102, 'not allowed'))
+      .mockResolvedValueOnce(ok(undefined));
+    const ctx = testContext(fakeSdk({createNote}));
+    expect(await createGameNote(ctx, KEY, TEMPLATE)).toEqual({path: OLD});
   });
 
   it('falls back to the old notes folder if the day folder fails', async () => {

@@ -49,9 +49,9 @@ export const MAKE_FROM_A_NOTE =
 
 /**
  * Makes the game's note in its day's folder with `template` as its page.
- * If that fails for any reason but "not from here" (102), it is made in the
- * old notes folder instead, and the log says why. Returns the note's path,
- * or the text for the dialog.
+ * If that fails, it is made in the old notes folder instead, and the log
+ * says why (a 102 there too means "not from here": no note is open).
+ * Returns the note's path, or the text for the dialog.
  */
 export async function createGameNote(
   ctx: ProbeContext,
@@ -77,9 +77,6 @@ export async function createGameNote(
     });
     if (created.ok) {
       return {path};
-    }
-    if (created.code === 102) {
-      return {message: MAKE_FROM_A_NOTE};
     }
   }
   const old = oldGameNotePath(k.game, k.oldKey, root);

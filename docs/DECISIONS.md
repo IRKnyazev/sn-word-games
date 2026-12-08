@@ -25,11 +25,11 @@ pass after.
   and are still found, reopened and played: Play opens the day's note if
   either exists, the day folder first. Rejected: moving them (the owner
   said not to).
-- **Decision:** if the Supernote won't make a note from where the menu
-  was opened (102: notes are made only while a note is open), the dialog
-  says so and nothing else is tried. Any other failure makes the note in
-  the old folder instead and logs why, so a refusal of `Document/` can't
-  stop play. To measure on the device: whether `createNote` works in
+- **Decision:** if the note can't be made in `Document/`, for any
+  reason, it is made in the old folder instead and the log says why, so
+  a refusal of `Document/` can't stop play. If that answers 102 too (notes
+  are made only while a note is open), the dialog says to open any note
+  first. To measure on the device: whether `createNote` works in
   `Document/`, whether the note app opens a note kept there, and what
   `createNote` answers from the document reader.
 - **Decision:** the Puzzles button is registered for `NOTE` and `DOC`
