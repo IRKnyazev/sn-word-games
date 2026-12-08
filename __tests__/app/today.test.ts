@@ -6,8 +6,10 @@ import {
 import {startTodaysMini} from '../../src/app/today';
 import {miniLayout} from '../../src/layout/mini';
 import {buildGridPuzzle, type GridPuzzleDef} from '../../src/model/grid';
-import {parseMiniFeed} from '../../src/nyt/mini';
+import {longDate, parseMiniFeed} from '../../src/nyt/mini';
+import {clockTime, crosswordReleaseUtc} from '../../src/nyt/release';
 import {clearPuzzleCache, loadPuzzle} from '../../src/puzzles/repository';
+import {localDate} from '../../src/sdk/paths';
 import type {ElementLike, Fetcher} from '../../src/sdk/types';
 import {fail, fakeSdk, ok, strokeIn, testContext} from '../helpers/fakes';
 import {feedFrom} from '../helpers/feed';
@@ -120,6 +122,72 @@ describe("Today's Mini", () => {
     await startTodaysMini(ctx);
     expect(sdk.createNote).not.toHaveBeenCalled();
     expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+  });
+
+  describe("before today's is out (east of New York, in the morning)", () => {
+    // Half past midnight UTC: today's (by this clock) isn't out yet, or, west
+    // of UTC, came out "soon" ago. The feed is the day before's.
+    const NOW = new Date(Date.UTC(2026, 10, 27, 0, 30));
+    function early(answer: boolean) {
+      const today = localDate(NOW);
+      const [y, m, d] = today.split('-').map(Number);
+      DATE = localDate(new Date(y, m - 1, d - 1));
+      const confirm = jest.fn(async () => ok(answer));
+      const s = setup({extra: {confirm}});
+      (s.ctx as any).date = () => NOW;
+      const at = crosswordReleaseUtc(today);
+      const when =
+        at > NOW.getTime() ? `at ${clockTime(at)} your time` : 'soon';
+      return {...s, confirm, today, when};
+    }
+
+    it("says when today's comes out and makes no note on Not now", async () => {
+      const {ctx, sdk, confirm, today, when, files} = early(false);
+      const msg = await startTodaysMini(ctx);
+      expect(msg).toBe(
+        `Today's Mini isn't out yet: it comes out ${when}. Tap Today's Mini again then.`,
+      );
+      const [[asked, yes, no]] = confirm.mock.calls as unknown as [
+        string,
+        string,
+        string,
+      ][];
+      expect(asked).toContain(
+        `Today's Mini (${longDate(today)}) isn't out yet.`,
+      );
+      expect(asked).toContain(`The NYT puts it out ${when}`);
+      const day = longDate(DATE).split(',')[0];
+      expect(asked).toContain(`Open ${day}'s Mini instead?`);
+      expect([yes, no]).toEqual([`Open ${day}'s`, 'Not now']);
+      expect(sdk.createNote).not.toHaveBeenCalled();
+      expect(sdk.openNote).not.toHaveBeenCalled();
+      expect(files.written.has(`${PRIVATE}/nyt/mini-${DATE}.json`)).toBe(false);
+      // The log has the wait, not the clock time (it says where you are).
+      const log = ctx.lines().join('\n');
+      expect(log).toMatch(/today's Mini isn't out yet/);
+      expect(log).not.toContain('your time');
+    });
+
+    it("opens the day before's when asked, and says so", async () => {
+      const {ctx, sdk, when} = early(true);
+      const msg = await startTodaysMini(ctx);
+      const day = longDate(DATE).split(',')[0];
+      expect(msg).toBe(
+        `This is ${day}'s Mini. Today's comes out ${when}.\nThe Mini · ${longDate(
+          DATE,
+        )}: write your answers, then tap CHECK.`,
+      );
+      expect((sdk.createNote as jest.Mock).mock.calls[0][0].notePath).toMatch(
+        new RegExp(`Mini - nyt-${DATE}\\.note$`),
+      );
+    });
+
+    it("asks nothing when the feed is today's or newer", async () => {
+      const confirm = jest.fn(async () => ok(true));
+      const {ctx} = setup({extra: {confirm}});
+      await startTodaysMini(ctx);
+      expect(confirm).not.toHaveBeenCalled();
+    });
   });
 
   it('names the puzzle by the feed date, not the local date', async () => {

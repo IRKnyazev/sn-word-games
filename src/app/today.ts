@@ -18,6 +18,7 @@ import {
 import {buildGridPuzzle, type GridKind, type GridPuzzle} from '../model/grid';
 import {fetchMiniFeed} from '../nyt/feed';
 import {FeedError, kindName, longDate, parseMiniFeed} from '../nyt/mini';
+import {clockTime, crosswordReleaseUtc} from '../nyt/release';
 import type {ProbeContext} from '../probes/context';
 import {
   latestKeptDate,
@@ -29,7 +30,7 @@ import {encodeBase64} from '../render/base64';
 import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
-import {noteDir, templateDir} from '../sdk/paths';
+import {localDate, noteDir, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {puzzleNotePath, resetState, switchClues} from './mini';
 
@@ -92,8 +93,49 @@ async function drawTemplate(
 
 interface Current {
   puzzle: GridPuzzle;
-  /** Said in the dialog when this isn't the NYT's current Mini. */
+  /** Said in the dialog when this isn't today's (or the NYT's current). */
   note?: string;
+}
+
+/**
+ * The NYT's newest is from before the owner's today: today's isn't out yet
+ * (owner, in the Philippines, build 1088: in the morning the crosswords
+ * were yesterday's, without a word; see nyt/release.ts). Says when it comes
+ * out and asks whether to open the newest instead: `go` with a line for
+ * the dialog, or not, with the text for it.
+ */
+async function notOutYet(
+  ctx: ProbeContext,
+  kind: GridKind,
+  newest: string,
+  today: string,
+): Promise<{go: true; note: string} | {go: false; message: string}> {
+  const name = kindName(kind);
+  const at = crosswordReleaseUtc(today);
+  const wait = at - ctx.date().getTime();
+  const when = wait > 0 ? `at ${clockTime(at)} your time` : 'soon';
+  // The wait only: the clock time would say roughly where the owner is.
+  ctx.log.info(TAG, `today's ${name} isn't out yet`, {
+    newest,
+    today,
+    waitMin: Math.max(0, Math.round(wait / 60000)),
+  });
+  const day = longDate(newest).split(',')[0];
+  const asked = await ctx.sdk.confirm(
+    `Today's ${name} (${longDate(
+      today,
+    )}) isn't out yet. The NYT puts it out ${when}: 10 p.m. New York time the evening before (6 p.m. for Sunday's).\n\nOpen ${day}'s ${name} instead?`,
+    `Open ${day}'s`,
+    'Not now',
+  );
+  const go = asked.ok && asked.value === true;
+  ctx.log.info(TAG, go ? `opening ${day}'s instead` : 'not now');
+  return go
+    ? {go, note: `This is ${day}'s ${name}. Today's comes out ${when}.`}
+    : {
+        go,
+        message: `Today's ${name} isn't out yet: it comes out ${when}. Tap Today's ${name} again then.`,
+      };
 }
 
 /**
@@ -124,12 +166,21 @@ async function currentPuzzle(
       );
       return feedErrorMessage(e, kind);
     }
+    const date = fresh.id.replace(/^nyt-(midi-)?/, '');
+    const today = localDate(ctx.date());
+    let note: string | undefined;
+    if (date < today) {
+      const ask = await notOutYet(ctx, kind, date, today);
+      if (!ask.go) {
+        return ask.message;
+      }
+      note = ask.note;
+    }
     const kept = await loadPuzzle(ctx, fresh.id);
     if (kept) {
       ctx.log.info(TAG, `today's ${name} is ${kept.id} (already kept)`);
-      return {puzzle: kept};
+      return {puzzle: kept, note};
     }
-    const date = fresh.id.replace(/^nyt-(midi-)?/, '');
     if (!(await saveFeed(ctx, date, got.json, kind))) {
       return `Couldn't keep today's ${name} in the plugin's folder, so no note was made.`;
     }
@@ -137,7 +188,7 @@ async function currentPuzzle(
       grid: `${fresh.width}×${fresh.height}`,
       entries: fresh.entries.length,
     });
-    return {puzzle: fresh};
+    return {puzzle: fresh, note};
   }
   // Offline (or refused): the newest Mini kept, if any, saying so.
   const latest = await latestKeptDate(ctx, kind);

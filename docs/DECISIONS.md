@@ -5,6 +5,31 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-08 — The crosswords before today's is out
+
+- **Owner (in the Philippines):** "in the morning … only Wordle and minute
+  cryptic get fetched. The crosswords are still set to yesterdays, later
+  today I will be able to access the crosswords too."
+- **Measured (2026-12-08 00:28 UTC, 08:28 in Manila):** the Mini's and the
+  Midi's "current" feeds were 7 December's; 8 and 9 December by date
+  answered 404. So today's can't be fetched early: it isn't out.
+- **The NYT's hours** (as reported by Beebom and Bored Panda): Monday to
+  Saturday's crossword at 10 p.m. New York time the evening before,
+  Sunday's at 6 p.m. on Saturday. In Manila: 11:00, Sunday's at 07:00 (an
+  hour earlier in New York's summer time). The Midi is taken to keep the
+  same hours (not confirmed).
+- **Before:** Today's Mini and Midi opened the NYT's current puzzle, the day
+  before's in the owner's morning, without a word.
+- **Decision:** when the NYT's newest is from before the device's date,
+  Today's Mini (Midi) says when today's comes out, by the device's clock,
+  and asks "Open Monday's Mini instead?" (Open Monday's / Not now). Not now
+  makes no note and says to try again then. Open says on the page dialog
+  which day it is. A feed for today or later (west of New York) is opened
+  as before. The log has the wait in minutes, never the local clock time
+  (it says roughly where the owner is).
+- Wordle and Minute Cryptic go by the device's date already: unchanged.
+- **Later:** the morning download can wait for the release time.
+
 ## 2026-12-07 — Minute Cryptic: choose the hint (page version 4)
 
 - **Owner:** "with the hints i should be able to chose which hint i get
