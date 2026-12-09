@@ -5,6 +5,52 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-09 — Wordle: a checked guess is printed; titles and updates
+
+Owner: "i want worlde submissions to change to inserted text (the same way
+minute crypted revealed characters do) this way i cant change previous
+guesses once submitted." And: "Don't move titles, and don't worry about
+keeping progress across updates. I don't expect an update to be
+downloaded mid game".
+
+- **Decision (owner):** the titles stay where they are, and progress isn't
+  kept across updates (an update still empties the plugin's folder).
+- **Decision:** CHECK prints each scored guess in its squares, one picture
+  per square: a black capital (the Minute Cryptic's semi-bold set, half
+  the square high) on the square's grey, dark for the right place, light
+  for elsewhere, white (see-through) when the letter isn't in the word.
+  The pictures replace the grey tiles. Each is kept as
+  `wtile-<content id>.png`; the name never says the letter or the shade.
+- **Decision:** the owner's ink in a row printed now goes in the same
+  write as the letters: every stroke that starts in the grid near that
+  row and whose centre is in the row's band (its squares and half the gap
+  on each side). Ink in rows that aren't scored (not five letters, or
+  after the solving row) stays. The write removes strokes, which redraws
+  only their patch, so a write of the hairline alone after it redraws the
+  page, as on the Minute Cryptic's REVEAL.
+- **Decision:** a printed row is one with our pictures on all five squares
+  and the word the owner confirmed for it in the saved game. It isn't read
+  again (faster: only new rows are read) and counts as that word, so ink
+  written over it later changes nothing. Our pictures on all five squares
+  without a saved word (the saved game was lost) are left as they are,
+  the row isn't counted, and the dialog says so.
+- **Decision:** the saved game is needed now. If it can't be read, CHECK
+  reads and prints nothing and says so. It is saved before the page
+  changes; if that fails, nothing is printed (the ink stays) and the
+  dialog says so. Otherwise a row could lose its ink without its word
+  being kept.
+- **Decision:** every CHECK writes all the letters and keys again, as the
+  tiles were (pictures can't be matched on the page). A new letter
+  picture takes about 0.1 s to draw on the Manta (sampling worked out per
+  row and column: 3 times faster, same pixels; the Minute Cryptic's
+  letters gain too); one drawn before in the session is reused.
+- **Not handled:** a Wordle started before this build: its rows shaded on
+  all five squares would count as printed with their ink left on top. The
+  owner doesn't expect to update mid-game.
+- **To measure:** the letters show and the ink is gone after CHECK, and
+  the page is redrawn; a second guess reads one row only (`printed rows:
+  not read`); CHECK's time.
+
 ## 2026-12-08 — Speed pass
 
 Owner: "you can move onto speed optimisations." Evidence: the owner's logs
@@ -48,7 +94,7 @@ the Manta (about 13 times faster than the Manta).
 - **Not changed:** the Mini, Midi and Wordle titles. The Mini's title has
   50 px to its byline and 100 px to the grid, so moving it means moving
   the grid, and old pages would then read wrong without a new page
-  version. Asked the owner.
+  version. Asked the owner. **Owner (2026-12-09):** don't move them.
 - **To measure:** `encodeMs` and `drawMs` on a new page; CHECK's time on a
   solved grid and on a second CHECK ("marks: unchanged"); a tab switch;
   that the screen shows every change.
@@ -79,10 +125,11 @@ from a document."
   and the time on the last line, so a copy can be checked.
 - **Owner:** Wordle guesses, once checked, should turn into printed
   letters, like the Minute Cryptic's revealed ones, so they can't be
-  changed. Next, after the speed pass.
-- **Open:** the hints used on a Minute Cryptic and a Mini's CHECK count
-  live only in the plugin's folder and are lost at each update. Asked the
-  owner whether to keep them in shared storage.
+  changed. Built 2026-12-09 (entry above).
+- **Closed:** the hints used on a Minute Cryptic and a Mini's CHECK count
+  live only in the plugin's folder and are lost at each update. Owner
+  (2026-12-09): "don't worry about keeping progress across updates. I
+  don't expect an update to be downloaded mid game".
 
 ## 2026-12-08 — D.1: games in Documents, Puzzles in documents, a short menu
 

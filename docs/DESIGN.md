@@ -209,7 +209,8 @@ fineliner pen type before recognising helps single letters.
   send back. Throwaway code, but it sets up the repo, CI and wrappers.
 - **M1 — Offline Mini.** A bundled sample Mini as a template note; write; CHECK and REVEAL.
 - **M2 — Live Mini.** NYT fetch (NYT-S cookie entered once, stored privately).
-- **M3 — Wordle.** Today's Wordle, grey tiles, no guess refused (M3.1, in test).
+- **M3 — Wordle.** Today's Wordle, no guess refused; a checked guess is
+  printed in its squares on their greys, and its ink taken out (2026-12-09).
 - **M4 — Full crossword**, clues on a separate page; maybe the floating clue bar.
 - **M5 — Connections.** (Spelling Bee, Strands and Letter Boxed: not planned, owner's choice.)
 - **Minute Cryptic:** after M3, from the website's own data (owner's choice,

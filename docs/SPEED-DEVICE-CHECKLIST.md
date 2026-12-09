@@ -1,7 +1,12 @@
-# Speed pass device test (about 15 minutes)
+# Speed pass and Wordle device test (about 20 minutes)
 
-What's new:
+Use the newest build; it replaces build 1104. What's new:
 
+- **Wordle prints a checked guess.** After CHECK, each letter of a scored
+  row is printed in its square on the square's grey (white when it isn't
+  in the word), and your ink in that row is taken out. A printed row
+  can't be changed and isn't read again, so later CHECKs read only the
+  new row.
 - **New pages draw faster** (about 4 s before; this build should be
   nearer 1.5 s).
 - **CHECK on the Mini and Midi reads less.** A Down answer is read only
@@ -32,7 +37,16 @@ What's new:
    a second or two: both answer. Double-tap one: one answer.
 8. **A new page** (only if a game hasn't been opened today; tomorrow is
    fine too): open it from a note. Roughly how long until the page shows?
-9. Puzzles → **Write log now**. The message gives the file
-   (`log-session-…txt`), its line count and the time on its last line.
-   Copy that file to your computer, check its last line has that time,
-   and upload it. Say anything that looked wrong or felt slower.
+9. **Wordle** (on one you haven't started: a Wordle begun before this
+   build may look odd; tomorrow's is fine): write a guess in row 1, tap
+   CHECK, Check it. Does the row show printed letters on the greys, with
+   your ink gone and the keyboard shaded? Roughly how many seconds?
+10. Write over a printed letter, write a second guess in row 2, tap
+    CHECK. Is only row 2 asked about? Is your scribble on row 1 ignored
+    (and left on the page)? Row 2 printed?
+11. Write a row with only four letters and tap CHECK: it asks you to fix
+    it, and its ink stays.
+12. Puzzles → **Write log now**. The message gives the file
+    (`log-session-…txt`), its line count and the time on its last line.
+    Copy that file to your computer, check its last line has that time,
+    and upload it. Say anything that looked wrong or felt slower.
