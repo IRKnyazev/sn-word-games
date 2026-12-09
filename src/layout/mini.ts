@@ -49,10 +49,21 @@ export interface CluePanel {
   lists: Record<'across' | 'down', Shape[]>;
   /** The chosen look of each tab (version 3), in page coordinates. */
   tabs: Record<'across' | 'down', {rect: Rect; shapes: Shape[]}>;
+  /**
+   * Each clue's printed lines (number and text), by entry id, in page
+   * coordinates: where the line through a clue the owner ticked goes.
+   */
+  clueLines: Record<string, ClueLine[]>;
   /** Version 2: the tabs' picture (DOWN chosen) and where it went. */
   tabsRect: Rect;
   downShapes: Shape[];
   downTabShapes: Shape[];
+}
+
+/** One printed line of a clue: its runs of text, left to right. */
+export interface ClueLine {
+  baseline: number;
+  runs: {x: number; text: string; size: number; weight: 400 | 700}[];
 }
 
 /** The ACROSS and DOWN tabs between REVEAL and CHECK (Midi, layout 2). */
@@ -442,6 +453,7 @@ export function miniLayout(
   box(R(gridLeft, gridTop, gridW, gridH), 6);
 
   const clueBoxes: Record<string, Rect> = {};
+  const clueLines: Record<string, ClueLine[]> = {};
   let cluesFit: boolean;
   let cluePanel: CluePanel | undefined;
   if (panel) {
@@ -486,10 +498,32 @@ export function miniLayout(
               stroke: 0,
             });
             clueBoxes[it.entry.id] = r;
-            t(x + b + 14, y + st.size, String(it.entry.number), st.size, 700);
+            const num = String(it.entry.number);
+            t(x + b + 14, y + st.size, num, st.size, 700);
             it.lines.forEach((line, i) =>
               t(x + b + 62, y + st.size + i * st.line, line, st.size, 400),
             );
+            clueLines[it.entry.id] = it.lines.map((line, i) => ({
+              baseline: u(y + st.size + i * st.line),
+              runs: [
+                ...(i === 0
+                  ? [
+                      {
+                        x: u(x + b + 14),
+                        text: num,
+                        size: u(st.size),
+                        weight: 700 as const,
+                      },
+                    ]
+                  : []),
+                {
+                  x: u(x + b + 62),
+                  text: line,
+                  size: u(st.size),
+                  weight: 400 as const,
+                },
+              ],
+            }));
           }
           y += it.height;
         }
@@ -569,6 +603,7 @@ export function miniLayout(
       rect: R(100, panel.panelTop, 1720, PANEL_LIMIT + 10 - panel.panelTop),
       lists: {across, down: downShapes},
       tabs: {across: chosenTab('ACROSS'), down: chosenTab('DOWN')},
+      clueLines,
       tabsRect: R(640, 2280, 640, 130),
       downShapes,
       downTabShapes: tabShapes('DOWN'),

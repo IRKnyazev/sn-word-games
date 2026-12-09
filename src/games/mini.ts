@@ -11,7 +11,12 @@ import {
   type CellVerdict,
 } from '../recognise/entries';
 import type {GeometrySpec} from '../sdk/types';
-import {TICK_MEMORY_ZONE, tickMemoryMarks} from './ticks';
+import {
+  clueStrikes,
+  strikeZone,
+  TICK_MEMORY_ZONE,
+  tickMemoryMarks,
+} from './ticks';
 
 export type EntryStatus = 'right' | 'wrong' | 'incomplete';
 
@@ -139,9 +144,12 @@ export function tickMarks(
   ];
 }
 
-/** The owner's tick, redrawn by the plugin (grey: not CHECK's verdict). */
-export function ownerTickMarks(b: Rect): GeometrySpec[] {
-  return tickMarks(b, GREY);
+/**
+ * The owner's tick, redrawn by the plugin as a grey line through the clue
+ * (one per printed line; see ticks.ts).
+ */
+export function strikeMarks(lines: readonly Rect[]): GeometrySpec[] {
+  return lines.map(r => line([r.left, r.top], [r.right, r.bottom], GREY));
 }
 
 export function crossMarks(b: Rect): GeometrySpec[] {
@@ -210,18 +218,10 @@ export function marksFor(
   const out: GeometrySpec[] = [...anchorMark(layout.anchorZone)];
   if (ticked && shown && layout.cluePanel?.version === 3) {
     out.push(...tickMemoryMarks(p, ticked));
+    const strikes = clueStrikes(layout.cluePanel);
     for (const e of p.entries) {
-      const b = layout.clueBoxes[e.id];
-      const verdict = result?.entries[e.id];
-      // CHECK's tick or cross wins over the owner's.
-      if (
-        b &&
-        e.direction === shown &&
-        ticked.has(e.id) &&
-        verdict !== 'right' &&
-        verdict !== 'wrong'
-      ) {
-        out.push(...ownerTickMarks(b));
+      if (e.direction === shown && ticked.has(e.id) && strikes[e.id]) {
+        out.push(...strikeMarks(strikes[e.id]));
       }
     }
   }
@@ -253,9 +253,15 @@ export function marksFor(
 
 /** Is an element with these bounds one of our marks (inside a mark zone)? */
 export function inMarkZone(layout: MiniLayout, bounds: Rect): boolean {
+  const cp = layout.cluePanel;
   const zones = [
     layout.anchorZone,
-    ...(layout.cluePanel?.version === 3 ? [TICK_MEMORY_ZONE] : []),
+    ...(cp?.version === 3
+      ? [
+          TICK_MEMORY_ZONE,
+          ...Object.values(clueStrikes(cp)).flat().map(strikeZone),
+        ]
+      : []),
     ...Object.values(layout.clueBoxes),
     ...Object.values(layout.wrongZones),
     ...Object.values(layout.revealZones),

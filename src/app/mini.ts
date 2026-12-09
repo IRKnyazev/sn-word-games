@@ -10,8 +10,10 @@
  * decision of 2026-11-28).
  */
 import {
+  clueStrikes,
   inkTicks,
   nextTicked,
+  strikeZone,
   sameStroke,
   ticksFromMemory,
   TICK_MEMORY_ZONE,
@@ -38,6 +40,7 @@ import {
   MIDI_TAB_ZONES,
   miniLayout,
   overlayLayout,
+  type CluePanel,
   type MidiFixed,
   type MiniLayout,
 } from '../layout/mini';
@@ -723,7 +726,7 @@ export interface Ticks {
 
 /**
  * The owner's ticks on a scanned page (ticks.ts): remembered by the margin
- * hairlines, less the grey ticks erased from the list on show, toggled by
+ * hairlines, less the grey lines erased from the list on show, toggled by
  * the ink ticks in its boxes (with `harvest`; the scan must have read ink).
  */
 export function ticksOnPage(
@@ -748,15 +751,24 @@ export function ticksOnPage(
       .filter(e => e.direction === shown && w.layout.clueBoxes[e.id])
       .map(e => [e.id, w.layout.clueBoxes[e.id]] as const),
   );
+  // A clue still shows the owner's tick while its grey line is there (or,
+  // on a page from before build 1106, a grey tick in its box).
+  const strikes = clueStrikes(w.layout.cluePanel as CluePanel);
+  const holds = (zone: Rect, grey: boolean) =>
+    found.ours.some(
+      i =>
+        i.type === ELEMENT_TYPE.geometry &&
+        i.bounds !== null &&
+        (!grey || i.penColor === 0x9d) &&
+        containsRect(zone, i.bounds),
+    );
   const marked = new Set(
     [...boxes]
-      .filter(([, b]) =>
-        found.ours.some(
-          i =>
-            i.type === ELEMENT_TYPE.geometry &&
-            i.bounds !== null &&
-            containsRect(outset(b, 4), i.bounds),
-        ),
+      .filter(
+        ([id, b]) =>
+          (strikes[id] ?? []).some(r =>
+            holds(outset(strikeZone(r), 4), false),
+          ) || holds(outset(b, 4), true),
       )
       .map(([id]) => id),
   );

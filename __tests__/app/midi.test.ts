@@ -8,6 +8,7 @@ import {
   TAP_DOT_TRIES,
 } from '../../src/app/mini';
 import {startTodaysMidi} from '../../src/app/today';
+import {clueStrikes, strikeZone} from '../../src/games/ticks';
 import {miniLayout, planMidiPanel} from '../../src/layout/mini';
 import {buildGridPuzzle} from '../../src/model/grid';
 import {FeedError, parseMiniFeed} from '../../src/nyt/mini';
@@ -545,6 +546,41 @@ describe('switching the Midi clue list (one list at a time)', () => {
           ),
       ).length;
     };
+    const linesOf = (id: string) => clueStrikes(layout.cluePanel!)[id];
+    /** The grey lines through a clue: one per printed line when ticked. */
+    const struck = (els: ElementLike[], id: string) =>
+      els.filter(
+        e =>
+          e.type === 700 &&
+          e.geometry!.penColor === 0x9d &&
+          linesOf(id).some(r => {
+            const z = strikeZone(r);
+            return e.geometry!.points!.every(
+              (q: any) =>
+                q.x >= z.left &&
+                q.x <= z.right &&
+                q.y >= z.top &&
+                q.y <= z.bottom,
+            );
+          }),
+      ).length;
+    const isStruck = (els: ElementLike[], id: string) =>
+      struck(els, id) === linesOf(id).length;
+    const blackIn = (els: ElementLike[], id: string) => {
+      const b = layout.clueBoxes[id];
+      return els.filter(
+        e =>
+          e.type === 700 &&
+          e.geometry!.penColor === 0x00 &&
+          e.geometry!.points!.every(
+            (q: any) =>
+              q.x >= b.left &&
+              q.x <= b.right &&
+              q.y >= b.top &&
+              q.y <= b.bottom,
+          ),
+      ).length;
+    };
     const hairlines = (els: ElementLike[]) =>
       els.filter(
         e =>
@@ -553,7 +589,7 @@ describe('switching the Midi clue list (one list at a time)', () => {
           e.geometry!.points![0].x > 1820,
       ).length;
 
-    it('takes the ink ticks off, remembers them on the page, and draws them grey when their list is back', async () => {
+    it('takes the ink ticks off, remembers them on the page, and draws a grey line through them when their list is back', async () => {
       const {ctx, live} = onMidi();
       expect(await switchClues(ctx, 'across')).toBe('');
       const [a1, a2] = [across[0].id, across[1].id];
@@ -561,48 +597,52 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(await switchClues(ctx, 'down')).toBe('');
       // The ink is gone and nothing shows on the Down list.
       expect(live.els.some(e => e.type === 0)).toBe(false);
-      expect(downs.every(e => greyTicksIn(live.els, e.id) === 0)).toBe(true);
+      expect(downs.every(e => struck(live.els, e.id) === 0)).toBe(true);
       expect(hairlines(live.els)).toBe(2);
       expect(await switchClues(ctx, 'across')).toBe('');
-      expect(greyTicksIn(live.els, a1)).toBe(2);
-      expect(greyTicksIn(live.els, a2)).toBe(2);
-      expect(greyTicksIn(live.els, across[2].id)).toBe(0);
+      expect(isStruck(live.els, a1)).toBe(true);
+      expect(isStruck(live.els, a2)).toBe(true);
+      expect(struck(live.els, across[2].id)).toBe(0);
+      // The boxes stay free for CHECK's tick or cross.
+      expect(greyTicksIn(live.els, a1)).toBe(0);
+      expect(greyTicksIn(live.els, a2)).toBe(0);
       // A Down tick joins them; Across keeps its own.
       expect(await switchClues(ctx, 'down')).toBe('');
       live.els.push(tickIn(downs[0].id));
       expect(await switchClues(ctx, 'across')).toBe('');
       expect(hairlines(live.els)).toBe(3);
-      expect(greyTicksIn(live.els, a1)).toBe(2);
+      expect(isStruck(live.els, a1)).toBe(true);
       expect(await switchClues(ctx, 'down')).toBe('');
-      expect(greyTicksIn(live.els, downs[0].id)).toBe(2);
+      expect(isStruck(live.els, downs[0].id)).toBe(true);
     });
 
-    it('ticking a grey tick again, or erasing it, unticks the clue', async () => {
+    it('ticking the box again, or erasing the line, unticks the clue', async () => {
       const {ctx, live} = onMidi();
       expect(await switchClues(ctx, 'across')).toBe('');
       const [a1, a2] = [across[0].id, across[1].id];
       live.els.push(tickIn(a1), tickIn(a2));
       expect(await switchClues(ctx, 'across')).toBe('');
-      expect(greyTicksIn(live.els, a1)).toBe(2);
-      // Tick 1 again; erase 2's grey tick.
+      expect(isStruck(live.els, a1)).toBe(true);
+      // Tick 1 again; erase the line through 2 (the eraser takes the
+      // first printed line's; one is enough).
       live.els.push(tickIn(a1));
-      const b2 = layout.clueBoxes[a2];
-      for (let i = live.els.length - 1; i >= 0; i--) {
-        const e = live.els[i];
-        if (
+      const z = strikeZone(linesOf(a2)[0]);
+      const at = live.els.findIndex(
+        e =>
           e.type === 700 &&
           e.geometry!.penColor === 0x9d &&
-          e.geometry!.points![0].y >= b2.top &&
-          e.geometry!.points![0].y <= b2.bottom
-        ) {
-          live.els.splice(i, 1);
-        }
-      }
+          e.geometry!.points![0].y >= z.top &&
+          e.geometry!.points![0].y <= z.bottom &&
+          e.geometry!.points![0].x >= z.left &&
+          e.geometry!.points![0].x <= z.right,
+      );
+      expect(at).toBeGreaterThanOrEqual(0);
+      live.els.splice(at, 1);
       expect(await switchClues(ctx, 'down')).toBe('');
       expect(hairlines(live.els)).toBe(0);
       expect(await switchClues(ctx, 'across')).toBe('');
-      expect(greyTicksIn(live.els, a1)).toBe(0);
-      expect(greyTicksIn(live.els, a2)).toBe(0);
+      expect(struck(live.els, a1)).toBe(0);
+      expect(struck(live.els, a2)).toBe(0);
     });
 
     it('reads again when a tick it read is gone at the write, so only real ticks are kept', async () => {
@@ -620,9 +660,9 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(live.els.some(e => e.type === 0)).toBe(false);
       expect(hairlines(live.els)).toBe(2);
       expect(await switchClues(ctx, 'across')).toBe('');
-      expect(greyTicksIn(live.els, a1)).toBe(2);
-      expect(greyTicksIn(live.els, a2)).toBe(2);
-      expect(greyTicksIn(live.els, a3)).toBe(0);
+      expect(isStruck(live.els, a1)).toBe(true);
+      expect(isStruck(live.els, a2)).toBe(true);
+      expect(struck(live.els, a3)).toBe(0);
     });
 
     it('leaves larger writing in the panel alone', async () => {
@@ -639,7 +679,7 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(hairlines(live.els)).toBe(0);
     });
 
-    it("CHECK takes them in too; CHECK's tick wins in the box", async () => {
+    it("CHECK takes them in too; CHECK's tick goes in the box, the line stays", async () => {
       const strokes = layout.page.cells.map(c =>
         strokeIn(c.rect, {tag: c.expected}),
       );
@@ -651,8 +691,97 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
       expect(live.els).not.toContain(tick);
       expect(hairlines(live.els)).toBe(1);
-      // Right: CHECK's black tick, not the grey one.
+      // Right: CHECK's black tick in the box, and the owner's line.
       expect(greyTicksIn(live.els, a1)).toBe(0);
+      expect(blackIn(live.els, a1)).toBe(2);
+      expect(isStruck(live.els, a1)).toBe(true);
+      // Erasing the line still unticks it, though CHECK's tick stays.
+      const z = strikeZone(linesOf(a1)[0]);
+      const at = live.els.findIndex(
+        e =>
+          e.type === 700 &&
+          e.geometry!.penColor === 0x9d &&
+          e.geometry!.points![0].y >= z.top &&
+          e.geometry!.points![0].y <= z.bottom,
+      );
+      live.els.splice(at, 1);
+      expect(await switchClues(ctx, 'across')).toBe('');
+      expect(hairlines(live.els)).toBe(0);
+      expect(struck(live.els, a1)).toBe(0);
+    });
+
+    it('keeps a tick drawn grey in the box by the last build, as a line', async () => {
+      const {ctx, live} = onMidi();
+      expect(await switchClues(ctx, 'across')).toBe('');
+      const a1 = across[0].id;
+      live.els.push(tickIn(a1));
+      expect(await switchClues(ctx, 'across')).toBe('');
+      // Make it look like build 1105's page: a grey tick in the box, no line.
+      const kept = live.els.filter(
+        e =>
+          !(
+            e.type === 700 &&
+            e.geometry!.penColor === 0x9d &&
+            linesOf(a1).some(r => {
+              const z = strikeZone(r);
+              return (
+                e.geometry!.points![0].y >= z.top &&
+                e.geometry!.points![0].y <= z.bottom
+              );
+            })
+          ),
+      );
+      live.els.length = 0;
+      const b = layout.clueBoxes[a1];
+      live.els.push(
+        ...kept,
+        ...[
+          [
+            {x: b.left + 6, y: b.top + 18},
+            {x: b.left + 13, y: b.top + 26},
+          ],
+          [
+            {x: b.left + 13, y: b.top + 26},
+            {x: b.left + 27, y: b.top + 6},
+          ],
+        ].map((points, k) => ({
+          uuid: `old-${k}`,
+          type: 700,
+          layerNum: 0,
+          numInPage: 90 + k,
+          geometry: {
+            type: 'straightLine',
+            points,
+            penColor: 0x9d,
+            penType: 10,
+            penWidth: 400,
+          },
+        })),
+      );
+      expect(greyTicksIn(live.els, a1)).toBe(2);
+      expect(await switchClues(ctx, 'across')).toBe('');
+      expect(greyTicksIn(live.els, a1)).toBe(0);
+      expect(isStruck(live.els, a1)).toBe(true);
+      expect(hairlines(live.els)).toBe(1);
+    });
+
+    it("runs the line from the clue's number to the end of its text", () => {
+      const cp = layout.cluePanel!;
+      for (const e of puzzle.entries) {
+        const lines = cp.clueLines[e.id];
+        const strikes = linesOf(e.id);
+        expect(strikes).toHaveLength(lines.length);
+        expect(strikes[0].left).toBe(lines[0].runs[0].x);
+        lines.forEach((l, i) => {
+          const text = l.runs[l.runs.length - 1];
+          // Past the start of the text, not past the column.
+          expect(strikes[i].right).toBeGreaterThan(text.x + text.size);
+          expect(strikes[i].right).toBeLessThan(cp.rect.right);
+          // Through the letters, above the baseline.
+          expect(strikes[i].top).toBeLessThan(l.baseline);
+          expect(strikes[i].top).toBeGreaterThan(l.baseline - text.size);
+        });
+      }
     });
 
     it("doesn't switch (or forget the ticks) when the page can't be read", async () => {
