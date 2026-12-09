@@ -27,7 +27,7 @@ import {MIDI_DEF} from '../helpers/midi';
 const DATE = '2026-11-29';
 const ID = `nyt-midi-${DATE}`;
 const PRIVATE = '/data/user/0/host/files/plugins/x';
-const NOTE = `/storage/emulated/0/Document/Games/${DATE}/Midi.note`;
+const NOTE = `/storage/emulated/0/Document/Games/Daily Puzzles/${DATE}/Midi.note`;
 
 function setup(extra: Record<string, (...a: any[]) => unknown> = {}) {
   const urls: string[] = [];

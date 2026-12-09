@@ -80,6 +80,11 @@ describe('puzzle note paths', () => {
       ),
     ).toBe('nyt-midi-2026-12-08');
     expect(
+      puzzleIdFromPath(
+        '/storage/emulated/0/Document/Games/Daily Puzzles/2026-12-09/Midi.note',
+      ),
+    ).toBe('nyt-midi-2026-12-09');
+    expect(
       isPuzzleNotePath(
         '/storage/emulated/0/Document/Games/2026-12-08/Wordle.note',
       ),

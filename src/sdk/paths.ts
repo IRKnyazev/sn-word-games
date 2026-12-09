@@ -23,18 +23,33 @@ const GAME_NAMES: readonly GameNoteName[] = [
   'Minute Cryptic',
 ];
 
-/** A day's games, one folder per day (owner, 2026-12-08). */
+/**
+ * A day's games, one folder per day (owner, 2026-12-08) under "Daily
+ * Puzzles" (owner, 2026-12-09).
+ */
 export function gamesDir(date: string, root = EXTERNAL_ROOT): string {
-  return `${root}/Document/Games/${date}`;
+  return `${root}/Document/Games/Daily Puzzles/${date}`;
 }
 
-/** Where a new game note goes: Document/Games/<date>/<Game>.note. */
+/** Where a new game note goes: Document/Games/Daily Puzzles/<date>/<Game>.note. */
 export function gameNotePath(
   game: GameNoteName,
   date: string,
   root = EXTERNAL_ROOT,
 ): string {
   return `${gamesDir(date, root)}/${game}.note`;
+}
+
+/**
+ * Where the game's note was made on 2026-12-08 and 09 (builds 1099–1105):
+ * Document/Games/<date>/<Game>.note. Still found and played.
+ */
+export function dayGameNotePath(
+  game: GameNoteName,
+  date: string,
+  root = EXTERNAL_ROOT,
+): string {
+  return `${root}/Document/Games/${date}/${game}.note`;
 }
 
 /**
@@ -49,7 +64,7 @@ export function oldGameNotePath(
   return `${noteDir(root)}/${game} - ${key}.note`;
 }
 
-/** "Document/Games/2026-12-08": a folder as the owner finds it. */
+/** "Document/Games/Daily Puzzles/2026-12-08": a folder as the owner finds it. */
 export function shownFolder(path: string, root = EXTERNAL_ROOT): string {
   const dir = path.slice(0, path.lastIndexOf('/'));
   return dir.startsWith(`${root}/`) ? dir.slice(root.length + 1) : dir;
@@ -59,16 +74,17 @@ const canonicalGame = (name: string): GameNoteName | null =>
   GAME_NAMES.find(g => g.toLowerCase() === name.toLowerCase()) ?? null;
 
 /**
- * Which game a note is, from its path (any storage root): a day's folder
- * (`key` is the date) or the old notes folder (`key` as in its name: a date,
- * or a Mini's or Midi's puzzle id).
+ * Which game a note is, from its path (any storage root): a day's folder,
+ * in Daily Puzzles or straight under Games (`key` is the date), or the old
+ * notes folder (`key` as in its name: a date, or a Mini's or Midi's puzzle
+ * id).
  */
 export function gameNoteOf(
   path: string | null | undefined,
 ): {game: GameNoteName; key: string; old: boolean} | null {
   const p = path ?? '';
   const day =
-    /\/Document\/Games\/(\d{4}-\d{2}-\d{2})\/(Mini|Midi|Wordle|Minute Cryptic)\.note$/i.exec(
+    /\/Document\/Games\/(?:Daily Puzzles\/)?(\d{4}-\d{2}-\d{2})\/(Mini|Midi|Wordle|Minute Cryptic)\.note$/i.exec(
       p,
     );
   if (day) {

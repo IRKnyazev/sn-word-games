@@ -51,7 +51,7 @@ type Tagged = ElementLike & {tag?: string};
 
 const PRIVATE = '/data/user/0/host/files/plugins/x';
 const ROOT = '/storage/emulated/0';
-const NOTE = `${ROOT}/Document/Games/${MC_DATE}/Minute Cryptic.note`;
+const NOTE = `${ROOT}/Document/Games/Daily Puzzles/${MC_DATE}/Minute Cryptic.note`;
 const OLD_NOTE = `${ROOT}/Note/SupernotePuzzles/Minute Cryptic - ${MC_DATE}.note`;
 /** A version 3 page (one HINT button); version 4 has one per hint. */
 const TEMPLATE = `user_mc3-${MC_DATE}-0123456789`;

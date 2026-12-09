@@ -31,7 +31,8 @@ const DEF: GridPuzzleDef = {
 };
 let DATE = '2026-11-29';
 const PRIVATE = '/data/user/0/host/files/plugins/x';
-const NOTE = '/storage/emulated/0/Document/Games/2026-11-29/Mini.note';
+const NOTE =
+  '/storage/emulated/0/Document/Games/Daily Puzzles/2026-11-29/Mini.note';
 const OLD_NOTE =
   '/storage/emulated/0/Note/SupernotePuzzles/Mini - nyt-2026-11-29.note';
 
@@ -188,7 +189,7 @@ describe("Today's Mini", () => {
         )}: write your answers, then tap CHECK.`,
       );
       expect((sdk.createNote as jest.Mock).mock.calls[0][0].notePath).toMatch(
-        new RegExp(`/Document/Games/${DATE}/Mini\\.note$`),
+        new RegExp(`/Document/Games/Daily Puzzles/${DATE}/Mini\\.note$`),
       );
     });
 
@@ -205,7 +206,7 @@ describe("Today's Mini", () => {
     const {ctx, sdk} = setup();
     await startTodaysMini(ctx);
     expect((sdk.createNote as jest.Mock).mock.calls[0][0].notePath).toMatch(
-      /\/Document\/Games\/2026-11-28\/Mini\.note$/,
+      /\/Document\/Games\/Daily Puzzles\/2026-11-28\/Mini\.note$/,
     );
   });
 

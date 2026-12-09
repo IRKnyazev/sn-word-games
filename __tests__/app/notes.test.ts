@@ -13,7 +13,9 @@ const KEY: GameNoteKey = {
   date: '2026-12-08',
   oldKey: 'nyt-midi-2026-12-08',
 };
-const DAY = `${ROOT}/Document/Games/2026-12-08/Midi.note`;
+const DAY = `${ROOT}/Document/Games/Daily Puzzles/2026-12-08/Midi.note`;
+/** Where builds 1099–1105 made it. */
+const D1 = `${ROOT}/Document/Games/2026-12-08/Midi.note`;
 const OLD = `${ROOT}/Note/SupernotePuzzles/Midi - nyt-midi-2026-12-08.note`;
 const TEMPLATE = `${ROOT}/MyStyle/SupernotePuzzles/midi-x.png`;
 
@@ -23,11 +25,13 @@ describe('existingGameNote', () => {
     expect(await existingGameNote(ctx, KEY)).toBeNull();
   });
 
-  it('finds the day folder note first, else the old folder note', async () => {
+  it('finds the Daily Puzzles note first, then the day folder under Games, then the old folder', async () => {
     const ctx = testContext();
     const files = ctx.files as any;
     files.written.set(OLD, '');
     expect(await existingGameNote(ctx, KEY)).toBe(OLD);
+    files.written.set(D1, '');
+    expect(await existingGameNote(ctx, KEY)).toBe(D1);
     files.written.set(DAY, '');
     expect(await existingGameNote(ctx, KEY)).toBe(DAY);
   });
@@ -38,7 +42,7 @@ describe('createGameNote', () => {
     const ctx = testContext();
     expect(await createGameNote(ctx, KEY, TEMPLATE)).toEqual({path: DAY});
     expect(ctx.files.mkdir).toHaveBeenCalledWith(
-      `${ROOT}/Document/Games/2026-12-08`,
+      `${ROOT}/Document/Games/Daily Puzzles/2026-12-08`,
     );
     expect(ctx.sdk.createNote).toHaveBeenCalledWith({
       notePath: DAY,
@@ -48,7 +52,7 @@ describe('createGameNote', () => {
     });
     const log = ctx.lines().join('\n');
     expect(log).toMatch(/createNote ok/);
-    expect(log).toContain('Document/Games/2026-12-08');
+    expect(log).toContain('Document/Games/Daily Puzzles/2026-12-08');
     expect(log).not.toContain(ROOT);
   });
 
@@ -104,7 +108,7 @@ describe('createGameNote', () => {
 describe('openItYourself', () => {
   it('names the note and the folder as the owner finds them', () => {
     expect(openItYourself(DAY, ROOT)).toBe(
-      'Made "Midi"; open it from Document/Games/2026-12-08.',
+      'Made "Midi"; open it from Document/Games/Daily Puzzles/2026-12-08.',
     );
   });
 });

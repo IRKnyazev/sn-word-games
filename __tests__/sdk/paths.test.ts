@@ -1,4 +1,5 @@
 import {
+  dayGameNotePath,
   fileKind,
   gameNoteOf,
   gameNotePath,
@@ -29,23 +30,31 @@ describe('paths', () => {
 describe('game notes', () => {
   const ROOT = '/storage/emulated/0';
 
-  it('puts each game in its day folder under Document/Games', () => {
+  it('puts each game in its day folder under Document/Games/Daily Puzzles', () => {
     expect(gameNotePath('Minute Cryptic', '2026-12-08', ROOT)).toBe(
-      `${ROOT}/Document/Games/2026-12-08/Minute Cryptic.note`,
+      `${ROOT}/Document/Games/Daily Puzzles/2026-12-08/Minute Cryptic.note`,
     );
     expect(shownFolder(gameNotePath('Mini', '2026-12-08', ROOT), ROOT)).toBe(
-      'Document/Games/2026-12-08',
+      'Document/Games/Daily Puzzles/2026-12-08',
+    );
+    expect(dayGameNotePath('Wordle', '2026-12-08', ROOT)).toBe(
+      `${ROOT}/Document/Games/2026-12-08/Wordle.note`,
     );
     expect(shownFolder('/elsewhere/x.note', ROOT)).toBe('/elsewhere');
   });
 
   it('knows a game note from its path, in a day folder or the old folder', () => {
     for (const game of ['Mini', 'Midi', 'Wordle', 'Minute Cryptic'] as const) {
-      expect(gameNoteOf(gameNotePath(game, '2026-12-08', ROOT))).toEqual({
-        game,
-        key: '2026-12-08',
-        old: false,
-      });
+      for (const path of [
+        gameNotePath(game, '2026-12-08', ROOT),
+        dayGameNotePath(game, '2026-12-08', ROOT),
+      ]) {
+        expect(gameNoteOf(path)).toEqual({
+          game,
+          key: '2026-12-08',
+          old: false,
+        });
+      }
     }
     expect(gameNoteOf(oldGameNotePath('Midi', 'nyt-midi-2026-11-29'))).toEqual({
       game: 'Midi',
@@ -74,6 +83,8 @@ describe('game notes', () => {
       `${ROOT}/Document/Games/2026-12-08/Mini.pdf`,
       `${ROOT}/Document/Games/Mini.note`,
       `${ROOT}/Document/Games/2026-12-08/extra/Mini.note`,
+      `${ROOT}/Document/Games/Daily Puzzles/Mini.note`,
+      `${ROOT}/Document/Games/Other/2026-12-08/Mini.note`,
       `${ROOT}/Note/Mini - sample-1.note`,
       `${ROOT}/Note/SupernotePuzzles/Probe 2026-11-27 101500.note`,
       // Wordle and Minute Cryptic were always named by date.

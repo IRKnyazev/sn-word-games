@@ -85,7 +85,7 @@ import {
 
 const TAG = 'wordle';
 
-/** Where today's Wordle note goes (Document/Games/<date>/Wordle.note). */
+/** Where today's Wordle note goes (Document/Games/Daily Puzzles/<date>/Wordle.note). */
 export function wordleNotePath(date: string, root: string): string {
   return gameNotePath('Wordle', date, root);
 }

@@ -1,11 +1,13 @@
 /**
- * Where game notes live (owner, 2026-12-08): one folder per day,
- * Document/Games/<date>/Mini.note, Midi.note, Wordle.note,
- * Minute Cryptic.note. Notes made before stay in Note/SupernotePuzzles and
- * are reopened and played there.
+ * Where game notes live: one folder per day (owner, 2026-12-08) under
+ * Daily Puzzles (owner, 2026-12-09): Document/Games/Daily Puzzles/<date>/
+ * Mini.note, Midi.note, Wordle.note, Minute Cryptic.note. Notes made
+ * before stay where they were (Document/Games/<date>/, or
+ * Note/SupernotePuzzles) and are reopened and played there.
  */
 import type {ProbeContext} from '../probes/context';
 import {
+  dayGameNotePath,
   gameNotePath,
   gamesDir,
   noteDir,
@@ -26,7 +28,7 @@ export interface GameNoteKey {
   oldKey: string;
 }
 
-/** The game's note if it was made already: in its day's folder, else the old one. */
+/** The game's note if it was made already: in Daily Puzzles, its day's folder under Games, else the old notes folder. */
 export async function existingGameNote(
   ctx: ProbeContext,
   k: GameNoteKey,
@@ -34,6 +36,7 @@ export async function existingGameNote(
   const root = ctx.files.externalRoot;
   for (const path of [
     gameNotePath(k.game, k.date, root),
+    dayGameNotePath(k.game, k.date, root),
     oldGameNotePath(k.game, k.oldKey, root),
   ]) {
     if (await ctx.files.exists(path)) {
@@ -96,7 +99,7 @@ export async function createGameNote(
   };
 }
 
-/** "Made "Mini" in Document/Games/<date>; open it from there." */
+/** "Made "Mini"; open it from Document/Games/Daily Puzzles/<date>." */
 export function openItYourself(path: string, root: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1).replace(/\.note$/, '');
   return `Made "${name}"; open it from ${shownFolder(path, root)}.`;

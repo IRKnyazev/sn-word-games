@@ -51,7 +51,7 @@ const FEED = {
 };
 const PRIVATE = '/data/user/0/host/files/plugins/x';
 const ROOT = '/storage/emulated/0';
-const NOTE = `${ROOT}/Document/Games/${DATE}/Wordle.note`;
+const NOTE = `${ROOT}/Document/Games/Daily Puzzles/${DATE}/Wordle.note`;
 const OLD_NOTE = `${ROOT}/Note/SupernotePuzzles/Wordle - ${DATE}.note`;
 const MINI_NOTE = `${ROOT}/Note/SupernotePuzzles/Mini - sample-1.note`;
 const layout = wordleLayout(DATE, 'x');

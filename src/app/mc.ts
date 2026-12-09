@@ -73,7 +73,7 @@ import {
 
 const TAG = 'mc';
 
-/** Where today's note goes (Document/Games/<date>/Minute Cryptic.note). */
+/** Where today's note goes (Document/Games/Daily Puzzles/<date>/Minute Cryptic.note). */
 export function mcNotePath(date: string, root: string): string {
   return gameNotePath('Minute Cryptic', date, root);
 }
