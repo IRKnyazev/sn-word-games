@@ -5,6 +5,43 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-09 — Build 1107 results; crossword REVEAL prints the letter in grey
+
+Evidence: log-session-2026-12-09-210412.txt and the owner: "it works
+great. the last thing is that reveal on the cross words should fill in a
+square grey like the minute cryptic."
+
+- **Measured (build 1107):** a solved Mini with 2 revealed squares was
+  printed in one write (50 ink strokes off, 868 ms) and redrawn by the
+  hairline write. A repeat Midi CHECK with nothing changed took 1.1 s
+  (no recognition calls, 117 marks kept); one changed answer took 5.2 s.
+  Still slow: the first CHECK of a full, unsolved Midi made 77
+  recognition calls (38.9 s), then wrote 118 marks (7.7 s). Not changed
+  here.
+- **Decision (owner):** a Mini or Midi REVEAL now prints each revealed
+  square's letter in grey (0x60, as the Minute Cryptic's) once the reveal
+  screen closes, and takes the owner's ink in those squares off in the
+  same write (the strokes whose middle is in one). A write of the hairline
+  alone then redraws the page if any stroke went. The grey triangle in
+  the corner stays: it still marks the square as revealed, also after
+  the grid is solved.
+  - The grey letter sits 6 px inside the solved grid's black letter's
+    rect and is drawn the same size, so the two are told apart by
+    position (the note keeps its own copy of a picture).
+  - A grey letter counts as its square's answer at CHECK; ink written
+    over it isn't read. It also counts as revealed if the saved state is
+    gone, as the triangle does.
+  - A square already holding a letter is left as it is: a grey one isn't
+    printed twice, a black one (solved) gets no grey letter. A grey
+    letter erased by hand comes back at the next REVEAL.
+  - When the grid is solved, revealed squares are printed grey and the
+    rest black; every letter is rewritten so the print can be counted.
+  - Picture names stay content-only (`xletter-<id>.png`): a name says
+    neither the letter nor whether it was revealed. The log has counts.
+- **Rejected:** keeping "write it in yourself" (the owner asked for the
+  print); dropping the triangle (it is what CHECK reads as revealed when
+  the state is gone, and the grey letter alone can be erased).
+
 ## 2026-12-09 — Build 1105 results; Daily Puzzles; the clue line; answers printed when solved
 
 Evidence: the owner's answers to the speed checklist and

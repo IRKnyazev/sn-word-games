@@ -14,7 +14,11 @@ import {
 } from '../../src/app/mini';
 import {NOTHING_CHECKED} from '../../src/app/confirm';
 import {inMarkZone} from '../../src/games/mini';
-import {miniLayout, printedLetterRect} from '../../src/layout/mini';
+import {
+  miniLayout,
+  printedLetterRect,
+  revealedLetterRect,
+} from '../../src/layout/mini';
 import {cellKey} from '../../src/model/grid';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
 import {describeElement} from '../../src/probes/elements';
@@ -957,6 +961,160 @@ describe('reveal', () => {
       bottom: Math.max(...s.points.map((p: any) => p.y)),
     }));
     expect(marks.every(m => inMarkZone(layout, m))).toBe(true);
+  });
+
+  const cellOf = (id: string) => layout.page.cells.find(c => c.id === id)!;
+  /** The owner's strokes that start in square `id`. */
+  const inkIn = async (page: readonly ElementLike[], id: string) => {
+    const r = cellOf(id).rect;
+    let n = 0;
+    for (const e of page.filter(x => x.type === 0)) {
+      const [p] = await e.stroke!.points!.getRange(0, 1);
+      n +=
+        p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
+          ? 1
+          : 0;
+    }
+    return n;
+  };
+  /** A letter picture already on the page, as the note reports it. */
+  const picture = (rect: unknown, num: number): ElementLike => ({
+    uuid: `old${num}`,
+    type: 200,
+    layerNum: 0,
+    numInPage: num,
+    picture: {picturePath: '/note/cache/x.png', rect: rect as any},
+  });
+
+  it('prints revealed squares in grey and takes the ink in them off (owner, 2026-12-09)', async () => {
+    // Only row 0's squares have ink: one stroke each, its tag its letter.
+    const strokes = layout.page.cells
+      .filter(c => c.id.startsWith('0-'))
+      .map(c => strokeIn(c.rect, {tag: c.expected}));
+    const {sdk, ctx, page, store} = livePage(strokes);
+    await recordReveal(ctx, 'sample-1', NOTE, ['0-0', '0-1']);
+    expect(await revealSquares(ctx, [], NOTE)).toBe(
+      'Revealed squares are printed in grey.',
+    );
+    expect(letterPics(page)).toEqual([
+      revealedLetterRect(cellOf('0-0').rect),
+      revealedLetterRect(cellOf('0-1').rect),
+    ]);
+    // The ink in those two squares is gone; the rest of the row stays.
+    expect(await inkIn(page, '0-0')).toBe(0);
+    expect(await inkIn(page, '0-1')).toBe(0);
+    expect(await inkIn(page, '0-2')).toBe(1);
+    expect(await inkIn(page, '0-3')).toBe(1);
+    // The grey triangles stay: anchor + 3 lines per revealed square.
+    const geo = page.filter(e => e.type === 700);
+    expect(geo).toHaveLength(1 + 3 * 2);
+    // Strokes went, so only their patch was redrawn: a write of the
+    // hairline alone redraws the page.
+    const writes = sdk.batchUpdatePageElements.mock.calls;
+    expect(writes).toHaveLength(2);
+    expect(writes[0][0]).toHaveLength(2);
+    expect(writes[1][0]).toHaveLength(1);
+    expect(writes[1][1]).toHaveLength(1);
+    expect(store.states.get(NOTE)!.revealed).toEqual(['0-0', '0-1']);
+    // Pictures named by content only; the log has counts, never letters.
+    const paths = sdk.createPictureElement.mock.calls.map(([p]) => p as string);
+    expect(paths.every(p => /\/xletter-[0-9a-f]{10}\.png$/.test(p))).toBe(true);
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(/"printed":2,"strokesRemoved":2/);
+    expect(log).not.toMatch(/xletter-|SPAS|"S"|"P"/);
+  });
+
+  it('a later reveal prints only its own square; letters already there stay', async () => {
+    const strokes = grid();
+    const {sdk, ctx, page} = livePage(strokes);
+    await recordReveal(ctx, 'sample-1', NOTE, ['0-0']);
+    await revealSquares(ctx, [], NOTE);
+    const first = page.find(e => e.type === 200)!;
+    await recordReveal(ctx, 'sample-1', NOTE, ['2-2']);
+    await revealSquares(ctx, [], NOTE);
+    expect(sdk.createPictureElement).toHaveBeenCalledTimes(2);
+    expect(page).toContain(first);
+    expect(letterPics(page)).toEqual([
+      revealedLetterRect(cellOf('0-0').rect),
+      revealedLetterRect(cellOf('2-2').rect),
+    ]);
+    expect(await inkIn(page, '2-2')).toBe(0);
+    expect(await inkIn(page, '2-1')).toBe(1);
+  });
+
+  it('a square revealed only by its triangle (state lost) is printed too', async () => {
+    const {ctx, page} = livePage(grid());
+    await recordReveal(ctx, 'sample-1', NOTE, ['1-1']);
+    await revealSquares(ctx, [], NOTE);
+    // The saved state is gone (an update empties the plugin's folder) and
+    // the grey letter erased: the triangle still says the square was revealed.
+    (ctx.store as ReturnType<typeof memoryStore>).states.clear();
+    page.splice(
+      page.findIndex(e => e.type === 200),
+      1,
+    );
+    await revealSquares(ctx, [], NOTE);
+    expect(letterPics(page)).toEqual([revealedLetterRect(cellOf('1-1').rect)]);
+  });
+
+  it('a square printed black (a solved grid) is left as it is', async () => {
+    const strokes = unsolved();
+    const black = picture(printedLetterRect(cellOf('0-0').rect), 500);
+    const {sdk, ctx, page} = livePage([...strokes, black]);
+    await recordReveal(ctx, 'sample-1', NOTE, ['0-0']);
+    expect(await revealSquares(ctx, [], NOTE)).toBe(
+      'Revealed squares are marked with a grey triangle.',
+    );
+    expect(sdk.createPictureElement).not.toHaveBeenCalled();
+    expect(page).toContain(black);
+    expect(strokes.every(st => page.includes(st))).toBe(true);
+  });
+
+  it('an empty square is printed without a second write', async () => {
+    const {sdk, ctx, page} = livePage(grid({'4-4': ''}));
+    await recordReveal(ctx, 'sample-1', NOTE, ['4-4']);
+    await revealSquares(ctx, [], NOTE);
+    expect(letterPics(page)).toEqual([revealedLetterRect(cellOf('4-4').rect)]);
+    // Nothing was taken off: the write itself redraws the page.
+    expect(sdk.insertPageElements).toHaveBeenCalledTimes(1);
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+  });
+
+  it("CHECK takes a grey letter as its square's answer, and the solved grid keeps it grey", async () => {
+    // 0-0 was revealed (its grey letter on the page, the saved state
+    // gone) and then written over wrongly: the ink there isn't read.
+    const strokes = grid({'0-0': 'Z'});
+    const grey = picture(revealedLetterRect(cellOf('0-0').rect), 600);
+    const {sdk, ctx, page} = livePage([...strokes, grey]);
+    const msg = await checkPuzzle(ctx);
+    expect(msg).toMatch(/^Solved! Every square is right \(1 revealed\)\./);
+    expect(msg).toMatch(/printed in the grid/);
+    const white = layout.page.cells.length;
+    expect(letterPics(page)).toHaveLength(white);
+    expect(letterPics(page)).toContainEqual(
+      revealedLetterRect(cellOf('0-0').rect),
+    );
+    for (const c of layout.page.cells.filter(x => x.id !== '0-0')) {
+      expect(letterPics(page)).toContainEqual(printedLetterRect(c.rect));
+    }
+    // Every stroke in the grid is gone, the one over the grey letter too.
+    expect(page.some(e => e.type === 0)).toBe(false);
+    // The grey S and the black S (1-4) are different pictures.
+    const paths = sdk.createPictureElement.mock.calls.map(
+      ([p, r]) => [p as string, r] as const,
+    );
+    const at = (id: string, revealed: boolean) =>
+      paths.find(([, r]) =>
+        expect
+          .objectContaining(
+            (revealed ? revealedLetterRect : printedLetterRect)(
+              cellOf(id).rect,
+            ),
+          )
+          .asymmetricMatch(r),
+      )![0];
+    expect(at('0-0', true)).not.toBe(at('1-4', false));
+    expect(ctx.lines().join('\n')).toMatch(/"printed":\{"before":1/);
   });
 
   it('REVEAL on the page opens the reveal screen for this note', async () => {

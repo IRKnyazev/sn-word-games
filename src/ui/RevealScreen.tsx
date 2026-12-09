@@ -1,8 +1,9 @@
 /**
  * REVEAL, finger only: pick a square, an entry, the wrong squares or the
- * whole puzzle; confirm; read the answer here; write it in yourself. The
- * plugin never writes ink. Revealed squares get a grey triangle once this
- * screen closes; closing without a reveal only tidies the REVEAL tap mark.
+ * whole puzzle; confirm; read the answer here. Once this screen closes the
+ * revealed squares' letters are printed in grey, the ink in those squares
+ * goes, and each gets a grey triangle (owner, 2026-12-09); closing without
+ * a reveal only tidies the REVEAL tap mark.
  */
 import React, {useEffect, useMemo, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
@@ -147,7 +148,7 @@ export function RevealScreen({
     // Close first, then switch the route, so the menu doesn't flash on e-ink.
     await ctx.sdk.closePluginView();
     setRoute({screen: 'menu'});
-    // Now the view is closed: draw the grey triangles, or just tidy the
+    // Now the view is closed: print the revealed letters, or just tidy the
     // tap mark the REVEAL tap left on the button.
     const r = drawMarks
       ? await runProbe(ctx, `${label} REVEAL marks`, [], () =>
@@ -200,7 +201,8 @@ export function RevealScreen({
           <Button label="Done" onPress={() => close(true)} />
         </View>
         <Text style={styles.body}>
-          Write it in on the page. Revealed squares get a small grey triangle.
+          Tap Done: the revealed squares are printed on the page in grey, and
+          any ink in them is taken off.
         </Text>
         <ScrollView contentContainerStyle={styles.scroll}>
           <Text style={styles.answer}>{shown}</Text>

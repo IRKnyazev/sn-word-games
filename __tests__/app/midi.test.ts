@@ -4,12 +4,18 @@ import {
   midiLayoutFromTemplate,
   puzzleIdFromPath,
   puzzleIdFromTemplate,
+  recordReveal,
+  revealSquares,
   switchClues,
   TAP_DOT_TRIES,
 } from '../../src/app/mini';
 import {startTodaysMidi} from '../../src/app/today';
 import {clueStrikes, strikeZone} from '../../src/games/ticks';
-import {miniLayout, planMidiPanel} from '../../src/layout/mini';
+import {
+  miniLayout,
+  planMidiPanel,
+  revealedLetterRect,
+} from '../../src/layout/mini';
 import {buildGridPuzzle} from '../../src/model/grid';
 import {FeedError, parseMiniFeed} from '../../src/nyt/mini';
 import {clearPuzzleCache, loadPuzzle} from '../../src/puzzles/repository';
@@ -614,6 +620,45 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(isStruck(live.els, a1)).toBe(true);
       expect(await switchClues(ctx, 'down')).toBe('');
       expect(isStruck(live.els, downs[0].id)).toBe(true);
+    });
+
+    it('a reveal prints its squares in grey and keeps the ticks and the list on show', async () => {
+      const {ctx, live} = onMidi();
+      const cp = layout.cluePanel!;
+      expect(await switchClues(ctx, 'down')).toBe('');
+      const d1 = downs[0].id;
+      live.els.push(tickIn(d1));
+      expect(await switchClues(ctx, 'down')).toBe('');
+      expect(isStruck(live.els, d1)).toBe(true);
+      // The owner's ink in the first Down entry's squares.
+      const cells = downs[0].cells.map(c => ({
+        key: `${c.row}-${c.col}`,
+        rect: layout.cellRects[c.row][c.col]!,
+      }));
+      for (const c of cells) {
+        live.els.push(strokeIn(c.rect));
+      }
+      await recordReveal(
+        ctx,
+        ID,
+        NOTE,
+        cells.map(c => c.key),
+      );
+      expect(await revealSquares(ctx, [], NOTE)).toBe(
+        'Revealed squares are printed in grey.',
+      );
+      expect(live.els.some(e => e.type === 0)).toBe(false);
+      expect(pictures(live.els)).toEqual(
+        expect.arrayContaining([
+          cp.rect,
+          cp.tabs.down.rect,
+          ...cells.map(c => revealedLetterRect(c.rect)),
+        ]),
+      );
+      expect(pictures(live.els)).toHaveLength(2 + cells.length);
+      expect(isStruck(live.els, d1)).toBe(true);
+      // The tick is still remembered in the margin.
+      expect(hairlines(live.els)).toBe(1);
     });
 
     it('ticking the box again, or erasing the line, unticks the clue', async () => {

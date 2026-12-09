@@ -98,6 +98,27 @@ export function printedLetterRect(cell: Rect): Rect {
 /** A printed letter's capital height, as a share of its rect. */
 export const PRINTED_LETTER_FILL = 0.6;
 
+/**
+ * A revealed square's grey letter sits this far inside printedLetterRect,
+ * drawn the same size, so it is told apart from a solved square's black
+ * one by where it sits: the note keeps its own copy of a picture.
+ */
+export const REVEALED_LETTER_INSET = 6;
+
+/** A revealed letter's grey, as the Minute Cryptic's (the owner's ink is black). */
+export const REVEALED_LETTER_GREY = 0x60;
+
+/** Where REVEAL prints a square's letter in grey (owner, 2026-12-09). */
+export function revealedLetterRect(cell: Rect): Rect {
+  const r = printedLetterRect(cell);
+  return {
+    left: r.left + REVEALED_LETTER_INSET,
+    top: r.top + REVEALED_LETTER_INSET,
+    right: r.right - REVEALED_LETTER_INSET,
+    bottom: r.bottom - REVEALED_LETTER_INSET,
+  };
+}
+
 /** The grid's outer edge (its squares, blocks included). */
 export function gridRect(layout: MiniLayout): Rect {
   const rows = layout.cellRects;

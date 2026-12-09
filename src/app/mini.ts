@@ -7,7 +7,9 @@
  * replaces our own marks (geometry in our mark zones) in one batch update
  * (decision of 2026-11-27). The only ink it ever removes is pen-tap marks
  * (smaller than TAP_MARK_PX) wholly inside the printed buttons (owner's
- * decision of 2026-11-28).
+ * decision of 2026-11-28), and the owner's letters where the plugin prints
+ * the answer: a solved grid's in black, a revealed square's in grey (owner,
+ * 2026-12-09).
  */
 import {
   clueStrikes,
@@ -43,6 +45,9 @@ import {
   overlayLayout,
   printedLetterRect,
   PRINTED_LETTER_FILL,
+  REVEALED_LETTER_GREY,
+  REVEALED_LETTER_INSET,
+  revealedLetterRect,
   type CluePanel,
   type MidiFixed,
   type MiniLayout,
@@ -209,8 +214,13 @@ export interface ReadResult {
   /** Recognition calls that failed, by error code. */
   failures: Record<string, number>;
   ms: number;
-  /** Squares whose letter was printed when the grid was solved (not read). */
+  /**
+   * Squares whose letter the plugin printed (not read): when the grid was
+   * solved, or in grey when it was revealed.
+   */
   printed: number;
+  /** Squares holding a revealed letter, printed in grey. */
+  greyLetters: string[];
 }
 
 /** Strokes smaller than this in both directions are dots (e.g. a stray pen tap). */
@@ -307,9 +317,10 @@ export async function readSquares(
       boxes.push({index: i, bounds: px});
     }
     const assignment = assignStrokes(boxes, w.layout.page.cells);
-    // A square printed when the grid was solved counts as its answer; ink
-    // written over it later isn't read.
-    const printed = printedSquares(w, infos);
+    // A square printed when the grid was solved, or revealed and printed in
+    // grey, counts as its answer; ink written over it later isn't read.
+    const letters = lettersOnPage(w, infos);
+    const printed = new Set([...letters.black, ...letters.grey]);
     for (const k of printed) {
       assignment.byCell.delete(k);
     }
@@ -566,6 +577,7 @@ export async function readSquares(
       failures,
       ms: ctx.now() - t0,
       printed: printed.size,
+      greyLetters: [...letters.grey],
     };
   } finally {
     ctx.sdk.recycle(elements);
@@ -648,24 +660,34 @@ export function isPanelPicture(w: PuzzlePage, i: ElementInfo): boolean {
   );
 }
 
-/** Each white square's printed-letter rect, by cell key. */
-function letterRects(w: PuzzlePage): [string, Rect][] {
+/**
+ * Each white square's letter rect, by cell key: where a solved grid's black
+ * letter goes, or (`grey`) a revealed square's.
+ */
+function letterRects(w: PuzzlePage, grey = false): [string, Rect][] {
+  const at = grey ? revealedLetterRect : printedLetterRect;
   return whiteCells(w.puzzle).flatMap(c => {
     const cell = w.layout.cellRects[c.row]?.[c.col];
-    return cell
-      ? [[cellKey(c), printedLetterRect(cell)] as [string, Rect]]
-      : [];
+    return cell ? [[cellKey(c), at(cell)] as [string, Rect]] : [];
   });
 }
 
+export interface LettersOnPage {
+  /** Printed in black when the grid was solved. */
+  black: Set<string>;
+  /** Printed in grey when the square was revealed. */
+  grey: Set<string>;
+}
+
 /**
- * The squares holding our printed letter (a solved grid), found by
- * position: the note keeps its own copy of a picture.
+ * The squares holding our printed letters, found by position (the note
+ * keeps its own copy of a picture): black where the solved grid was
+ * printed, grey where a square was revealed.
  */
-export function printedSquares(
+export function lettersOnPage(
   w: PuzzlePage,
   infos: readonly ElementInfo[],
-): Set<string> {
+): LettersOnPage {
   const pics = infos.filter(
     i =>
       i.type === ELEMENT_TYPE.picture &&
@@ -673,45 +695,54 @@ export function printedSquares(
       (i.numInPage ?? 0) >= 1 &&
       (i.layer === undefined || i.layer === 0),
   );
-  const out = new Set<string>();
-  if (pics.length === 0) {
-    return out;
-  }
-  for (const [k, r] of letterRects(w)) {
-    if (pics.some(i => sameRect(i.bounds as Rect, r))) {
-      out.add(k);
-    }
-  }
-  return out;
+  const at = (grey: boolean) =>
+    new Set(
+      pics.length === 0
+        ? []
+        : letterRects(w, grey)
+            .filter(([, r]) => pics.some(i => sameRect(i.bounds as Rect, r)))
+            .map(([k]) => k),
+    );
+  return {black: at(false), grey: at(true)};
 }
 
-/** One of our printed letters (with printedSquares' rules). */
+/** One of our black letters, printed when the grid was solved. */
 function isPrintedLetter(w: PuzzlePage, i: ElementInfo): boolean {
-  return printedSquares(w, [i]).size > 0;
+  return lettersOnPage(w, [i]).black.size > 0;
+}
+
+/** One of our grey letters, printed when a square was revealed. */
+function isRevealedLetter(w: PuzzlePage, i: ElementInfo): boolean {
+  return lettersOnPage(w, [i]).grey.size > 0;
 }
 
 const letterPaths = new Map<string, string>();
 
 /**
- * A printed letter's picture: a black capital on white (see-through on the
- * page, so the square's number and lines show), drawn on the device once
- * and kept. Its name is its content only: it mustn't say which letter it is
- * (shared storage).
+ * A printed letter's picture: a capital on white (see-through on the page,
+ * so the square's number and lines show), black, or grey for a revealed
+ * square (the same size in its smaller rect), drawn on the device once and
+ * kept. Its name is its content only: it mustn't say which letter it is,
+ * nor whether it was revealed (shared storage).
  */
 async function printedLetterPng(
   ctx: ProbeContext,
   letter: string,
   size: Size,
+  grey = false,
 ): Promise<string> {
-  const k = `${letter}-${size.width}x${size.height}`;
+  const k = `${letter}-${size.width}x${size.height}-${grey ? 'g' : 'b'}`;
   const hit = letterPaths.get(k);
   if (hit && (await ctx.files.exists(hit))) {
     return hit;
   }
   glyphs ??= new GlyphLibrary(GLYPH_SETS);
   const c = capitalCanvas(glyphs, letter, size, {
-    fill: PRINTED_LETTER_FILL,
-    ink: 0,
+    fill: grey
+      ? (PRINTED_LETTER_FILL * (size.height + 2 * REVEALED_LETTER_INSET)) /
+        size.height
+      : PRINTED_LETTER_FILL,
+    ink: grey ? REVEALED_LETTER_GREY : 0,
     background: 0xff,
   });
   const png = encodeGreyAsRgbPng(c.pixels, c.width, c.height, c.changed);
@@ -730,36 +761,60 @@ export function clearLetterCache(): void {
   letterPaths.clear();
 }
 
-/** The answer's letters as pictures, one per square. All or nothing. */
+/**
+ * The answer's letters as pictures in the squares given: black, or grey
+ * for those in `grey`. All or nothing: null if one couldn't be made.
+ */
 async function createLetters(
   ctx: ProbeContext,
   w: PuzzlePage,
-): Promise<ElementLike[]> {
+  keys: readonly string[],
+  grey: ReadonlySet<string>,
+): Promise<ElementLike[] | null> {
+  const black = new Map(letterRects(w));
+  const greyAt = new Map(letterRects(w, true));
   const out: ElementLike[] = [];
   try {
-    for (const [k, rect] of letterRects(w)) {
+    for (const k of keys) {
+      const rect = grey.has(k) ? greyAt.get(k) : black.get(k);
+      if (!rect) {
+        continue;
+      }
       const [row, col] = k.split('-').map(Number);
       ctx.state.heartbeat(ctx.now());
-      const path = await printedLetterPng(ctx, w.puzzle.solution[row][col], {
-        width: rect.right - rect.left,
-        height: rect.bottom - rect.top,
-      });
+      const path = await printedLetterPng(
+        ctx,
+        w.puzzle.solution[row][col],
+        {width: rect.right - rect.left, height: rect.bottom - rect.top},
+        grey.has(k),
+      );
       const el = await ctx.sdk.createPictureElement(path, rect, w.page);
       if (!el.ok) {
         // The code only: a message could name the file.
         ctx.log.warn(TAG, `letter picture failed (${el.code ?? '-'})`);
         ctx.sdk.recycle(out);
-        return [];
+        return null;
       }
       out.push(el.value);
     }
   } catch (e) {
     ctx.log.warn(TAG, `letters: ${e instanceof Error ? e.name : 'error'}`);
     ctx.sdk.recycle(out);
-    return [];
+    return null;
   }
   return out;
 }
+
+/** A stroke whose middle is in one of `rects`. */
+const centreIn =
+  (rects: readonly Rect[]) =>
+  (s: InkStroke): boolean => {
+    const x = (s.bounds.left + s.bounds.right) / 2;
+    const y = (s.bounds.top + s.bounds.bottom) / 2;
+    return rects.some(
+      r => x >= r.left && x < r.right && y >= r.top && y < r.bottom,
+    );
+  };
 
 const union = (a: Rect, b: Rect): Rect => ({
   left: Math.min(a.left, b.left),
@@ -770,9 +825,9 @@ const union = (a: Rect, b: Rect): Rect => ({
 
 /**
  * A solved grid: prints the answer in every square and takes the owner's
- * ink in the grid off the page, with the marks, in one write. Then a write
- * of the hairline alone redraws the page (a write that removes strokes
- * redraws only their patch).
+ * ink in the grid off the page, with the marks, in one write. Revealed
+ * squares are printed in grey. Then a write of the hairline alone redraws
+ * the page (a write that removes strokes redraws only their patch).
  */
 async function printAnswer(
   ctx: ProbeContext,
@@ -780,27 +835,26 @@ async function printAnswer(
   marks: MarkSpec[],
   shown: 'across' | 'down',
   removeTicks: readonly InkStroke[],
+  revealed: ReadonlySet<string>,
 ): Promise<MarksOutcome> {
   const grid = gridRect(w.layout);
   const base = tickTarget(w);
   const target: MarksTarget = {
     ...base,
-    // Letters left by a print that didn't all land are replaced.
-    isOurs: i => base.isOurs(i) || isPrintedLetter(w, i),
+    // Every letter is written again, so the write can count them: a print
+    // that didn't all land is made whole, and revealed squares stay grey.
+    isOurs: i =>
+      base.isOurs(i) || isPrintedLetter(w, i) || isRevealedLetter(w, i),
     ink: base.ink ? union(base.ink, grid) : grid,
     inkAnyLength: true,
   };
-  const inGrid = (s: InkStroke) => {
-    const x = (s.bounds.left + s.bounds.right) / 2;
-    const y = (s.bounds.top + s.bounds.bottom) / 2;
-    return x >= grid.left && x < grid.right && y >= grid.top && y < grid.bottom;
-  };
+  const keys = whiteCells(w.puzzle).map(cellKey);
   const outcome = await writeMarks(
     ctx,
     target,
     async () => {
-      const letters = await createLetters(ctx, w);
-      if (letters.length === 0) {
+      const letters = await createLetters(ctx, w, keys, revealed);
+      if (letters === null) {
         return [];
       }
       const rest = await createPageMarks(ctx, w, marks, shown);
@@ -812,7 +866,7 @@ async function printAnswer(
     },
     {
       removeInk: removeTicks,
-      removeInkWhere: inGrid,
+      removeInkWhere: centreIn([grid]),
       keepSame: true,
       verify: true,
     },
@@ -1727,6 +1781,11 @@ export async function writeMarks(
      * Only geometry can match: the note reports pictures under other paths.
      */
     keepSame?: boolean;
+    /**
+     * Told how many strokes (tap dots and ink) a write that landed took
+     * off: then only their patch of the screen was redrawn (SDK-NOTES).
+     */
+    onRemovedStrokes?: (n: number) => void;
   } = {},
 ): Promise<MarksOutcome> {
   let created: ElementLike[] = [];
@@ -1813,6 +1872,7 @@ export async function writeMarks(
     if (!res.ok) {
       return 'failed';
     }
+    opts.onRemovedStrokes?.(found.dots + inkNums.length);
     if (opts.verify) {
       // Did they land? Read the page again and count our marks. A read
       // right after the write can come back short (M3.2 device log: 0 of
@@ -1995,9 +2055,12 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     dots: false,
     ink: ticking,
   });
+  // A square counts as revealed by its grey triangle or its grey letter too
+  // (an update empties the plugin's folder, and the saved state with it).
   const revealed = new Set([
     ...state.revealed,
     ...revealedFrom(w, onPage?.ours ?? []),
+    ...read.greyLetters,
   ]);
   // A Midi keeps the list it shows, and takes in the owner's ticks.
   const onShow = shownList(w, onPage?.ours ?? []);
@@ -2042,7 +2105,14 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     marked = false;
     printed = toPrint ? 'not tried' : null;
   } else if (toPrint) {
-    printed = await printAnswer(ctx, w, marks, onShow, ticks?.harvest ?? []);
+    printed = await printAnswer(
+      ctx,
+      w,
+      marks,
+      onShow,
+      ticks?.harvest ?? [],
+      revealed,
+    );
     marked =
       printed === 'done' ||
       printed === 'unverified' ||
@@ -2098,8 +2168,12 @@ function otherNote(w: PuzzlePage, expectedPath?: string): string | null {
 }
 
 /**
- * Records revealed squares and redraws the marks. Returns a short message.
- * With `expectedPath`, does nothing unless that note is still open.
+ * Records revealed squares and prints each one's letter in grey (owner,
+ * 2026-12-09: "like the minute cryptic"), taking the owner's ink in those
+ * squares off the page, and redraws the marks (the grey triangles stay).
+ * A square that already holds a letter (grey, or black from a solved grid)
+ * is left as it is. Returns a short message. With `expectedPath`, does
+ * nothing unless that note is still open.
  */
 export async function revealSquares(
   ctx: ProbeContext,
@@ -2119,33 +2193,108 @@ export async function revealSquares(
     // Redrawing from an empty state would wipe every tick and cross.
     return "Couldn't load this puzzle's saved state, so the marks weren't changed.";
   }
-  const revealed = new Set([...state.revealed, ...keys]);
-  state.revealed = [...revealed];
+  state.revealed = [...new Set([...state.revealed, ...keys])];
   await saveState(ctx, state);
-  ctx.log.info(TAG, `revealed ${keys.length} squares`, {total: revealed.size});
-  const onPage = await scanMarks(ctx, miniTarget(w), {dots: false});
-  const shown = shownList(w, onPage?.ours ?? []);
-  const ticks =
-    hasTicks(w) && onPage ? ticksOnPage(w, onPage, shown, false) : null;
-  const ok =
-    hasTicks(w) && !ticks
-      ? false
-      : await replaceMarks(
-          ctx,
-          w,
-          marksFor(
-            w.puzzle,
-            w.layout,
-            state.lastCheck,
-            revealed,
-            shown,
-            ticks?.ticked,
-          ),
+  // Our marks and letters as they are now: the letters by position.
+  const base = miniTarget(w);
+  const onPage = await scanMarks(
+    ctx,
+    {
+      ...base,
+      isOurs: i =>
+        base.isOurs(i) || isPrintedLetter(w, i) || isRevealedLetter(w, i),
+    },
+    {dots: false},
+  );
+  if (!onPage) {
+    return "Couldn't read the page, so the revealed squares weren't printed.";
+  }
+  const letters = lettersOnPage(w, onPage.ours);
+  // A grey triangle or letter counts too (the saved state may be gone).
+  const revealed = new Set([
+    ...state.revealed,
+    ...revealedFrom(w, onPage.ours),
+    ...letters.grey,
+  ]);
+  const shown = shownList(w, onPage.ours);
+  const ticks = hasTicks(w) ? ticksOnPage(w, onPage, shown, false) : null;
+  // The revealed squares without a letter yet, in reading order.
+  const toPrint = whiteCells(w.puzzle)
+    .map(cellKey)
+    .filter(
+      k => revealed.has(k) && !letters.grey.has(k) && !letters.black.has(k),
+    );
+  const cells = toPrint.flatMap(k => {
+    const [row, col] = k.split('-').map(Number);
+    const r = w.layout.cellRects[row]?.[col];
+    return r ? [r] : [];
+  });
+  // The ink in those squares goes in the same write: the strokes whose
+  // middle is in one, as the write sees them.
+  const target: MarksTarget =
+    cells.length > 0
+      ? {...tickTarget(w), ink: cells.reduce(union), inkAnyLength: true}
+      : tickTarget(w);
+  let removed = 0;
+  const outcome = await writeMarks(
+    ctx,
+    target,
+    async () => {
+      const pics = await createLetters(ctx, w, toPrint, new Set(toPrint));
+      if (pics === null) {
+        return [];
+      }
+      const rest = await createPageMarks(
+        ctx,
+        w,
+        marksFor(
+          w.puzzle,
+          w.layout,
+          state.lastCheck,
+          revealed,
           shown,
-        );
-  return ok
-    ? 'Revealed squares are marked with a grey triangle.'
-    : "Couldn't update the marks on the page.";
+          ticks?.ticked,
+        ),
+        shown,
+      );
+      if (rest.length === 0) {
+        ctx.sdk.recycle(pics);
+        return [];
+      }
+      return [...pics, ...rest];
+    },
+    {
+      keepSame: true,
+      ...(cells.length > 0 ? {removeInkWhere: centreIn(cells)} : {}),
+      onRemovedStrokes: n => {
+        removed = n;
+      },
+    },
+  );
+  const placed = outcome === 'done';
+  if (placed && toPrint.length > 0 && removed > 0) {
+    // A write that removes strokes redraws only their patch: the letters
+    // show once a write that removes none redraws the page.
+    const again = await writeMarks(
+      ctx,
+      hairlineTarget(w),
+      () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+      {keepDots: true},
+    );
+    ctx.log.info(TAG, 'page redrawn', {after: 'reveal', again});
+  }
+  // Counts only: never which letters.
+  ctx.log.info(TAG, `revealed ${keys.length} squares`, {
+    total: revealed.size,
+    printed: placed ? toPrint.length : 0,
+    strokesRemoved: placed ? removed : 0,
+    marked: outcome,
+  });
+  return !placed
+    ? "Couldn't update the page."
+    : toPrint.length > 0
+    ? 'Revealed squares are printed in grey.'
+    : 'Revealed squares are marked with a grey triangle.';
 }
 
 /**
