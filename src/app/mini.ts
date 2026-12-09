@@ -65,9 +65,11 @@ import {
   shownLetter,
   type CellReadings,
 } from '../recognise/entries';
+import {keepReading, keptReading, readingKey} from '../recognise/cache';
 import {
   recogniseResilient,
   type RecogniseOutcome,
+  type ResilientResult,
 } from '../recognise/resilient';
 import {GLYPH_SETS} from '../assets/glyphs.generated';
 import {encodeBase64} from '../render/base64';
@@ -81,7 +83,10 @@ import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import type {ProbeContext} from '../probes/context';
 import {
   describeAll,
-  markKey,
+  infoMarkKind,
+  MARK_NEAR_PX,
+  markKind,
+  markOffset,
   widthsAgree,
   type ElementInfo,
 } from '../probes/elements';
@@ -322,6 +327,28 @@ export async function readSquares(
     };
     const strokesOf = (key: string) =>
       (assignment.byCell.get(key) ?? []).map(i => elements[i]);
+    // Ink unchanged since an earlier CHECK isn't read again (recognise/cache).
+    let reused = 0;
+    const keyOf = (how: string, keys: readonly string[]) =>
+      readingKey(
+        `${w.path}#${w.page}`,
+        how,
+        keys.flatMap(k => (assignment.byCell.get(k) ?? []).map(i => infos[i])),
+      );
+    const kept = (key: string): ResilientResult | null => {
+      const text = keptReading(key);
+      if (text === undefined) {
+        return null;
+      }
+      reused++;
+      return {text, calls: 0, failures: [], partial: false, ms: 0};
+    };
+    const keep = (key: string, r: ResilientResult) => {
+      if (!r.partial && r.failures.length === 0) {
+        keepReading(key, r.text);
+      }
+      return r;
+    };
     const readings: Record<string, CellReadings> = {};
     for (const cell of w.layout.page.cells) {
       readings[cell.id] = {hasInk: assignment.byCell.has(cell.id)};
@@ -339,6 +366,11 @@ export async function readSquares(
      * copies couldn't be moved, so the column is read instead.
      */
     const readAsRow = async (keys: string[]) => {
+      const key = keyOf('row', keys);
+      const hit = kept(key);
+      if (hit) {
+        return hit;
+      }
       learnt ??= await learnRows(ctx, w);
       const rows = learnt;
       if (!rows.mode || rows.broken) {
@@ -370,7 +402,7 @@ export async function readSquares(
           break;
         }
       }
-      const r = why ? null : await run(keys.flatMap(strokesOf));
+      const r = why ? null : keep(key, await run(keys.flatMap(strokesOf)));
       for (const restore of restores.reverse()) {
         try {
           await restore();
@@ -454,7 +486,8 @@ export async function readSquares(
         }
       }
       if (!used) {
-        const r = await run(keys.flatMap(strokesOf));
+        const key = keyOf(e.direction, keys);
+        const r = kept(key) ?? keep(key, await run(keys.flatMap(strokesOf)));
         mapped = mapOf(r);
         logRead(e.direction === 'down' ? ' as a column' : '', r, mapped);
         used = r;
@@ -471,6 +504,7 @@ export async function readSquares(
         count: downSkipped,
       });
     }
+
     // Read a square on its own only where that could change its verdict
     // (needsSingle): no word reading, a Down reading that isn't the answer,
     // or Across and Down disagreeing with Down on the answer.
@@ -482,12 +516,18 @@ export async function readSquares(
       }
     }
     for (const k of needSingle) {
-      const r = await run(strokesOf(k));
+      const key = keyOf('single', [k]);
+      const r = kept(key) ?? keep(key, await run(strokesOf(k)));
       const t = letterTokens(r.text);
       readings[k].single = t.length === 1 ? t[0] : undefined;
       ctx.log.info(TAG, `square ${k} read on its own`, {
         letters: t.length,
         ms: r.ms,
+      });
+    }
+    if (reused > 0) {
+      ctx.log.info(TAG, 'readings reused: ink unchanged since a CHECK', {
+        count: reused,
       });
     }
     return {
@@ -1367,37 +1407,66 @@ export type MarksOutcome = 'done' | 'failed' | 'no tap marks' | 'unverified';
 
 /**
  * What a marks write removes and adds: our marks already on the page as
- * wanted (same markKey, widths agreeing) are kept, each matched once; every
- * other number in `nums` goes and every other new mark is added. A batch
- * write can't be a pure delete (106), so when something goes and nothing
- * new comes, one kept mark is rewritten (our white hairline if there is
- * one: rewriting it changes nothing visible).
+ * wanted are kept, each matched once; every other number in `nums` goes
+ * and every other new mark is added. A geometry mark matches one of the
+ * same kind (type, pen, colour, number of points) whose points are within
+ * MARK_NEAR_PX and whose width agrees; a picture never matches (the note
+ * reports it under another path). A batch write can't be a pure delete
+ * (106), so when something goes and nothing new comes, one kept mark is
+ * rewritten (our white hairline if there is one: rewriting it changes
+ * nothing visible). `near`: kept marks whose points weren't exact;
+ * `missBy`: for up to five new marks not kept that had marks of their
+ * kind on the page, the nearest one's offset in pixels.
  */
 export function marksDiff(
   ours: readonly ElementInfo[],
   nums: readonly number[],
   created: readonly ElementLike[],
-): {remove: number[]; add: ElementLike[]; kept: number} {
+): {
+  remove: number[];
+  add: ElementLike[];
+  kept: number;
+  near: number;
+  missBy: number[];
+} {
   const pool = new Map<string, ElementInfo[]>();
   for (const o of ours) {
-    if (o.markKey !== undefined && o.numInPage !== undefined) {
-      pool.set(o.markKey, [...(pool.get(o.markKey) ?? []), o]);
+    const kind = infoMarkKind(o);
+    if (kind !== null && o.numInPage !== undefined) {
+      pool.set(kind, [...(pool.get(kind) ?? []), o]);
     }
   }
   const keptNums: number[] = [];
   const keptEls: ElementLike[] = [];
   const add: ElementLike[] = [];
+  const missBy: number[] = [];
+  let near = 0;
   for (const el of created) {
-    const key = markKey(el);
-    const list = key === null ? undefined : pool.get(key);
+    const kind = markKind(el);
+    const list = kind === null ? undefined : pool.get(kind);
     const width = el.thickness ?? el.geometry?.penWidth;
-    const i = list ? list.findIndex(o => widthsAgree(o.thickness, width)) : -1;
-    if (list && i >= 0) {
-      keptNums.push(list[i].numInPage as number);
+    const pts = el.geometry?.points ?? [];
+    let best = -1;
+    let bestBy = Infinity;
+    list?.forEach((o, j) => {
+      const by = markOffset(pts, o.markPoints ?? []);
+      if (by < bestBy && widthsAgree(o.thickness, width)) {
+        best = j;
+        bestBy = by;
+      }
+    });
+    if (list && best >= 0 && bestBy <= MARK_NEAR_PX) {
+      keptNums.push(list[best].numInPage as number);
       keptEls.push(el);
-      list.splice(i, 1);
+      list.splice(best, 1);
+      if (bestBy > 0) {
+        near++;
+      }
     } else {
       add.push(el);
+      if (best >= 0 && missBy.length < 5) {
+        missBy.push(Math.round(bestBy));
+      }
     }
   }
   const keep = new Set(keptNums);
@@ -1411,7 +1480,7 @@ export function marksDiff(
     remove.push(keptNums[j]);
     keptNums.splice(j, 1);
   }
-  return {remove, add, kept: keptNums.length};
+  return {remove, add, kept: keptNums.length, near, missBy};
 }
 
 /**
@@ -1492,9 +1561,19 @@ export async function writeMarks(
     // With keepSame, marks already on the page as wanted stay and only the
     // rest are written (each added mark costs about 60 ms on the Manta).
     // Without it everything is rewritten, which also redraws the screen.
-    const {remove, add, kept} = opts.keepSame
+    const {remove, add, kept, near, missBy} = opts.keepSame
       ? marksDiff(found.ours, found.nums, created)
-      : {remove: found.nums, add: created, kept: 0};
+      : {
+          remove: found.nums,
+          add: created,
+          kept: 0,
+          near: 0,
+          missBy: [] as number[],
+        };
+    if (near > 0 || missBy.length > 0) {
+      // Pixels only: how far the page's marks were from ours.
+      ctx.log.info(TAG, 'marks: matched by position', {near, missBy});
+    }
     if (remove.length === 0 && add.length === 0) {
       ctx.log.info(TAG, `marks: unchanged (${kept} kept)`);
       return 'done';

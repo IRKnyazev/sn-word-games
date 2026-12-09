@@ -7,6 +7,7 @@ module.exports = {
     '/__tests__/helpers/',
   ],
   modulePathIgnorePatterns: ['<rootDir>/build/'],
+  setupFilesAfterEnv: ['<rootDir>/__tests__/helpers/setup.ts'],
   collectCoverageFrom: [
     'src/**/*.{ts,tsx}',
     '!src/assets/**',

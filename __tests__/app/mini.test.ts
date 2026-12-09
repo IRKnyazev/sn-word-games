@@ -580,9 +580,10 @@ describe('marks already on the page', () => {
     thickness: more.penWidth ?? 100,
     geometry: {
       type: 'straightLine',
+      // 10 px apart: well beyond MARK_NEAR_PX.
       points: [
-        {x, y: 10},
-        {x: x + 5, y: 20},
+        {x: 10 * x, y: 10},
+        {x: 10 * x + 5, y: 20},
       ],
       penColor: 0x00,
       penType: 10,
@@ -605,7 +606,7 @@ describe('marks already on the page', () => {
   it('writes nothing when every mark is already there', async () => {
     const page = [line(1, 11), line(2, 12)];
     const d = marksDiff(await infos(page), [11, 12], [line(2), line(1)]);
-    expect(d).toEqual({remove: [], add: [], kept: 2});
+    expect(d).toEqual({remove: [], add: [], kept: 2, near: 0, missBy: []});
   });
 
   it('rewrites one kept mark when only removals are left, the white hairline first', async () => {
@@ -659,7 +660,38 @@ describe('marks already on the page', () => {
     delete onPage.thickness;
     delete onPage.geometry!.penWidth;
     const d = marksDiff(await infos([onPage]), [11], [line(1)]);
-    expect(d).toEqual({remove: [], add: [], kept: 1});
+    expect(d).toEqual({remove: [], add: [], kept: 1, near: 0, missBy: []});
+  });
+
+  it('keeps a mark the page reports a pixel or two off, or reversed (build 1105: 3 of 40 kept)', async () => {
+    const moved = (el: ElementLike, pts: {x: number; y: number}[]) => ({
+      ...el,
+      geometry: {...el.geometry!, points: pts},
+    });
+    const page = [
+      moved(line(1, 11), [
+        {x: 11, y: 9},
+        {x: 17, y: 21},
+      ]),
+      moved(line(2, 12), [
+        {x: 25, y: 20},
+        {x: 20, y: 10},
+      ]),
+      moved(line(3, 13), [
+        {x: 33, y: 10},
+        {x: 35, y: 20},
+      ]),
+    ];
+    const d = marksDiff(
+      await infos(page),
+      [11, 12, 13],
+      [line(1), line(2), line(3)],
+    );
+    expect(d.kept).toBe(2);
+    expect(d.near).toBe(1);
+    // Line 3's first point is 3 px off: it's rewritten.
+    expect(d.remove).toEqual([13]);
+    expect(d.missBy).toEqual([3]);
   });
 
   /** A page that keeps what is written to it, as the note does. */
@@ -706,15 +738,26 @@ describe('marks already on the page', () => {
     const first = page.length;
     expect(sdk.insertPageElements).toHaveBeenCalledTimes(1);
 
+    const calls = (sdk.recognize as jest.Mock).mock.calls.length;
     expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
     expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
     expect(ctx.lines().join('\n')).toContain(
       `marks: unchanged (${first} kept)`,
     );
+    // Nothing changed: nothing is read again.
+    expect((sdk.recognize as jest.Mock).mock.calls.length).toBe(calls);
+    expect(ctx.lines().join('\n')).toMatch(
+      /readings reused: ink unchanged since a CHECK.*"count":\d+/,
+    );
 
-    // One square changed: a cross and two fewer ticks, the rest kept.
+    // One square rewritten: a cross and two fewer ticks, the rest kept.
     const wrong = strokes.find(e => e.tag === 'I' && e.stroke)!;
+    const acc = wrong.stroke!.points!;
+    const pts = await acc.getRange(0, await acc.size());
     wrong.tag = 'X';
+    wrong.stroke = strokeWithPoints(
+      pts.map(p => ({x: p.x + 3, y: p.y + 2})),
+    ).stroke;
     const msg = await checkPuzzle(ctx);
     expect(msg).toMatch(/8 of 10 entries right/);
     const [[removed, added]] = (sdk.batchUpdatePageElements as jest.Mock).mock
