@@ -14,7 +14,7 @@ import {
 } from '../../src/app/mini';
 import {NOTHING_CHECKED} from '../../src/app/confirm';
 import {inMarkZone} from '../../src/games/mini';
-import {miniLayout} from '../../src/layout/mini';
+import {miniLayout, printedLetterRect} from '../../src/layout/mini';
 import {cellKey} from '../../src/model/grid';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
 import {describeElement} from '../../src/probes/elements';
@@ -49,6 +49,12 @@ function grid(letters: Record<string, string> = {}): Tagged[] {
     .filter(c => letters[c.id] !== '')
     .map(c => strokeIn(c.rect, {tag: letters[c.id] ?? c.expected}));
 }
+
+/**
+ * A grid one square short of solved: CHECK marks it but prints nothing
+ * (a solved grid is printed and its ink taken off).
+ */
+const unsolved = () => grid({'4-4': ''});
 
 const byTags = async (els: Tagged[]) => ok(els.map(e => e.tag ?? '?').join(''));
 
@@ -138,9 +144,63 @@ describe('currentPuzzlePage', () => {
   });
 });
 
+/**
+ * A page that keeps what is written to it, as the note does: the owner's
+ * strokes and our marks (`page`), pictures with the rect they were given.
+ */
+function livePage(strokes: Tagged[], extra: Record<string, any> = {}) {
+  const page: ElementLike[] = [...strokes];
+  let next = 1_000_000;
+  const sdk = fakeSdk({
+    ...onPuzzle,
+    getElements: async () => ok([...page]),
+    recognize: byTags,
+    createGeometryElement: async (spec: GeometrySpec) =>
+      ok({
+        uuid: `geo${next}`,
+        type: 700,
+        thickness: spec.penWidth,
+        geometry: {...spec},
+      }),
+    createPictureElement: async (path: string, rect: unknown) =>
+      ok({uuid: `pic${next}`, type: 200, picture: {picturePath: path, rect}}),
+    insertPageElements: async (els: ElementLike[]) => {
+      for (const e of els) {
+        page.push({...e, layerNum: 0, numInPage: next++});
+      }
+      return ok(true);
+    },
+    batchUpdatePageElements: async (nums: number[], els: ElementLike[]) => {
+      const gone = new Set(nums);
+      page.splice(
+        0,
+        page.length,
+        ...page.filter(e => !gone.has(e.numInPage as number)),
+      );
+      for (const e of els) {
+        page.push({...e, layerNum: 0, numInPage: next++});
+      }
+      return ok(true);
+    },
+    ...extra,
+  });
+  const ctx = testContext(sdk);
+  return {
+    sdk,
+    ctx,
+    page,
+    store: ctx.store as ReturnType<typeof memoryStore>,
+  };
+}
+
+/** Our printed letters on a page: picture rects. */
+const letterPics = (page: readonly ElementLike[]) =>
+  page.filter(e => e.type === 200).map(e => e.picture!.rect as any);
+
 describe('checkPuzzle', () => {
   it('solves a correctly filled grid reading only the Across entries', async () => {
-    const {sdk, ctx, store} = setup(grid());
+    const strokes = grid();
+    const {sdk, ctx, store, page} = livePage(strokes);
     const msg = await checkPuzzle(ctx);
     expect(msg).toMatch(/^Solved!/);
     // Every square has its answer read Across, so no Down entry can change
@@ -151,10 +211,22 @@ describe('checkPuzzle', () => {
     expect(ctx.lines().join('\n')).toMatch(
       /Down entries Across already decides: not read \{"count":5\}/,
     );
-    // No old marks: one plain insert of anchor + a tick (2 lines) per entry.
-    const [inserted] = sdk.insertPageElements.mock.calls[0];
-    expect(inserted).toHaveLength(1 + 2 * SAMPLE_MINI.entries.length);
-    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+    // Solved: one write takes the ink off and adds a letter per square, the
+    // anchor and a tick (2 lines) per entry; a hairline write redraws.
+    const white = layout.page.cells.length;
+    const [[removed, added], [redraw]] = sdk.batchUpdatePageElements.mock.calls;
+    expect(removed).toHaveLength(white);
+    expect(added).toHaveLength(white + 1 + 2 * SAMPLE_MINI.entries.length);
+    // The hairline rewritten alone: the page is redrawn.
+    expect(redraw).toHaveLength(1);
+    expect(sdk.createPictureElement).toHaveBeenCalledTimes(white);
+    expect(msg).toMatch(/Your answers are now printed in the grid\.$/);
+    // The ink is gone; a letter sits in every square, clear of its number.
+    expect(page.some(e => strokes.includes(e as Tagged))).toBe(false);
+    expect(letterPics(page)).toHaveLength(white);
+    for (const c of layout.page.cells) {
+      expect(letterPics(page)).toContainEqual(printedLetterRect(c.rect));
+    }
     expect(sdk.saveCurrentNote).not.toHaveBeenCalled();
     const s = store.states.get(NOTE)!;
     expect(s.checks).toBe(1);
@@ -374,7 +446,7 @@ describe('checkPuzzle', () => {
       ],
       71,
     );
-    const strokes = [...grid(), oldMark, usersShape, ownersShapeInBox];
+    const strokes = [...unsolved(), oldMark, usersShape, ownersShapeInBox];
     const {sdk, ctx} = setup(strokes);
     await checkPuzzle(ctx);
     const [nums] = sdk.batchUpdatePageElements.mock.calls[0];
@@ -406,7 +478,7 @@ describe('checkPuzzle', () => {
       {numInPage: 82},
     );
     const {sdk, ctx} = setup([
-      ...grid(),
+      ...unsolved(),
       dotOnButton,
       dotInSquare,
       lineOverButton,
@@ -433,7 +505,7 @@ describe('checkPuzzle', () => {
       ],
       {numInPage: 85},
     );
-    const {sdk, ctx} = setup([...grid(), flick, scribble]);
+    const {sdk, ctx} = setup([...unsolved(), flick, scribble]);
     await checkPuzzle(ctx);
     const [nums] = sdk.batchUpdatePageElements.mock.calls[0];
     expect(nums).toEqual([84]);
@@ -470,7 +542,7 @@ describe('checkPuzzle', () => {
       });
       const unnumbered = dotAt(check.left + 80, check.top + 60, {numInPage: 0});
       const {sdk, ctx} = setup([
-        ...grid(),
+        ...unsolved(),
         dense,
         straddling,
         otherLayer,
@@ -497,8 +569,8 @@ describe('checkPuzzle', () => {
           },
         },
       };
-      const {sdk, ctx} = setup([...grid(), broken]);
-      expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
+      const {sdk, ctx} = setup([...unsolved(), broken]);
+      expect(await checkPuzzle(ctx)).toMatch(/1 empty square/);
       expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
     });
 
@@ -517,7 +589,7 @@ describe('checkPuzzle', () => {
         },
       };
       return [
-        ...grid(),
+        ...unsolved(),
         oldMark,
         dotAt(check.left + 100, check.top + 60, {numInPage: 80}),
       ];
@@ -555,7 +627,7 @@ describe('checkPuzzle', () => {
 
   it("doesn't touch the page if the note changed while checking", async () => {
     let calls = 0;
-    const {sdk, ctx} = setup(grid(), {
+    const {sdk, ctx} = setup(unsolved(), {
       getCurrentFilePath: async () =>
         ok(++calls > 1 ? '/storage/emulated/0/Note/Diary.note' : NOTE),
     });
@@ -569,6 +641,126 @@ describe('checkPuzzle', () => {
     const sdk = fakeSdk();
     expect(await checkPuzzle(testContext(sdk))).toMatch(/not a puzzle/);
     expect(sdk.getElements).not.toHaveBeenCalled();
+  });
+});
+
+describe('a solved grid is printed (owner, 2026-12-09)', () => {
+  const white = layout.page.cells.length;
+
+  it("isn't read again: a second CHECK asks nothing, writes nothing and says it's solved", async () => {
+    const {sdk, ctx, page} = livePage(grid());
+    expect(await checkPuzzle(ctx)).toMatch(/printed in the grid/);
+    const reads = sdk.recognize.mock.calls.length;
+    const asked = sdk.confirm.mock.calls.length;
+    const writes = sdk.batchUpdatePageElements.mock.calls.length;
+    const msg = await checkPuzzle(ctx);
+    expect(msg).toBe('Solved! Every square is right.');
+    expect(sdk.recognize.mock.calls.length).toBe(reads);
+    expect(sdk.confirm.mock.calls.length).toBe(asked);
+    expect(sdk.batchUpdatePageElements.mock.calls.length).toBe(writes);
+    expect(letterPics(page)).toHaveLength(white);
+    expect(ctx.lines().join('\n')).toMatch(
+      /"printed":\{"before":\d+,"now":null\}/,
+    );
+  });
+
+  it('ignores ink written over a printed letter, even with the saved game gone', async () => {
+    const {sdk, ctx, page, store} = livePage(grid());
+    await checkPuzzle(ctx);
+    store.states.clear();
+    page.push(strokeIn(layout.page.cells[0].rect, {tag: 'X'}));
+    const reads = sdk.recognize.mock.calls.length;
+    const asked = sdk.confirm.mock.calls.length;
+    expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
+    expect(sdk.recognize.mock.calls.length).toBe(reads);
+    expect(sdk.confirm.mock.calls.length).toBe(asked);
+  });
+
+  it('leaves ink outside the grid', async () => {
+    const box = layout.clueBoxes['1A'];
+    const margin = strokeWithPoints([
+      {x: 40, y: 700},
+      {x: 60, y: 900},
+    ]);
+    const onClue = strokeWithPoints([
+      {x: box.right + 20, y: box.top + 10},
+      {x: box.right + 300, y: box.top + 12},
+    ]);
+    const strokes = grid();
+    const {ctx, page} = livePage([...strokes, margin, onClue]);
+    expect(await checkPuzzle(ctx)).toMatch(/printed in the grid/);
+    expect(page).toContain(margin);
+    expect(page).toContain(onClue);
+    expect(page.some(e => strokes.includes(e as Tagged))).toBe(false);
+  });
+
+  it("keeps the ink when the letters can't be printed", async () => {
+    let calls = 0;
+    const strokes = grid();
+    const {ctx, page} = livePage(strokes, {
+      getCurrentFilePath: async () =>
+        ok(++calls > 1 ? '/storage/emulated/0/Note/Diary.note' : NOTE),
+    });
+    const msg = await checkPuzzle(ctx);
+    expect(msg).toMatch(/^Solved!/);
+    expect(msg).toMatch(
+      /Couldn't print the answers in the grid; your ink is still there/,
+    );
+    expect(strokes.every(st => page.includes(st))).toBe(true);
+    expect(letterPics(page)).toHaveLength(0);
+  });
+
+  it('prints nothing when a letter picture fails, and keeps the ink', async () => {
+    let n = 0;
+    const strokes = grid();
+    const {ctx, page} = livePage(strokes, {
+      createPictureElement: async (path: string, rect: unknown) =>
+        ++n === 5
+          ? fail(102, `couldn't open ${path}`)
+          : ok({uuid: 'p', type: 200, picture: {picturePath: path, rect}}),
+    });
+    const msg = await checkPuzzle(ctx);
+    expect(msg).toMatch(/Couldn't print the answers/);
+    expect(strokes.every(st => page.includes(st))).toBe(true);
+    // The code only: the message names the file.
+    expect(ctx.lines().join('\n')).toMatch(/letter picture failed \(102\)/);
+    expect(ctx.lines().join('\n')).not.toMatch(/xletter-/);
+  });
+
+  it('prints again over a print that only partly landed, without doubling letters', async () => {
+    const strokes = grid();
+    const {ctx, page} = livePage(strokes);
+    // Two squares printed (a print that didn't all land), their ink gone.
+    const done = layout.page.cells.slice(0, 2);
+    for (const c of done) {
+      const i = page.findIndex(
+        e => strokes.includes(e as Tagged) && (e as Tagged).tag === c.expected,
+      );
+      page.splice(i, 1);
+      page.push({
+        uuid: `old-${c.id}`,
+        type: 200,
+        layerNum: 0,
+        numInPage: 900 + page.length,
+        picture: {picturePath: '/x.png', rect: printedLetterRect(c.rect)},
+      });
+    }
+    const msg = await checkPuzzle(ctx);
+    expect(msg).toMatch(/^Solved!/);
+    expect(msg).toMatch(/printed in the grid/);
+    expect(letterPics(page)).toHaveLength(white);
+    expect(ctx.lines().join('\n')).toMatch(/"printed":2/);
+  });
+
+  it("names the letters' pictures by content only", async () => {
+    const {ctx, sdk} = livePage(grid());
+    await checkPuzzle(ctx);
+    const paths = sdk.createPictureElement.mock.calls.map(([p]) => p as string);
+    expect(paths.every(p => /\/xletter-[0-9a-f]{10}\.png$/.test(p))).toBe(true);
+    // One picture per letter of the alphabet used, drawn once each.
+    const letters = new Set(layout.page.cells.map(c => c.expected));
+    expect(new Set(paths).size).toBe(letters.size);
+    expect(ctx.lines().join('\n')).not.toMatch(/TOKEN|ALIVE|SPAS|TENT/);
   });
 });
 
@@ -699,52 +891,15 @@ describe('marks already on the page', () => {
     expect(d.missBy).toEqual([3]);
   });
 
-  /** A page that keeps what is written to it, as the note does. */
-  function livePage(strokes: Tagged[]) {
-    const page: ElementLike[] = [];
-    let next = 1000;
-    const sdk = fakeSdk({
-      ...onPuzzle,
-      getElements: async () => ok([...strokes, ...page]),
-      recognize: byTags,
-      createGeometryElement: async (spec: GeometrySpec) =>
-        ok({
-          uuid: `geo${next}`,
-          type: 700,
-          thickness: spec.penWidth,
-          geometry: {...spec},
-        }),
-      insertPageElements: async (els: ElementLike[]) => {
-        for (const e of els) {
-          page.push({...e, layerNum: 0, numInPage: next++});
-        }
-        return ok(true);
-      },
-      batchUpdatePageElements: async (nums: number[], els: ElementLike[]) => {
-        const gone = new Set(nums);
-        page.splice(
-          0,
-          page.length,
-          ...page.filter(e => !gone.has(e.numInPage as number)),
-        );
-        for (const e of els) {
-          page.push({...e, layerNum: 0, numInPage: next++});
-        }
-        return ok(true);
-      },
-    });
-    return {sdk, ctx: testContext(sdk), page};
-  }
-
   it('a second CHECK of the same grid writes nothing; a change writes only its marks', async () => {
-    const strokes = grid();
+    const strokes = unsolved();
     const {sdk, ctx, page} = livePage(strokes);
-    expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
-    const first = page.length;
+    expect(await checkPuzzle(ctx)).toMatch(/1 empty square/);
+    const first = page.length - strokes.length;
     expect(sdk.insertPageElements).toHaveBeenCalledTimes(1);
 
     const calls = (sdk.recognize as jest.Mock).mock.calls.length;
-    expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
+    expect(await checkPuzzle(ctx)).toMatch(/1 empty square/);
     expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
     expect(ctx.lines().join('\n')).toContain(
       `marks: unchanged (${first} kept)`,
@@ -764,7 +919,8 @@ describe('marks already on the page', () => {
       pts.map(p => ({x: p.x + 3, y: p.y + 2})),
     ).stroke;
     const msg = await checkPuzzle(ctx);
-    expect(msg).toMatch(/8 of 10 entries right/);
+    expect(msg).toMatch(/entries right/);
+    expect(msg).toMatch(/5A read TXLES/);
     const [[removed, added]] = (sdk.batchUpdatePageElements as jest.Mock).mock
       .calls;
     expect(removed.length).toBeLessThan(first / 2);
@@ -1033,7 +1189,7 @@ describe('CHECK reads Down entries as rows (M1.3, from P7)', () => {
     expect(log).toMatch(/couldn't be put back.*reading columns from here on/);
     expect(log).toContain('2D as a column: mapped');
     expect(msg).toMatch(/Solved!|entries right/);
-    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled(); // first marks: insert
+    expect(sdk.recognize).toHaveBeenCalled();
   });
 
   it("reads columns when setRange can't be learnt on scratch strokes", async () => {

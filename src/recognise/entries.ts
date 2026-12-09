@@ -180,6 +180,11 @@ export interface CellReadings {
   across?: string;
   down?: string;
   single?: string;
+  /**
+   * The letter was printed when the grid was solved: it counts as the
+   * answer (`across`) and isn't read or shown to confirm.
+   */
+  printed?: boolean;
 }
 
 export interface CellVerdict {

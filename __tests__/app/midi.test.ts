@@ -866,10 +866,12 @@ describe('switching the Midi clue list (one list at a time)', () => {
     const {ctx, live} = onMidi(strokes);
     await switchClues(ctx, 'down');
     expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
-    expect(pictures(live.els)).toEqual([
-      layout.cluePanel!.rect,
-      layout.cluePanel!.tabs.down.rect,
-    ]);
+    // The Down list and its tab, and the answer printed in every square.
+    const cp = layout.cluePanel!;
+    const all = pictures(live.els);
+    expect(all).toHaveLength(2 + layout.page.cells.length);
+    expect(all).toEqual(expect.arrayContaining([cp.rect, cp.tabs.down.rect]));
+    expect(live.els.some(e => strokes.includes(e as any))).toBe(false);
     // Ticks (two lines each) only in the Down list's boxes.
     const downBoxes = puzzle.entries
       .filter(e => e.direction === 'down')
@@ -888,6 +890,12 @@ describe('switching the Midi clue list (one list at a time)', () => {
         ),
     );
     expect(ticks.length).toBe(2 * downBoxes.length);
+    // A tab switch leaves the printed letters alone.
+    expect(await switchClues(ctx, 'across')).toBe('');
+    expect(pictures(live.els)).toHaveLength(2 + layout.page.cells.length);
+    expect(pictures(live.els)).toEqual(
+      expect.arrayContaining([cp.rect, cp.tabs.across.rect]),
+    );
   });
 
   it('does nothing on a Midi page that prints every clue (version 1)', async () => {

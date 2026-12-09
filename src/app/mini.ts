@@ -37,9 +37,12 @@ import {
   type Size,
 } from '../layout/geometry';
 import {
+  gridRect,
   MIDI_TAB_ZONES,
   miniLayout,
   overlayLayout,
+  printedLetterRect,
+  PRINTED_LETTER_FILL,
   type CluePanel,
   type MidiFixed,
   type MiniLayout,
@@ -76,6 +79,7 @@ import {
 } from '../recognise/resilient';
 import {GLYPH_SETS} from '../assets/glyphs.generated';
 import {encodeBase64} from '../render/base64';
+import {capitalCanvas} from '../render/capital';
 import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
@@ -205,6 +209,8 @@ export interface ReadResult {
   /** Recognition calls that failed, by error code. */
   failures: Record<string, number>;
   ms: number;
+  /** Squares whose letter was printed when the grid was solved (not read). */
+  printed: number;
 }
 
 /** Strokes smaller than this in both directions are dots (e.g. a stray pen tap). */
@@ -301,11 +307,18 @@ export async function readSquares(
       boxes.push({index: i, bounds: px});
     }
     const assignment = assignStrokes(boxes, w.layout.page.cells);
+    // A square printed when the grid was solved counts as its answer; ink
+    // written over it later isn't read.
+    const printed = printedSquares(w, infos);
+    for (const k of printed) {
+      assignment.byCell.delete(k);
+    }
     ctx.log.info(TAG, `read ${strokeIdx.length} strokes (frame ${frame})`, {
       cellsWithInk: assignment.byCell.size,
       dotsIgnored: dots,
       unassigned: assignment.unassigned.length,
       ambiguous: assignment.ambiguous.length,
+      ...(printed.size > 0 ? {printed: printed.size} : {}),
     });
 
     let calls = 0;
@@ -533,6 +546,16 @@ export async function readSquares(
         count: reused,
       });
     }
+    for (const c of whiteCells(w.puzzle)) {
+      const k = cellKey(c);
+      if (printed.has(k)) {
+        readings[k] = {
+          hasInk: true,
+          across: w.puzzle.solution[c.row][c.col],
+          printed: true,
+        };
+      }
+    }
     return {
       readings,
       entryText,
@@ -542,6 +565,7 @@ export async function readSquares(
       calls,
       failures,
       ms: ctx.now() - t0,
+      printed: printed.size,
     };
   } finally {
     ctx.sdk.recycle(elements);
@@ -624,6 +648,187 @@ export function isPanelPicture(w: PuzzlePage, i: ElementInfo): boolean {
   );
 }
 
+/** Each white square's printed-letter rect, by cell key. */
+function letterRects(w: PuzzlePage): [string, Rect][] {
+  return whiteCells(w.puzzle).flatMap(c => {
+    const cell = w.layout.cellRects[c.row]?.[c.col];
+    return cell
+      ? [[cellKey(c), printedLetterRect(cell)] as [string, Rect]]
+      : [];
+  });
+}
+
+/**
+ * The squares holding our printed letter (a solved grid), found by
+ * position: the note keeps its own copy of a picture.
+ */
+export function printedSquares(
+  w: PuzzlePage,
+  infos: readonly ElementInfo[],
+): Set<string> {
+  const pics = infos.filter(
+    i =>
+      i.type === ELEMENT_TYPE.picture &&
+      i.bounds !== null &&
+      (i.numInPage ?? 0) >= 1 &&
+      (i.layer === undefined || i.layer === 0),
+  );
+  const out = new Set<string>();
+  if (pics.length === 0) {
+    return out;
+  }
+  for (const [k, r] of letterRects(w)) {
+    if (pics.some(i => sameRect(i.bounds as Rect, r))) {
+      out.add(k);
+    }
+  }
+  return out;
+}
+
+/** One of our printed letters (with printedSquares' rules). */
+function isPrintedLetter(w: PuzzlePage, i: ElementInfo): boolean {
+  return printedSquares(w, [i]).size > 0;
+}
+
+const letterPaths = new Map<string, string>();
+
+/**
+ * A printed letter's picture: a black capital on white (see-through on the
+ * page, so the square's number and lines show), drawn on the device once
+ * and kept. Its name is its content only: it mustn't say which letter it is
+ * (shared storage).
+ */
+async function printedLetterPng(
+  ctx: ProbeContext,
+  letter: string,
+  size: Size,
+): Promise<string> {
+  const k = `${letter}-${size.width}x${size.height}`;
+  const hit = letterPaths.get(k);
+  if (hit && (await ctx.files.exists(hit))) {
+    return hit;
+  }
+  glyphs ??= new GlyphLibrary(GLYPH_SETS);
+  const c = capitalCanvas(glyphs, letter, size, {
+    fill: PRINTED_LETTER_FILL,
+    ink: 0,
+    background: 0xff,
+  });
+  const png = encodeGreyAsRgbPng(c.pixels, c.width, c.height, c.changed);
+  const root = ctx.files.externalRoot;
+  const path = `${templateDir(root)}/xletter-${contentId10(png)}.png`;
+  if (!(await ctx.files.exists(path))) {
+    await ctx.files.mkdir(templateDir(root));
+    await ctx.files.writeBase64(path, encodeBase64(png));
+  }
+  letterPaths.set(k, path);
+  return path;
+}
+
+/** For tests: forget the printed letters' pictures made so far. */
+export function clearLetterCache(): void {
+  letterPaths.clear();
+}
+
+/** The answer's letters as pictures, one per square. All or nothing. */
+async function createLetters(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+): Promise<ElementLike[]> {
+  const out: ElementLike[] = [];
+  try {
+    for (const [k, rect] of letterRects(w)) {
+      const [row, col] = k.split('-').map(Number);
+      ctx.state.heartbeat(ctx.now());
+      const path = await printedLetterPng(ctx, w.puzzle.solution[row][col], {
+        width: rect.right - rect.left,
+        height: rect.bottom - rect.top,
+      });
+      const el = await ctx.sdk.createPictureElement(path, rect, w.page);
+      if (!el.ok) {
+        // The code only: a message could name the file.
+        ctx.log.warn(TAG, `letter picture failed (${el.code ?? '-'})`);
+        ctx.sdk.recycle(out);
+        return [];
+      }
+      out.push(el.value);
+    }
+  } catch (e) {
+    ctx.log.warn(TAG, `letters: ${e instanceof Error ? e.name : 'error'}`);
+    ctx.sdk.recycle(out);
+    return [];
+  }
+  return out;
+}
+
+const union = (a: Rect, b: Rect): Rect => ({
+  left: Math.min(a.left, b.left),
+  top: Math.min(a.top, b.top),
+  right: Math.max(a.right, b.right),
+  bottom: Math.max(a.bottom, b.bottom),
+});
+
+/**
+ * A solved grid: prints the answer in every square and takes the owner's
+ * ink in the grid off the page, with the marks, in one write. Then a write
+ * of the hairline alone redraws the page (a write that removes strokes
+ * redraws only their patch).
+ */
+async function printAnswer(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  marks: MarkSpec[],
+  shown: 'across' | 'down',
+  removeTicks: readonly InkStroke[],
+): Promise<MarksOutcome> {
+  const grid = gridRect(w.layout);
+  const base = tickTarget(w);
+  const target: MarksTarget = {
+    ...base,
+    // Letters left by a print that didn't all land are replaced.
+    isOurs: i => base.isOurs(i) || isPrintedLetter(w, i),
+    ink: base.ink ? union(base.ink, grid) : grid,
+    inkAnyLength: true,
+  };
+  const inGrid = (s: InkStroke) => {
+    const x = (s.bounds.left + s.bounds.right) / 2;
+    const y = (s.bounds.top + s.bounds.bottom) / 2;
+    return x >= grid.left && x < grid.right && y >= grid.top && y < grid.bottom;
+  };
+  const outcome = await writeMarks(
+    ctx,
+    target,
+    async () => {
+      const letters = await createLetters(ctx, w);
+      if (letters.length === 0) {
+        return [];
+      }
+      const rest = await createPageMarks(ctx, w, marks, shown);
+      if (rest.length === 0) {
+        ctx.sdk.recycle(letters);
+        return [];
+      }
+      return [...letters, ...rest];
+    },
+    {
+      removeInk: removeTicks,
+      removeInkWhere: inGrid,
+      keepSame: true,
+      verify: true,
+    },
+  );
+  if (outcome === 'done' || outcome === 'unverified') {
+    const again = await writeMarks(
+      ctx,
+      hairlineTarget(w),
+      () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+      {keepDots: true},
+    );
+    ctx.log.info(TAG, 'page redrawn', {after: 'printing', again});
+  }
+  return outcome;
+}
+
 /**
  * Which list a Midi page shows now: on version 3 pages, the list whose tab
  * carries the chosen tab's picture (Across if none). Version 2 pages always
@@ -671,8 +876,8 @@ async function panelPictures(
     let path = panelPaths.get(k);
     if (!path || !(await ctx.files.exists(path))) {
       ctx.state.heartbeat(ctx.now());
-      panelGlyphs ??= new GlyphLibrary(GLYPH_SETS);
-      const c = renderLayout(overlayLayout(shapes, rect), panelGlyphs);
+      glyphs ??= new GlyphLibrary(GLYPH_SETS);
+      const c = renderLayout(overlayLayout(shapes, rect), glyphs);
       const png = encodeGreyAsRgbPng(c.pixels, c.width, c.height, c.changed);
       const root = ctx.files.externalRoot;
       path = `${templateDir(root)}/mpanel-${contentId10(png)}.png`;
@@ -693,7 +898,8 @@ async function panelPictures(
   return out;
 }
 
-let panelGlyphs: GlyphLibrary | null = null;
+/** The page's fonts, loaded once: the Midi's lists and printed letters. */
+let glyphs: GlyphLibrary | null = null;
 
 /** Geometry marks, plus the Down list's pictures when Down is on show. */
 async function createPageMarks(
@@ -1720,7 +1926,8 @@ export function readGrid(
         continue;
       }
       const reading = readings[cellKey({row: r, col: c})];
-      inked ||= reading?.hasInk ?? false;
+      // A printed letter isn't the owner's ink to confirm.
+      inked ||= (reading?.hasInk ?? false) && !reading?.printed;
       cells.push(shownLetter(reading));
       const a = reading?.across;
       const d = reading?.down;
@@ -1817,17 +2024,29 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
       );
     }
   }
+  // Solved: the answer is printed and the ink goes (owner, 2026-12-09),
+  // unless it's printed already.
+  const toPrint = result.solved && read.printed < whiteCells(w.puzzle).length;
+  const marks = marksFor(
+    w.puzzle,
+    w.layout,
+    result,
+    revealed,
+    onShow,
+    ticks?.ticked,
+  );
   // Without a read of the page, writing would forget the owner's ticks.
-  const marked =
-    ticking && !ticks
-      ? false
-      : await replaceMarks(
-          ctx,
-          w,
-          marksFor(w.puzzle, w.layout, result, revealed, onShow, ticks?.ticked),
-          onShow,
-          ticks?.harvest,
-        );
+  let printed: MarksOutcome | 'not tried' | null = null;
+  let marked: boolean;
+  if (ticking && !ticks) {
+    marked = false;
+    printed = toPrint ? 'not tried' : null;
+  } else if (toPrint) {
+    printed = await printAnswer(ctx, w, marks, onShow, ticks?.harvest ?? []);
+    marked = printed === 'done' || printed === 'unverified';
+  } else {
+    marked = await replaceMarks(ctx, w, marks, onShow, ticks?.harvest);
+  }
   state.revealed = [...revealed];
   state.lastCheck = result;
   state.checks += 1;
@@ -1845,10 +2064,22 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     dots: read.dots,
     unassigned: read.unassigned,
     marked,
+    ...(read.printed > 0 || printed
+      ? {printed: {before: read.printed, now: printed}}
+      : {}),
     ...(ticks
       ? {ticked: ticks.ticked.size, tickStrokes: ticks.harvest.length}
       : {}),
   });
+  if (printed === 'done') {
+    return `${summary}\nYour answers are now printed in the grid.`;
+  }
+  if (printed === 'unverified') {
+    return `${summary}\n(Some printed letters may not have landed; tap CHECK again.)`;
+  }
+  if (printed !== null) {
+    return `${summary}\n(Couldn't print the answers in the grid; your ink is still there. Tap CHECK again.)`;
+  }
   return marked
     ? summary
     : `${summary}\n(Couldn't update the marks on the page.)`;

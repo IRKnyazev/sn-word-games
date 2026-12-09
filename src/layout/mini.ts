@@ -80,6 +80,52 @@ export const MIDI_TAB_ZONES: Zone[] = [
   },
 ];
 
+/**
+ * Where a solved grid's printed letter goes in its square (owner,
+ * 2026-12-09: "final submissions on all games to turn into printed
+ * text"): below the clue number and clear of the corner marks.
+ */
+export function printedLetterRect(cell: Rect): Rect {
+  const s = cell.right - cell.left;
+  return {
+    left: cell.left + Math.round(s * 0.15),
+    top: cell.top + Math.round(s * 0.22),
+    right: cell.right - Math.round(s * 0.15),
+    bottom: cell.bottom - Math.round(s * 0.06),
+  };
+}
+
+/** A printed letter's capital height, as a share of its rect. */
+export const PRINTED_LETTER_FILL = 0.6;
+
+/** The grid's outer edge (its squares, blocks included). */
+export function gridRect(layout: MiniLayout): Rect {
+  const rows = layout.cellRects;
+  const any = rows.flat().find((r): r is Rect => r !== null);
+  if (!any) {
+    return {left: 0, top: 0, right: 0, bottom: 0};
+  }
+  // Squares are the same size, so a block's place follows from any square.
+  const s = any.right - any.left;
+  const [row, col] = (() => {
+    for (let r = 0; r < rows.length; r++) {
+      const c = rows[r].indexOf(any);
+      if (c >= 0) {
+        return [r, c];
+      }
+    }
+    return [0, 0];
+  })();
+  const left = any.left - col * s;
+  const top = any.top - row * s;
+  return {
+    left,
+    top,
+    right: left + s * (rows[0]?.length ?? 0),
+    bottom: top + s * rows.length,
+  };
+}
+
 /** New Midi pages: one list at a time (owner's request, 2026-12-05). */
 export const MIDI_LAYOUT_VERSION = 3;
 
