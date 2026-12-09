@@ -271,7 +271,10 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
     // The Midi's panel is printed empty: lay the Across list into it (the
     // list on show is kept from then on). If the note isn't open yet, the
     // ACROSS tab does it.
-    const shown = await switchClues(ctx, 'across', {fresh: made});
+    const shown = await switchClues(ctx, 'across', {
+      fresh: made,
+      expectedPath: notePath,
+    });
     if (shown) {
       ctx.log.info(TAG, 'Across not laid in yet');
       lead += 'Tap ACROSS or DOWN to show the clues.\n';

@@ -465,6 +465,33 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(ctx.lines().join('\n')).not.toMatch(/took in/);
     });
 
+    it('waits for the device to report the new note open (build 1105: it still said the Mini)', async () => {
+      const {ctx, live, sdk} = onMidi();
+      const mini = `/storage/emulated/0/Document/Games/${DATE}/Mini.note`;
+      (sdk.getCurrentFilePath as jest.Mock)
+        .mockImplementationOnce(async () => ok(mini))
+        .mockImplementationOnce(async () => ok(mini));
+      expect(
+        await switchClues(ctx, 'across', {fresh: true, expectedPath: NOTE}),
+      ).toBe('');
+      expect(pictures(live.els)).toHaveLength(2);
+      expect(ctx.lines().join('\n')).toMatch(
+        /the note was reported open after \d+ ms \(3 reads\)/,
+      );
+    });
+
+    it('lays nothing in while another note is reported open, and says to tap a tab', async () => {
+      const {ctx, live, sdk} = onMidi();
+      (sdk.getCurrentFilePath as jest.Mock).mockImplementation(async () =>
+        ok(`/storage/emulated/0/Document/Games/${DATE}/Mini.note`),
+      );
+      expect(
+        await switchClues(ctx, 'across', {fresh: true, expectedPath: NOTE}),
+      ).toBe('Tap ACROSS or DOWN to show the clues.');
+      expect(live.els).toHaveLength(0);
+      expect(ctx.lines().join('\n')).toMatch(/wasn't reported open/);
+    });
+
     it('reads again when the tick strokes it read are gone at the write', async () => {
       const {ctx, live, sdk} = onMidi();
       expect(await switchClues(ctx, 'across')).toBe('');

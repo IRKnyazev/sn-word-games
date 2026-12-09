@@ -752,11 +752,25 @@ export async function switchClues(
      * out already: one read, no wait (build 1074: 1.2 s lost each time).
      */
     waited?: boolean;
+    /**
+     * The note just opened: switch only once the device reports it open
+     * (build 1105: just after opening a new Midi it still reported the
+     * Mini, so no list was laid in).
+     */
+    expectedPath?: string;
   } = {},
 ): Promise<string> {
+  const notYet = 'Tap ACROSS or DOWN to show the clues.';
+  if (opts.expectedPath && !(await waitForNote(ctx, opts.expectedPath))) {
+    return notYet;
+  }
   const w = await currentPuzzlePage(ctx);
   if (typeof w === 'string') {
     return w;
+  }
+  if (opts.expectedPath && w.path !== opts.expectedPath) {
+    ctx.log.info(TAG, 'switch: another note was read; not laid in');
+    return notYet;
   }
   if (!w.layout.cluePanel) {
     // An older Midi with every clue printed: nothing to switch.
@@ -818,6 +832,43 @@ export async function switchClues(
 }
 
 const written = (o: MarksOutcome) => o === 'done' || o === 'unverified';
+
+/** How long a note just opened may take to be reported open. */
+export const NOTE_OPEN_WAIT_MS = 2000;
+
+/**
+ * Back-to-back reads of the open note's path (no timer: a JS timer doesn't
+ * run while the plugin's view is closed) until it is `path`, for up to
+ * NOTE_OPEN_WAIT_MS.
+ */
+async function waitForNote(ctx: ProbeContext, path: string): Promise<boolean> {
+  const t0 = ctx.now();
+  let reads = 0;
+  for (;;) {
+    reads++;
+    const r = await ctx.sdk.getCurrentFilePath();
+    if (r.ok && r.value === path) {
+      if (reads > 1) {
+        ctx.log.info(
+          TAG,
+          `switch: the note was reported open after ${
+            ctx.now() - t0
+          } ms (${reads} reads)`,
+        );
+      }
+      return true;
+    }
+    if (ctx.now() - t0 >= NOTE_OPEN_WAIT_MS || reads >= 200) {
+      ctx.log.info(
+        TAG,
+        `switch: the note wasn't reported open after ${
+          ctx.now() - t0
+        } ms (${reads} reads)`,
+      );
+      return false;
+    }
+  }
+}
 
 type Shown =
   | {kind: 'written'; outcome: MarksOutcome; ticked?: number}
