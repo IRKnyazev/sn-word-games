@@ -5,6 +5,73 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-09 — Build 1105 results; Daily Puzzles; the clue line; answers printed when solved
+
+Evidence: the owner's answers to the speed checklist and
+log-session-2026-12-09-200411.txt. Owner: "3. over 20 seconds for midi
+from 5th december. 4. still slow around 20 seconds. 5. yes a cross is
+where expected with ticks staying correct otherwise. 6. yeah switching
+doesnt ruin marks (i dont think that my manual tick box indicating i have
+filled in a clue should use the same tick as a correct answer) 7. yes …
+9. yes amazing 10. yes … 11. short guesses can not be submitted." And:
+"on a new midi no clues are shown until i click across or down and i want
+final submissions on all games to turn into printed text. And i want my
+games to be moved to Documents/Games/Daily Puzzles/<date>."
+
+- **Measured:** a solved Midi CHECK took over 20 s: 11.7 s reading (20
+  recognition calls), and only 3 of 40 marks already on the page were
+  kept, so the write rewrote 37 (2.5 s on CHECK, 3.3 s on a tab switch).
+  The page's lines came back about a pixel off what was written.
+  **Decision:** a mark on the page counts as ours and kept when it is
+  within 2 px of the one wanted (same kind, pen and colour; a two-point
+  line either way round). A reading is kept in memory, keyed by the
+  note, page and the strokes' bounds and point counts, and reused while
+  that ink is unchanged; it is never saved or logged. A second CHECK
+  with nothing changed should now take a second or two. The first CHECK
+  of a full Midi still reads every Across answer (about 12 s).
+- **Found:** a new Midi showed no clues: the device still reported the
+  Mini open just after opening the Midi. **Decision:** the clues are laid
+  in once the device reports the new note open (up to 2 s of reads); if
+  it never does, the dialog says to tap ACROSS or DOWN.
+- **Decision (owner):** new games go in
+  `Document/Games/Daily Puzzles/<date>/`. Games already in
+  `Document/Games/<date>/` or `Note/SupernotePuzzles/` stay where they are
+  and still open from Play ("Leave them"); a day folder moved by hand into
+  Daily Puzzles is found too.
+- **Decision (owner: "Line through the clue … But i should be able to
+  undo it"):** a Midi clue the owner ticks in its box now gets a grey line
+  through its number and text, one per printed line, instead of a grey
+  tick in the box. The box stays free for CHECK's tick or cross, and both
+  can show. Ticking the box again, or erasing the line, unticks it. The
+  line is measured with the glyphs the list is drawn with. A grey tick
+  left in a box by build 1105 still counts and is redrawn as a line (one
+  under CHECK's tick in a box is not: rare, and the owner doesn't expect
+  to update mid-game).
+- **Decision (owner: "When solved"):** once CHECK finds every square
+  right (Mini, Midi) or the answer right (Minute Cryptic), the answer is
+  printed and the owner's ink in the grid or boxes is taken off, in the
+  same write as the marks; then a write of the hairline alone redraws the
+  page. Ink elsewhere stays (the Minute Cryptic reaches less far above
+  the boxes, so an underlined definition stays).
+  - Crosswords: a black capital per square, below its clue number and
+    clear of the reveal triangle, white (see-through) around it.
+  - Minute Cryptic: the owner's letters in black, 6 px inside their boxes
+    and the same size as a revealed letter; revealed letters stay grey on
+    their boxes. CHECK and REVEAL tell the two apart by position.
+  - A printed square or box counts as its answer and isn't read again:
+    a later CHECK reads and asks nothing, even with the saved game gone
+    or ink written over it. REVEAL on a printed Minute Cryptic says it's
+    solved. A print that only partly landed is done again without
+    doubling letters.
+  - If the letters can't be made or the note changed, nothing is printed,
+    the ink stays, the usual marks still go on, and the dialog says so.
+  - Pictures are named by content only (`xletter-`, `mcletter-`); logs
+    give counts (`printed`), never letters.
+- **To measure:** the solving CHECK's time on a Midi (the write reads the
+  grid's strokes in full to take them off); that the screen shows the
+  letters and no ink; a second CHECK's time.
+- **Still open:** what the owner meant by "Added ultra code".
+
 ## 2026-12-09 — Wordle: a checked guess is printed; titles and updates
 
 Owner: "i want worlde submissions to change to inserted text (the same way

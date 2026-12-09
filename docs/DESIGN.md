@@ -179,10 +179,10 @@ Requires firmware Chauvet **3.30.45 or later**; developed on 3.31.45.
 
 | Game | Template shows | You do | CHECK does | Phase |
 |---|---|---|---|---|
-| Mini / Midi | Grid, clues (the Midi: one list at a time, ACROSS / DOWN tabs) | Write letters; tick clues with the pen (the Midi's ticks follow the list) | Reads squares; asks "Is this what you wrote?"; ✓/✗ per word; REVEAL square/word/all | M1–M2; Midi after M3 |
+| Mini / Midi | Grid, clues (the Midi: one list at a time, ACROSS / DOWN tabs) | Write letters; tick clues with the pen (the Midi's ticks follow the list, shown as a grey line through the clue) | Reads squares; asks "Is this what you wrote?"; ✓/✗ per word; REVEAL square/word/all; solved: the answer printed, the ink taken off | M1–M2; Midi after M3 |
 | Wordle | Legend, 6 rows × 5 squares, keyboard, CHECK, REVEAL | Write a guess per row, tap CHECK | Reads each row, scores it (no word list), shades squares and tried keys with grey pictures; REVEAL shows the answer on screen | M3 |
 | Crossword | Grid page + clues page | Same as Mini | Same | M4 |
-| Minute Cryptic | Clue + letter boxes + HINT | Write the answer | Check; hints one step at a time | after M3 (website's own data) |
+| Minute Cryptic | Clue + letter boxes + HINT | Write the answer | Check; hints one step at a time; right: the answer printed, the ink taken off | after M3 (website's own data) |
 | Connections | 4×4 words | Circle or tick 4 words, tap SUBMIT | Maps marks → words | M5 (or the plugin UI) |
 
 ## 5. Unknowns (answered by M0)
@@ -224,10 +224,11 @@ Not built yet; each needs its own plan and the owner's go-ahead.
 - **Every morning, download all of the games** without being asked. Needs
   a way to run on a schedule (the SDK has none we know of; to be found).
 - **Games in Documents: built in D.1 (2026-12-08).** One folder per day,
-  `Document/Games/<date>/Mini.note`, `Midi.note`, `Wordle.note`,
-  `Minute Cryptic.note`; older notes in `Note/SupernotePuzzles/` still
-  play. The Puzzles button also shows in the document reader. See
-  DECISIONS.
+  `Document/Games/Daily Puzzles/<date>/Mini.note`, `Midi.note`,
+  `Wordle.note`, `Minute Cryptic.note` (since 2026-12-09; before that
+  `Document/Games/<date>/`); older notes in either place, or in
+  `Note/SupernotePuzzles/`, still play. The Puzzles button also shows in
+  the document reader. See DECISIONS.
 - **Tie the games to the owner's NYT account**, so friends see the results.
   Needs the NYT's own requests for saving progress (captured from the web
   game by the owner), and sending the NYT-S token, which today's rule
