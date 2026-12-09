@@ -8,6 +8,7 @@ import {Logger, describeError} from './diag/logger';
 import type {ProbeContext} from './probes/context';
 import {openGameReveal, runCheck, runHint} from './app/games';
 import {switchClues} from './app/mini';
+import {createReadAhead} from './app/readahead';
 import {startupLine} from './probes/env';
 import {createMotionHandler} from './probes/p4';
 import {askFileAccess, runProbe} from './probes/runner';
@@ -120,12 +121,21 @@ export function start(): void {
         {ask: false},
       ),
   });
+  // Reads a crossword's finished words while the owner writes the next,
+  // so CHECK finds them read (app/readahead). After the taps: a tap claims
+  // itself first, and the read gives way to it.
+  const readAhead = createReadAhead(ctx);
   PluginManager.registerMotionListener(1, {
     onMsg: (msg: unknown) => {
       try {
         onMotion(msg as MotionLike);
       } catch (e) {
         log.error('motion', describeError(e));
+      }
+      try {
+        readAhead.onMotion(msg as MotionLike);
+      } catch (e) {
+        log.error('read-ahead', describeError(e));
       }
     },
   });

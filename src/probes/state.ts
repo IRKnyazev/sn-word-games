@@ -58,4 +58,27 @@ export class ProbeState {
   endTap(): void {
     this.tapSince = 0;
   }
+
+  /** Background work (reading ahead of CHECK) that every run stops first. */
+  private background: {stop: () => void; done: Promise<void>} | null = null;
+
+  /** Background work is running: `stop` asks it to end after its current step. */
+  runInBackground(stop: () => void, done: Promise<void>): void {
+    this.background = {stop, done};
+    const clear = () => {
+      if (this.background?.done === done) {
+        this.background = null;
+      }
+    };
+    done.then(clear, clear);
+  }
+
+  /** Stops background work and waits for it to end (at most one step). */
+  async quiet(): Promise<void> {
+    const b = this.background;
+    if (b) {
+      b.stop();
+      await b.done.catch(() => undefined);
+    }
+  }
 }

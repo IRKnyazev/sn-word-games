@@ -61,6 +61,11 @@ From the M0 probe (`docs/M0-RESULTS.md`):
 - After a pen tap, a plugin write is redrawn on screen only if a stroke was
   removed in it or a write before it (builds 1069 and 1073: the list written
   with the dot left, and the screen didn't change). Finger taps redraw.
+- The motion listener (`registerMotionListener`) gets every pen and finger
+  down, move and up, in notes and documents, with the view closed: page
+  buttons are found from it, and a crossword is read ahead of CHECK on
+  pen lifts (DECISIONS 2026-12-09). Untested: whether recognition while the
+  owner writes slows the pen.
 - **A JS timer (`setTimeout`) doesn't run while the plugin's view is
   closed**: a 150 ms wait took 75 s, until Puzzles was opened (build 1073).
   Wait by reading again instead. The SDK-call timeouts in `sdk/result.ts`

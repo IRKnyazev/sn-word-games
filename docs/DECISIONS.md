@@ -5,6 +5,36 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-09 — Reading a crossword ahead of CHECK
+
+Owner: "yeah can you make this faster? maybe a background read should be
+done every x time period so that it is already cached for check? i dont
+know if this is a good idea, just a suggestion." (About build 1107's first
+CHECK of a full Midi: 77 recognition calls, 38.9 s; a CHECK of ink
+already read took 1.1 s.)
+
+- **Found:** a read "every x time" can't run: a JS timer doesn't fire
+  while the plugin's view is closed (build 1073), and it is closed while
+  the owner writes. But every pen lift reaches the plugin, in any app,
+  through the motion listener that finds page-button taps.
+- **Decision:** on a Mini or Midi, when the pen lifts in a square that
+  shares no entry with the square of the lift before (the owner has moved
+  on to another word), the page is read as CHECK reads it and each
+  reading is kept in memory (the cache from build 1106). That read covers
+  only words with ink in every square, none through the square now being
+  written, and no square on its own in a word it leaves. CHECK then reads
+  only ink that changed since: with the grid read ahead, about one word.
+  - It gives way to everything else: a tap or a menu action stops it after
+    its current recognition call (about 0.6 s at most) and then runs; none
+    starts while a tap or run is going.
+  - Off a crossword note it looks at the open note at most every 30 s,
+    reads nothing and logs nothing. Its log lines are counts.
+  - Not known yet: whether reading while the owner writes slows the pen or
+    the screen. The device checklist asks.
+- **Rejected:** a timer (doesn't run); reading after every pen lift (a
+  word read again for each letter); reading only after an ACROSS/DOWN tap
+  (the Mini has none, and a grid solved on one list would get no help).
+
 ## 2026-12-09 — Build 1107 results; crossword REVEAL prints the letter in grey
 
 Evidence: log-session-2026-12-09-210412.txt and the owner: "it works

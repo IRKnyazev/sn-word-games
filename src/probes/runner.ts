@@ -65,6 +65,8 @@ export async function runProbe(
   fn: () => Promise<string>,
   opts: RunOptions = {},
 ): Promise<RunResult> {
+  // Reading ahead of CHECK gives way: it ends after its current read.
+  await ctx.state.quiet();
   const token = ctx.state.tryBegin(name, ctx.now());
   if (token === null) {
     return {

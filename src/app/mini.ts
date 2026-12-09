@@ -275,10 +275,38 @@ async function learnRows(
  * could change its verdict (see needsSingle and judgeCell: Across > Down >
  * the square alone).
  */
+/** How a read ahead of CHECK (app/readahead) runs readSquares. */
+export interface ReadOptions {
+  /** Asked before each recognition: true stops the read (READ_STOPPED). */
+  stop?: () => boolean;
+  /**
+   * Reading ahead: only entries with ink in every square, none through
+   * `writing` (the square of the last pen lift: its word is being
+   * written), and no square read on its own in an entry left unread. What
+   * is read is kept for CHECK; CHECK itself reads everything.
+   */
+  ahead?: {writing: string | null};
+}
+
+/** What readSquares returns when `stop` stopped it. */
+export const READ_STOPPED = 'Reading stopped.';
+
+const STOP = Symbol('stop');
+
 export async function readSquares(
   ctx: ProbeContext,
   w: PuzzlePage,
+  opts: ReadOptions = {},
 ): Promise<ReadResult | string> {
+  const ahead = opts.ahead;
+  // Reading ahead: the squares of entries left for CHECK.
+  const left = new Set<string>();
+  // Between reads only: a Down entry's moved copies are always put back.
+  const halt = () => {
+    if (opts.stop?.()) {
+      throw STOP;
+    }
+  };
   const t0 = ctx.now();
   const elRes = await ctx.sdk.getElements(w.page, w.path);
   if (!elRes.ok) {
@@ -465,6 +493,14 @@ export async function readSquares(
         continue;
       }
       if (
+        ahead &&
+        (!hasInk.every(Boolean) ||
+          (ahead.writing !== null && keys.includes(ahead.writing)))
+      ) {
+        keys.forEach(k => left.add(k));
+        continue;
+      }
+      if (
         e.direction === 'down' &&
         e.cells.every((c, i) =>
           acrossDecides(readings[keys[i]], w.puzzle.solution[c.row][c.col]),
@@ -501,6 +537,7 @@ export async function readSquares(
       // letters with no word context); the column if the row doesn't map.
       let used: {text: string; partial: boolean} | null = null;
       let mapped: (string | null)[] | null = null;
+      halt();
       if (e.direction === 'down') {
         const row = await readAsRow(keys);
         if (row) {
@@ -514,6 +551,7 @@ export async function readSquares(
       }
       if (!used) {
         const key = keyOf(e.direction, keys);
+        halt();
         const r = kept(key) ?? keep(key, await run(keys.flatMap(strokesOf)));
         mapped = mapOf(r);
         logRead(e.direction === 'down' ? ' as a column' : '', r, mapped);
@@ -543,7 +581,11 @@ export async function readSquares(
       }
     }
     for (const k of needSingle) {
+      if (left.has(k)) {
+        continue;
+      }
       const key = keyOf('single', [k]);
+      halt();
       const r = kept(key) ?? keep(key, await run(strokesOf(k)));
       const t = letterTokens(r.text);
       readings[k].single = t.length === 1 ? t[0] : undefined;
@@ -579,6 +621,11 @@ export async function readSquares(
       printed: printed.size,
       greyLetters: [...letters.grey],
     };
+  } catch (e) {
+    if (e === STOP) {
+      return READ_STOPPED;
+    }
+    throw e;
   } finally {
     ctx.sdk.recycle(elements);
   }
