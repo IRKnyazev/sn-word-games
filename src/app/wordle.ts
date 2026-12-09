@@ -5,20 +5,22 @@
  *   copy wins; it holds the answer), a page drawn on the device, a note
  *   "Wordle - YYYY-MM-DD".
  * - CHECK reads each written row as a word (rows read well; M1/M2), falls
- *   back to reading squares alone, scores the rows (src/games/wordle.ts) and
- *   shades squares with grey tiles (owner's choice, 2026-11-29), and the
- *   keyboard's keys by the letters tried (M3.2). No guess is refused
- *   (owner's choice): the dialog shows what was read.
+ *   back to reading squares alone, scores the rows (src/games/wordle.ts),
+ *   prints each scored guess in its squares on the square's grey and takes
+ *   the owner's ink out (owner, 2026-12-08: a checked guess can't be
+ *   changed), and shades the keyboard's keys by the letters tried (M3.2).
+ *   No guess is refused (owner's choice): the dialog shows what was read.
  * - Logs never contain the answer or the guesses: only counts and timings.
  */
 import {GLYPH_SETS} from '../assets/glyphs.generated';
-import {WORDLE_TILES} from '../assets/templates.generated';
 import {anchorMark} from '../games/mini';
+import type {InkStroke} from '../games/ticks';
 import {
   judgeWordle,
   keyStates,
   wordleSummary,
   WORD_LENGTH,
+  type LetterScore,
   type RowReading,
   type WordleResult,
 } from '../games/wordle';
@@ -28,6 +30,7 @@ import {containsRect, outset, type Rect, type Size} from '../layout/geometry';
 import {MANTA_PAGE} from '../layout/page';
 import {
   keyImageLayout,
+  TILE_GREY,
   WORDLE_LAYOUT_VERSION,
   wordleLayout,
   type KeyState,
@@ -39,7 +42,6 @@ import {FeedError, longDate} from '../nyt/mini';
 import {parseWordleFeed} from '../nyt/wordle';
 import type {ProbeContext} from '../probes/context';
 import {describeAll, type ElementInfo} from '../probes/elements';
-import {ensurePng} from '../probes/note';
 import {loadOrRecoverWordle} from '../puzzles/recover';
 import {keepWordleFeed, loadWordle} from '../puzzles/repository';
 import {
@@ -54,13 +56,14 @@ import {
 } from '../recognise/resilient';
 import {recognisedText} from '../recognise/text';
 import {encodeBase64} from '../render/base64';
+import {capitalCanvas} from '../render/capital';
 import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
 import {gameNoteOf, gameNotePath, localDate, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
-import {emptyState, type PuzzleState} from '../state/store';
+import type {PuzzleState} from '../state/store';
 import {setRoute} from '../ui/route';
 import {askToConfirm, stoppedMessage} from './confirm';
 import {
@@ -70,6 +73,7 @@ import {
   resetState,
   scanMarks,
   writeMarks,
+  type MarksOutcome,
   type MarksTarget,
 } from './mini';
 import {
@@ -80,12 +84,6 @@ import {
 } from './notes';
 
 const TAG = 'wordle';
-
-/**
- * Solid tiles (the P6 greys). P10 on the Manta (M3.2): ink stays on top of
- * any picture, written before or after, so see-through tiles gain nothing.
- */
-export const WORDLE_TILE_STYLE: 'clear' | 'solid' = 'solid';
 
 /** Where today's Wordle note goes (Document/Games/<date>/Wordle.note). */
 export function wordleNotePath(date: string, root: string): string {
@@ -285,6 +283,17 @@ export async function currentWordlePage(
 export interface RowsRead {
   readings: RowReading[];
   /**
+   * Rows printed by an earlier CHECK: our pictures on all five squares and
+   * the word the owner confirmed for the row. Read from the saved game, not
+   * the page: ink written there since is left out.
+   */
+  printed: boolean[];
+  /**
+   * Rows with our pictures on all five squares but no saved word (the saved
+   * game was lost): read as empty, and their pictures are left as they are.
+   */
+  unknownPrinted: number[];
+  /**
    * Our pictures on the page; for one, the folder the note reports and
    * whether it kept our file name (never the name: a key's would show a
    * letter's state).
@@ -296,10 +305,15 @@ export interface RowsRead {
   ms: number;
 }
 
-/** Reads every row: as a word first, square by square if that doesn't fit. */
+/**
+ * Reads every row: as a word first, square by square if that doesn't fit.
+ * A row printed by an earlier CHECK isn't read: its word is the one the
+ * owner confirmed (`confirmed`, the saved game's "rowN" words).
+ */
 export async function readRows(
   ctx: ProbeContext,
   w: WordlePage,
+  confirmed: Readonly<Record<string, string>> = {},
 ): Promise<RowsRead | string> {
   const t0 = ctx.now();
   const elRes = await ctx.sdk.getElements(w.page, w.path);
@@ -309,6 +323,18 @@ export async function readRows(
   const elements = elRes.value;
   try {
     const infos = await describeAll(elements);
+    const pictured = new Set(
+      Object.entries(w.layout.tileRects)
+        .filter(([, rect]) =>
+          infos.some(
+            i =>
+              isOurPicture(w, i) &&
+              i.bounds !== null &&
+              sameRect(rect, i.bounds),
+          ),
+        )
+        .map(([k]) => k),
+    );
     const strokeIdx = infos
       .filter(
         i =>
@@ -361,10 +387,25 @@ export async function readRows(
     };
 
     const readings: RowReading[] = [];
+    const printed: boolean[] = [];
+    const unknownPrinted: number[] = [];
     for (let r = 0; r < w.layout.cellRects.length; r++) {
       const keys = w.layout.cellRects[r].map((_, c) =>
         cellKey({row: r, col: c}),
       );
+      const word = confirmed[`row${r + 1}`];
+      if (keys.every(k => pictured.has(k))) {
+        if (typeof word === 'string' && word.length === WORD_LENGTH) {
+          readings.push({kind: 'word', word});
+          printed.push(true);
+        } else {
+          readings.push({kind: 'empty'});
+          printed.push(false);
+          unknownPrinted.push(r);
+        }
+        continue;
+      }
+      printed.push(false);
       const hasInk = keys.map(k => assignment.byCell.has(k));
       const inked = hasInk.filter(Boolean).length;
       if (inked === 0) {
@@ -402,8 +443,17 @@ export async function readRows(
         });
       }
     }
+    const already = printed.filter(Boolean).length;
+    if (already > 0 || unknownPrinted.length > 0) {
+      ctx.log.info(TAG, 'printed rows: not read', {
+        known: already,
+        unknown: unknownPrinted.length,
+      });
+    }
     return {
       readings,
+      printed,
+      unknownPrinted,
       pictures: ourPictures(w, infos),
       strokes: strokeIdx.length,
       calls,
@@ -470,43 +520,153 @@ export function ourPictures(
 }
 
 /**
- * The marks CHECK manages: tiles, keys and the hairline. With `pictures`
- * false (tidying a tap mark), only the hairline: the tiles and keys stay.
+ * The marks CHECK manages: letter tiles, keys and the hairline. With
+ * `pictures` false (tidying a tap mark), only the hairline: the tiles and
+ * keys stay. Pictures on the rows in `keepRows` stay too.
  */
 export function wordleTarget(
   w: WordlePage,
-  opts: {pictures?: boolean} = {},
+  opts: {pictures?: boolean; keepRows?: readonly number[]} = {},
 ): MarksTarget {
   const pictures = opts.pictures ?? true;
+  const kept = (opts.keepRows ?? []).flatMap(r =>
+    w.layout.cellRects[r].map(
+      (_, c) => w.layout.tileRects[cellKey({row: r, col: c})],
+    ),
+  );
   return {
     path: w.path,
     page: w.page,
     buttons: w.layout.page.zones.map(z => outset(z.rect, 4)),
     isOurs: (i: ElementInfo) =>
-      isOurHairline(w, i) || (pictures && isOurPicture(w, i)),
+      isOurHairline(w, i) ||
+      (pictures &&
+        isOurPicture(w, i) &&
+        !kept.some(r => i.bounds !== null && sameRect(r, i.bounds))),
   };
 }
 
-export interface Tile {
-  key: string;
-  /** Dark: right letter, right place. Light: in the word, elsewhere. */
-  dark: boolean;
+/**
+ * Where a row's ink is: its squares and half the gap on each side. A
+ * stroke is in the row whose band holds its centre.
+ */
+export function rowBand(w: WordlePage, r: number): Rect {
+  const rows = w.layout.cellRects;
+  const half =
+    rows.length > 1 ? Math.floor((rows[1][0].top - rows[0][0].bottom) / 2) : 0;
+  const row = rows[r];
+  return {
+    left: row[0].left - half,
+    top: row[0].top - half,
+    right: row[row.length - 1].right + half,
+    bottom: row[0].bottom + half,
+  };
 }
 
-/** The tiles a result needs. */
-export function tilesFor(r: WordleResult): Tile[] {
-  const out: Tile[] = [];
+/** The ink to take off with the rows printed now: strokes centred in them. */
+export function inkInRows(
+  w: WordlePage,
+  rows: readonly number[],
+): {zone: Rect; where: (s: InkStroke) => boolean} {
+  const bands = rows.map(r => rowBand(w, r));
+  const zone = bands.reduce((a, b) => ({
+    left: Math.min(a.left, b.left),
+    top: Math.min(a.top, b.top),
+    right: Math.max(a.right, b.right),
+    bottom: Math.max(a.bottom, b.bottom),
+  }));
+  return {
+    zone,
+    where: s => {
+      const x = (s.bounds.left + s.bounds.right) / 2;
+      const y = (s.bounds.top + s.bounds.bottom) / 2;
+      return bands.some(
+        b => x >= b.left && x < b.right && y >= b.top && y < b.bottom,
+      );
+    },
+  };
+}
+
+/** A checked guess's letter, printed in its square. */
+export interface LetterTile {
+  key: string;
+  letter: string;
+  score: LetterScore;
+}
+
+/** Every square of every scored row. */
+export function letterTilesFor(r: WordleResult): LetterTile[] {
+  const out: LetterTile[] = [];
   for (const row of r.rows) {
-    row.scores?.forEach((s, c) => {
-      if (s !== 'absent') {
-        out.push({
-          key: cellKey({row: row.index, col: c}),
-          dark: s === 'correct',
-        });
-      }
+    if (row.reading.kind !== 'word') {
+      continue;
+    }
+    const word = row.reading.word;
+    row.scores?.forEach((score, c) => {
+      out.push({
+        key: cellKey({row: row.index, col: c}),
+        letter: word[c],
+        score,
+      });
     });
   }
   return out;
+}
+
+/** A printed guess's capital height, as a share of its square. */
+export const GUESS_FILL = 0.5;
+
+/**
+ * A checked guess's letter: a black capital on its square's grey (dark:
+ * right place; light: elsewhere; white, which is see-through, when it's
+ * not in the word).
+ */
+export function letterTileImage(
+  letter: string,
+  score: LetterScore,
+  size: Size,
+): Uint8Array {
+  glyphs ??= new GlyphLibrary(GLYPH_SETS);
+  const c = capitalCanvas(glyphs, letter, size, {
+    fill: GUESS_FILL,
+    ink: 0,
+    background:
+      score === 'correct'
+        ? TILE_GREY.dark
+        : score === 'present'
+        ? TILE_GREY.light
+        : 0xff,
+  });
+  return encodeGreyAsRgbPng(c.pixels, c.width, c.height, c.changed);
+}
+
+const tilePaths = new Map<string, string>();
+
+/**
+ * A letter tile's picture, drawn on the device once and kept. Its name is
+ * its content only: it mustn't say which letter it is or how it's shaded
+ * (shared storage).
+ */
+async function letterTilePng(
+  ctx: ProbeContext,
+  t: LetterTile,
+  rect: Rect,
+): Promise<string> {
+  const size = {width: rect.right - rect.left, height: rect.bottom - rect.top};
+  const k = `${t.letter}-${t.score}-${size.width}x${size.height}`;
+  const hit = tilePaths.get(k);
+  if (hit && (await ctx.files.exists(hit))) {
+    return hit;
+  }
+  const png = letterTileImage(t.letter, t.score, size);
+  const root = ctx.files.externalRoot;
+  const path = `${templateDir(root)}/wtile-${contentId10(png)}.png`;
+  if (!(await ctx.files.exists(path))) {
+    await ctx.files.mkdir(templateDir(root));
+    await ctx.files.writeBase64(path, encodeBase64(png));
+  }
+  tilePaths.set(k, path);
+  return path;
 }
 
 const keyPaths = new Map<string, string>();
@@ -554,19 +714,21 @@ async function keyPng(
   return path;
 }
 
-/** For tests: forget the key pictures made so far. */
+/** For tests: forget the key and letter pictures made so far. */
 export function clearKeyCache(): void {
   keyPaths.clear();
+  tilePaths.clear();
 }
 
 /**
- * The new marks: tiles, shaded keys (version 2 pages) and the hairline.
- * All or nothing: a mark that can't be made would be lost from the page.
+ * The new marks: letter tiles, shaded keys (version 2 pages) and the
+ * hairline. All or nothing: a mark that can't be made would be lost from
+ * the page.
  */
 async function createMarks(
   ctx: ProbeContext,
   w: WordlePage,
-  tiles: readonly Tile[],
+  tiles: readonly LetterTile[],
   keys: Record<string, KeyState>,
 ): Promise<ElementLike[]> {
   const created: ElementLike[] = [];
@@ -581,16 +743,10 @@ async function createMarks(
     return true;
   };
   try {
-    const dark = await ensurePng(
-      ctx,
-      WORDLE_TILES[`${WORDLE_TILE_STYLE}-dark`],
-    );
-    const light = await ensurePng(
-      ctx,
-      WORDLE_TILES[`${WORDLE_TILE_STYLE}-light`],
-    );
     for (const t of tiles) {
-      if (!(await add(t.dark ? dark : light, w.layout.tileRects[t.key]))) {
+      const rect = w.layout.tileRects[t.key];
+      ctx.state.heartbeat(ctx.now());
+      if (!(await add(await letterTilePng(ctx, t, rect), rect))) {
         ctx.sdk.recycle(created);
         return [];
       }
@@ -624,7 +780,17 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
   if (typeof w === 'string') {
     return w;
   }
-  const read = await readRows(ctx, w);
+  // The saved game holds the printed guesses' words. Without it nothing is
+  // read or printed: a printed row would read as empty, and a state that
+  // may only be unreadable for now isn't saved over.
+  let state: PuzzleState;
+  try {
+    state = await ctx.store.load(w.id, w.path);
+  } catch (e) {
+    ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
+    return "Couldn't read the saved game, so nothing was checked. Tap CHECK again.";
+  }
+  const read = await readRows(ctx, w, state.confirmed);
   if (typeof read === 'string') {
     return read;
   }
@@ -633,19 +799,9 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     ctx.log.warn(TAG, 'every recognition call failed', read.failures);
     return recognitionFailedMessage(read.failures);
   }
-  let state: PuzzleState;
-  // A state that couldn't be loaded is not saved over (it may only be
-  // unreadable for now).
-  let loaded = true;
-  try {
-    state = await ctx.store.load(w.id, w.path);
-  } catch (e) {
-    ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
-    state = emptyState(w.id, w.path);
-    loaded = false;
-  }
   // Before anything is judged: rows read differently from what the owner
-  // last confirmed (new or rewritten) are shown for a yes/no.
+  // last confirmed (new or rewritten) are shown for a yes/no. A printed
+  // row reads as its confirmed word, so it is never asked about again.
   const pending = read.readings.flatMap((r, i) =>
     r.kind === 'word' && state.confirmed[`row${i + 1}`] !== r.word
       ? [{row: i + 1, word: r.word}]
@@ -666,6 +822,11 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
   }
   const result = judgeWordle(read.readings, w.answer, ctx.date().getTime());
   const keys = keyStates(result);
+  // Scored rows not printed yet are printed now; their ink goes in the
+  // same write (nothing is lost if it fails).
+  const printNow = result.rows
+    .filter(row => row.scores && !read.printed[row.index])
+    .map(row => row.index);
   // Counts only: the guesses, the keys' letters and the answer stay out.
   ctx.log.info(TAG, 'rows scored', {
     rows: result.rows.map(row =>
@@ -678,28 +839,56 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     solvedAt: result.solvedAt,
     keys: Object.keys(keys).length,
     page: w.layout.version,
+    printed: {
+      before: read.printed.filter(Boolean).length,
+      now: printNow.length,
+    },
     // Our pictures already there, and the path the note reports for one.
     pictures: read.pictures,
   });
+  state.checks += 1;
+  if (result.solvedAt !== null && state.solvedAt === null) {
+    state.solvedAt = result.at;
+  }
+  // Saved before the page changes: a printed row is read from the saved
+  // game, so its word must be there before its ink goes.
+  let saved = true;
+  try {
+    await ctx.store.save(state);
+  } catch (e) {
+    ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
+    saved = false;
+  }
   // Unknown page version: tiles and keys could land where a later CHECK
   // can't find them, so the page is left alone (review, M3.5).
-  const outcome = w.versionKnown
-    ? await writeMarks(
+  let outcome: MarksOutcome | 'unknown page' | 'not saved';
+  if (!w.versionKnown) {
+    outcome = 'unknown page';
+  } else if (!saved) {
+    outcome = 'not saved';
+  } else {
+    const ink = printNow.length > 0 ? inkInRows(w, printNow) : null;
+    const target: MarksTarget = {
+      ...wordleTarget(w, {keepRows: read.unknownPrinted}),
+      ...(ink ? {ink: ink.zone, inkAnyLength: true} : {}),
+    };
+    outcome = await writeMarks(
+      ctx,
+      target,
+      () => createMarks(ctx, w, letterTilesFor(result), keys),
+      {verify: true, ...(ink ? {removeInkWhere: ink.where} : {})},
+    );
+    if (ink && (outcome === 'done' || outcome === 'unverified')) {
+      // A write that removes a stroke redraws only that stroke's patch
+      // (SDK-NOTES): the page shows the letters once a write that removes
+      // none redraws it.
+      const again = await writeMarks(
         ctx,
-        wordleTarget(w),
-        () => createMarks(ctx, w, tilesFor(result), keys),
-        {verify: true},
-      )
-    : 'unknown page';
-  if (loaded) {
-    try {
-      state.checks += 1;
-      if (result.solvedAt !== null && state.solvedAt === null) {
-        state.solvedAt = result.at;
-      }
-      await ctx.store.save(state);
-    } catch (e) {
-      ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
+        wordleTarget(w, {pictures: false}),
+        () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+        {keepDots: true},
+      );
+      ctx.log.info(TAG, 'page redrawn', {after: 'ink', again});
     }
   }
   ctx.log.info(TAG, 'check done', {
@@ -709,14 +898,28 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     strokes: read.strokes,
     marked: outcome,
   });
-  const summary = wordleSummary(result);
-  return outcome === 'done'
-    ? summary
-    : outcome === 'unverified'
-    ? `${summary}\n(Some shading may not have landed; tap CHECK again.)`
-    : outcome === 'unknown page'
-    ? `${summary}\n(Couldn't tell which page layout this is, so the shading wasn't updated; tap CHECK again.)`
-    : `${summary}\n(Couldn't update the shading on the page.)`;
+  const lines = [wordleSummary(result)];
+  for (const r of read.unknownPrinted) {
+    lines.push(
+      `Row ${
+        r + 1
+      }'s printed guess isn't in the saved game, so it was left as it is and not counted.`,
+    );
+  }
+  if (outcome === 'unverified') {
+    lines.push('(Some letters may not have landed; tap CHECK again.)');
+  } else if (outcome === 'unknown page') {
+    lines.push(
+      "(Couldn't tell which page layout this is, so nothing was printed; tap CHECK again.)",
+    );
+  } else if (outcome === 'not saved') {
+    lines.push(
+      "(Couldn't save the game, so the guesses weren't printed; tap CHECK again.)",
+    );
+  } else if (outcome !== 'done') {
+    lines.push("(Couldn't print the guesses on the page; tap CHECK again.)");
+  }
+  return lines.join('\n');
 }
 
 /**

@@ -1380,6 +1380,11 @@ export async function writeMarks(
     /** The owner's ticks to take off the page (strokes seen by an earlier read). */
     removeInk?: readonly InkStroke[];
     /**
+     * Takes off every stroke in the target's ink zone this accepts, as the
+     * write's own scan sees them (Wordle: the ink of guesses printed now).
+     */
+    removeInkWhere?: (s: InkStroke) => boolean;
+    /**
      * Leave our marks that are already on the page as wanted (marksDiff).
      * Only geometry can match: the note reports pictures under other paths.
      */
@@ -1393,16 +1398,17 @@ export async function writeMarks(
       return 'failed';
     }
     const removeInk = opts.removeInk ?? [];
+    const where = opts.removeInkWhere;
     const scanned = await scanStable(ctx, w, {
       dots: !opts.keepDots,
-      ink: removeInk.length > 0,
+      ink: removeInk.length > 0 || where !== undefined,
     });
     if (!scanned) {
       return 'failed';
     }
     // Only strokes the earlier read saw: one written since is left alone.
     const inkNums = scanned.ink
-      .filter(s => removeInk.some(r => sameStroke(r, s)))
+      .filter(s => removeInk.some(r => sameStroke(r, s)) || !!where?.(s))
       .map(s => s.num);
     // Every tick read earlier must go: one left as ink would be read again
     // and untick its clue (the caller reads the page again).
@@ -1449,7 +1455,9 @@ export async function writeMarks(
     ctx.log.info(
       TAG,
       `marks: removed ${remove.length} (${found.dots} tap dots${
-        inkNums.length > 0 ? `, ${inkNums.length} tick strokes` : ''
+        inkNums.length > 0
+          ? `, ${inkNums.length} ${where ? 'ink' : 'tick'} strokes`
+          : ''
       }), added ${add.length}${
         opts.keepSame ? `, kept ${kept}` : ''
       }: ${withoutPaths(describe(res))}`,

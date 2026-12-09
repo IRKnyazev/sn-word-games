@@ -13,14 +13,15 @@ import {
   startTodaysWordle,
   tidyWordleTapMarks,
   clearKeyCache,
+  inkInRows,
   isOurPicture,
   keyImageId,
+  letterTileImage,
   wordleDateFromPath,
   wordleDateFromTemplate,
   wordleNotePath,
   type WordlePage,
 } from '../../src/app/wordle';
-import {WORDLE_TILES} from '../../src/assets/templates.generated';
 import {wordleLayout} from '../../src/layout/wordle';
 import {cellKey} from '../../src/model/grid';
 import {wordleUrl} from '../../src/nyt/feed';
@@ -31,6 +32,7 @@ import {
 } from '../../src/puzzles/repository';
 import {NOTHING_CHECKED, QUESTION_CLOSED} from '../../src/app/confirm';
 import {withoutPaths} from '../../src/app/mini';
+import {contentId10} from '../../src/render/png';
 import {PERMISSION, type ElementLike, type Fetcher} from '../../src/sdk/types';
 import {getRoute, setRoute} from '../../src/ui/route';
 import {fail, fakeSdk, ok, strokeIn, testContext} from '../helpers/fakes';
@@ -65,18 +67,23 @@ function row(r: number, letters: string[] | string): Tagged[] {
 
 const byTags = async (els: Tagged[]) => ok(els.map(e => e.tag ?? '?').join(''));
 
-function tileEl(key: string, kind: string, numInPage: number): ElementLike {
-  const png = WORDLE_TILES[kind];
+/** A picture of ours on a square (as the note reports it: its own path). */
+function tileEl(key: string, numInPage: number): ElementLike {
   return {
     uuid: `t${numInPage}`,
     type: 200,
     layerNum: 0,
     numInPage,
     picture: {
-      picturePath: `${ROOT}/MyStyle/SupernotePuzzles/${png.id}-${png.sha}.png`,
+      picturePath: `/note/cache/img${numInPage}.png`,
       rect: layout.tileRects[key],
     },
   };
+}
+
+/** Pictures on all five squares of a row, as a CHECK leaves them. */
+function printedRow(r: number, firstNum: number): ElementLike[] {
+  return [0, 1, 2, 3, 4].map(c => tileEl(`${r}-${c}`, firstNum + c));
 }
 
 /**
@@ -169,18 +176,46 @@ function setup(
   return {ctx, sdk, fetched, files: ctx.files as any};
 }
 
-/** Pictures created: "solid-dark 0-1" for a tile, "key P present" for a key. */
+const SCORES = ['correct', 'present', 'absent'] as const;
+const tileIds = new Map<string, string>();
+
+/** A letter tile's picture name: its content id, worked out as CHECK does. */
+function tileId(letter: string, score: string, w: number, h: number): string {
+  const k = `${letter}-${score}-${w}x${h}`;
+  let id = tileIds.get(k);
+  if (id === undefined) {
+    id = contentId10(
+      letterTileImage(letter, score as 'correct', {width: w, height: h}),
+    );
+    tileIds.set(k, id);
+  }
+  return id;
+}
+
+/**
+ * Pictures created: "0-1 L correct" for a letter tile, "key P present" for
+ * a key. The letter and shade come from the picture's content id (the file
+ * name says nothing else).
+ */
 function tilesMade(sdk: ReturnType<typeof setup>['sdk']): string[] {
   const same = (a: unknown, b: unknown) =>
     JSON.stringify(a) === JSON.stringify(b);
   return (sdk.createPictureElement as jest.Mock).mock.calls.map(
     ([path, rect]) => {
-      const tile = /wtile-([a-z]+-[a-z]+)-/.exec(path)?.[1];
+      const tile = /\/wtile-([0-9a-f]{10})\.png$/.exec(path)?.[1];
       if (tile) {
         const key = Object.keys(layout.tileRects).find(k =>
           same(layout.tileRects[k], rect),
         );
-        return `${tile} ${key}`;
+        const w = rect.right - rect.left;
+        const h = rect.bottom - rect.top;
+        for (const l of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+          const sc = SCORES.find(x => tileId(l, x, w, h) === tile);
+          if (sc) {
+            return `${key} ${l} ${sc}`;
+          }
+        }
+        return `${key} ?`;
       }
       // Keys: the letter from where it sits, the shade from the picture's
       // content id (the file name says nothing else).
@@ -398,27 +433,100 @@ describe("Today's Wordle", () => {
 });
 
 describe('Wordle CHECK', () => {
-  it('reads a row as a word and shades the squares: dark right place, light elsewhere', async () => {
+  it('prints the guess in its squares on their greys and takes its ink out', async () => {
     // PLANT against GLYPH: P is in the word elsewhere, L is in place.
-    const {ctx, sdk} = setup(row(0, 'PLANT'));
+    const strokes = row(0, 'PLANT');
+    const {ctx, sdk} = setup(strokes);
     const msg = await checkWordle(ctx);
     expect(msg).toBe('Read: PLANT.');
     expect(tilesMade(sdk)).toEqual([
-      'solid-light 0-0',
-      'solid-dark 0-1',
+      '0-0 P present',
+      '0-1 L correct',
+      '0-2 A absent',
+      '0-3 N absent',
+      '0-4 T absent',
       'key P present',
       'key L correct',
       'key A absent',
       'key N absent',
       'key T absent',
     ]);
-    expect(ctx.lines().join('\n')).toMatch(/8 of 8 found after \(read 1\)/);
-    // Tiles, keys and the white hairline, inserted together.
-    const [[inserted]] = (sdk.insertPageElements as jest.Mock).mock.calls;
-    expect(inserted).toHaveLength(8);
+    expect(ctx.lines().join('\n')).toMatch(/11 of 11 found after \(read 1\)/);
+    // The ink goes in the same write as the letters, keys and hairline;
+    // then a write of the hairline alone redraws the page.
+    const calls = (sdk.batchUpdatePageElements as jest.Mock).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0]).toEqual(strokes.map(e => e.numInPage));
+    expect(calls[0][1]).toHaveLength(11);
+    expect(calls[1][1]).toHaveLength(1);
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    expect(ctx.lines().join('\n')).toMatch(/5 ink strokes/);
+    expect(ctx.lines().join('\n')).toMatch(/"printed":\{"before":0,"now":1\}/);
     expect(sdk.recognize).toHaveBeenCalledTimes(1);
-    expect((await ctx.store.load(`wordle-${DATE}`, NOTE)).checks).toBe(1);
+    const state = await ctx.store.load(`wordle-${DATE}`, NOTE);
+    expect(state.checks).toBe(1);
+    expect(state.confirmed.row1).toBe('PLANT');
     expectQuietLog(ctx.lines(), ['PLANT']);
+  });
+
+  it('reads a printed row from the saved game: ink there since is left out', async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'));
+    await checkWordle(ctx);
+    // Written over the printed row, and a new guess in row 2.
+    const over = strokeIn(layout.cellRects[0][2], {tag: 'O'});
+    const next = row(1, 'GLYPH');
+    await sdk.insertPageElements([over, ...next], 0);
+    (sdk.recognize as jest.Mock).mockClear();
+    (sdk.createPictureElement as jest.Mock).mockClear();
+    const msg = await checkWordle(ctx);
+    expect(msg).toMatch(/^Solved in 2!/);
+    // Only the new row was read, and only its ink went.
+    expect(sdk.recognize).toHaveBeenCalledTimes(1);
+    expect((sdk.confirm as jest.Mock).mock.calls[1][0]).not.toMatch(/Row 1/);
+    const elements = (await sdk.getElements(0, NOTE)).value as Tagged[];
+    expect(elements.filter(e => e.type === 0).map(e => e.tag)).toEqual(['O']);
+    expect(tilesMade(sdk).slice(0, 10)).toEqual([
+      '0-0 P present',
+      '0-1 L correct',
+      '0-2 A absent',
+      '0-3 N absent',
+      '0-4 T absent',
+      '1-0 G correct',
+      '1-1 L correct',
+      '1-2 Y correct',
+      '1-3 P correct',
+      '1-4 H correct',
+    ]);
+    expect(ctx.lines().join('\n')).toMatch(
+      /printed rows: not read.*"known":1,"unknown":0/,
+    );
+    expectQuietLog(ctx.lines(), ['PLANT']);
+  });
+
+  it('leaves the ink of rows it does not score', async () => {
+    const half = row(1, ['P', 'L', 'A', '', '']);
+    const after = row(2, 'PLANT');
+    const {ctx, sdk} = setup([...row(0, 'GLYPH'), ...half, ...after]);
+    expect(await checkWordle(ctx)).toMatch(/^Solved in 1!/);
+    const elements = (await sdk.getElements(0, NOTE)).value as ElementLike[];
+    expect(elements.filter(e => e.type === 0).map(e => e.numInPage)).toEqual(
+      [...half, ...after].map(e => e.numInPage),
+    );
+  });
+
+  it('leaves a printed row the saved game lost alone, and says so', async () => {
+    const pics = printedRow(0, 60);
+    const {ctx, sdk} = setup([...pics, ...row(1, 'PLANT')]);
+    const msg = await checkWordle(ctx);
+    expect(msg).toMatch(
+      /Row 1's printed guess isn't in the saved game, so it was left as it is and not counted\./,
+    );
+    const [[nums]] = (sdk.batchUpdatePageElements as jest.Mock).mock.calls;
+    for (const p of pics) {
+      expect(nums).not.toContain(p.numInPage);
+    }
+    expect(tilesMade(sdk).filter(t => /^\d-\d/.test(t))).toHaveLength(5);
+    expect(sdk.recognize).toHaveBeenCalledTimes(1);
   });
 
   it('solves on the row that matches and remembers when', async () => {
@@ -426,9 +534,9 @@ describe('Wordle CHECK', () => {
     const msg = await checkWordle(ctx);
     expect(msg).toMatch(/^Solved in 2!/);
     expect(msg).not.toContain(ANSWER);
-    expect(tilesMade(sdk).filter(t => t.startsWith('solid-dark'))).toHaveLength(
-      6,
-    );
+    expect(
+      tilesMade(sdk).filter(t => /^\d-\d .* correct$/.test(t)),
+    ).toHaveLength(6);
     expect((await ctx.store.load(`wordle-${DATE}`, NOTE)).solvedAt).not.toBe(
       null,
     );
@@ -471,7 +579,7 @@ describe('Wordle CHECK', () => {
   });
 
   it('replaces our tiles from the last CHECK, and leaves other pictures alone', async () => {
-    const old = tileEl('0-1', 'solid-dark', 50);
+    const old = tileEl('0-1', 50);
     const theirs: ElementLike = {
       uuid: 'theirs',
       type: 200,
@@ -482,27 +590,30 @@ describe('Wordle CHECK', () => {
         rect: {left: 100, top: 2000, right: 400, bottom: 2200},
       },
     };
-    const {ctx, sdk} = setup([...row(0, 'PLANT'), old, theirs]);
+    const strokes = row(0, 'PLANT');
+    const {ctx, sdk} = setup([...strokes, old, theirs]);
     expect(await checkWordle(ctx)).toBe('Read: PLANT.');
     const [[nums, created]] = (sdk.batchUpdatePageElements as jest.Mock).mock
       .calls;
-    expect(nums).toEqual([50]);
-    expect(created).toHaveLength(8);
+    expect(nums).toEqual([50, ...strokes.map(e => e.numInPage)]);
+    expect(created).toHaveLength(11);
   });
 
   it('finds its earlier marks by position though the note reports another path', async () => {
     const {ctx, sdk} = setup(row(0, 'PLANT'));
     await checkWordle(ctx);
-    const first = (sdk.insertPageElements as jest.Mock).mock.calls[0][0].length;
+    const calls = (sdk.batchUpdatePageElements as jest.Mock).mock.calls;
+    const first = calls[0][1].length;
     await checkWordle(ctx);
-    const [[nums, created]] = (sdk.batchUpdatePageElements as jest.Mock).mock
-      .calls;
+    // The write and the redraw, then the second CHECK's write (no ink left).
+    expect(calls).toHaveLength(3);
+    const [nums, created] = calls[2];
     // Every mark from the first CHECK is replaced: nothing piles up.
     expect(nums).toHaveLength(first);
     expect(created).toHaveLength(first);
     const log = ctx.lines().join('\n');
     expect(log).toMatch(
-      /"ours":7,"folder":"\/note\/cache","keepsOurName":false/,
+      /"ours":10,"folder":"\/note\/cache","keepsOurName":false/,
     );
   });
 
@@ -556,12 +667,12 @@ describe('Wordle CHECK', () => {
         ok({name: `user_wordle-${DATE}-0123456789`, md5: 'x'}),
     });
     expect(await checkWordle(ctx)).toBe('Read: PLANT.');
-    // Tiles only: a version 1 page has no keyboard.
+    // Letter tiles only: a version 1 page has no keyboard.
     expect(
       (sdk.createPictureElement as jest.Mock).mock.calls.map(([p]) =>
         /wtile-/.test(p),
       ),
-    ).toEqual([true, true]);
+    ).toEqual(Array(5).fill(true));
   });
 
   it('reads the page again when the first read after writing comes back short', async () => {
@@ -570,14 +681,17 @@ describe('Wordle CHECK', () => {
     const page = row(0, 'PLANT');
     const live = livePage(page);
     const {ctx} = setup(page, {
-      insertPageElements: async (created: ElementLike[]) => {
+      batchUpdatePageElements: async (
+        nums: number[],
+        created: ElementLike[],
+      ) => {
         writes += 1;
-        shortRead = true;
-        return live.insertPageElements(created);
+        shortRead = writes === 1;
+        return live.batchUpdatePageElements(nums, created);
       },
       getElements: async () => {
-        if (shortRead && writes > 0) {
-          // Only the reads after the write: the stable scan before it reads twice.
+        if (shortRead) {
+          // Only the read right after the write.
           shortRead = false;
           return ok([]);
         }
@@ -585,16 +699,16 @@ describe('Wordle CHECK', () => {
       },
     });
     expect(await checkWordle(ctx)).toBe('Read: PLANT.');
-    expect(ctx.lines().join('\n')).toMatch(/0 of 8 found after \(read 1\)/);
-    expect(ctx.lines().join('\n')).toMatch(/8 of 8 found after \(read 2\)/);
+    expect(ctx.lines().join('\n')).toMatch(/0 of 11 found after \(read 1\)/);
+    expect(ctx.lines().join('\n')).toMatch(/11 of 11 found after \(read 2\)/);
   });
 
   it('says so when the tiles did not all land', async () => {
     const {ctx} = setup(row(0, 'PLANT'), {
-      insertPageElements: async () => ok(true), // reports ok, adds nothing
+      batchUpdatePageElements: async () => ok(true), // reports ok, adds nothing
     });
     expect(await checkWordle(ctx)).toMatch(
-      /may not have landed; tap CHECK again/,
+      /Some letters may not have landed; tap CHECK again/,
     );
   });
 
@@ -602,8 +716,11 @@ describe('Wordle CHECK', () => {
     const {ctx, sdk} = setup(row(0, 'PLANT'), {
       createPictureElement: async () => fail(500, 'no'),
     });
-    expect(await checkWordle(ctx)).toMatch(/Couldn't update the shading/);
+    expect(await checkWordle(ctx)).toMatch(
+      /Couldn't print the guesses on the page; tap CHECK again/,
+    );
     expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
   });
 
   it('counts guesses, not rows, when solved', async () => {
@@ -679,11 +796,7 @@ describe('Wordle REVEAL', () => {
       right: reveal.left + 120,
       bottom: reveal.top + 60,
     });
-    const {ctx, sdk} = setup([
-      dot,
-      tileEl('0-1', 'solid-dark', 50),
-      tileEl('0-0', 'solid-light', 52),
-    ]);
+    const {ctx, sdk} = setup([dot, tileEl('0-1', 50), tileEl('0-0', 52)]);
     expect(await tidyWordleTapMarks(ctx, NOTE)).toBe('Tidied the tap marks.');
     expect(sdk.createPictureElement).not.toHaveBeenCalled();
     const [[nums, created]] = (sdk.batchUpdatePageElements as jest.Mock).mock
@@ -693,7 +806,7 @@ describe('Wordle REVEAL', () => {
   });
 
   it('leaves the page alone with no tap mark, or when another note is open', async () => {
-    const {ctx, sdk} = setup([tileEl('0-1', 'solid-dark', 50)]);
+    const {ctx, sdk} = setup([tileEl('0-1', 50)]);
     expect(await tidyWordleTapMarks(ctx, NOTE)).toBe('No tap marks to tidy.');
     expect(await tidyWordleTapMarks(ctx, `${ROOT}/Note/Other.note`)).toMatch(
       /different note/,
@@ -734,6 +847,40 @@ describe('our pictures', () => {
   });
 });
 
+describe('letter tiles and ink', () => {
+  it('differ by letter and by shade, and are named by content alone', () => {
+    const size = {width: 222, height: 222};
+    const ids = new Set(
+      ['P', 'L'].flatMap(l => SCORES.map(s => tileId(l, s, 222, 222))),
+    );
+    expect(ids.size).toBe(6);
+    expect(contentId10(letterTileImage('P', 'present', size))).toBe(
+      tileId('P', 'present', 222, 222),
+    );
+  });
+
+  it("takes a stroke as a row's when its centre is in the row or the nearer half of a gap", async () => {
+    const {ctx} = setup();
+    const w = (await currentWordlePage(ctx)) as WordlePage;
+    const {zone, where} = inkInRows(w, [1]);
+    const sq = layout.cellRects[1][2];
+    const at = (y: number, x = (sq.left + sq.right) / 2) => ({
+      num: 1,
+      points: 9,
+      bounds: {left: x - 20, top: y - 20, right: x + 20, bottom: y + 20},
+    });
+    const gap = layout.cellRects[1][0].top - layout.cellRects[0][0].bottom;
+    expect(where(at((sq.top + sq.bottom) / 2))).toBe(true);
+    expect(where(at(sq.top - gap / 2 + 2))).toBe(true);
+    expect(where(at(sq.top - gap / 2 - 2))).toBe(false);
+    expect(where(at(sq.bottom + gap / 2 - 2))).toBe(true);
+    expect(where(at(sq.bottom + gap / 2 + 2))).toBe(false);
+    expect(where(at((sq.top + sq.bottom) / 2, 100))).toBe(false);
+    expect(zone.top).toBeLessThan(sq.top);
+    expect(zone.bottom).toBeGreaterThan(sq.bottom);
+  });
+});
+
 describe('Wordle CHECK asks first', () => {
   it('shows new rows as read and checks nothing on Fix it', async () => {
     const {ctx, sdk} = setup(row(0, 'PLANT'), {
@@ -752,9 +899,11 @@ describe('Wordle CHECK asks first', () => {
 
   it('asks only about rows that are new or rewritten', async () => {
     let rewritten = false;
+    // Nothing is printed (no picture can be made), so the ink stays.
     const {ctx, sdk} = setup([...row(0, 'PLANT')], {
       recognize: async (els: Tagged[]) =>
         ok(els.map(e => (rewritten && e.tag === 'A' ? 'O' : e.tag)).join('')),
+      createPictureElement: async () => fail(500, 'no'),
     });
     await checkWordle(ctx);
     await checkWordle(ctx);
@@ -803,12 +952,27 @@ describe('Wordle: when things are unknown or fail', () => {
     expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
   });
 
-  it("doesn't save over a state it couldn't load", async () => {
-    const {ctx} = setup(row(0, 'PLANT'));
+  it("checks nothing, and doesn't save over a state, it couldn't load", async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'));
     const save = jest.spyOn(ctx.store, 'save');
     jest.spyOn(ctx.store, 'load').mockRejectedValue(new Error('io'));
-    expect(await checkWordle(ctx)).toBe('Read: PLANT.');
+    expect(await checkWordle(ctx)).toBe(
+      "Couldn't read the saved game, so nothing was checked. Tap CHECK again.",
+    );
     expect(save).not.toHaveBeenCalled();
+    expect(sdk.recognize).not.toHaveBeenCalled();
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+  });
+
+  it("prints nothing and keeps the ink when the game can't be saved", async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'));
+    jest.spyOn(ctx.store, 'save').mockRejectedValue(new Error('io'));
+    expect(await checkWordle(ctx)).toMatch(
+      /^Read: PLANT\.\n\(Couldn't save the game, so the guesses weren't printed; tap CHECK again\.\)$/,
+    );
+    expect(sdk.createPictureElement).not.toHaveBeenCalled();
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
   });
 
   it('says why REVEAL did nothing', async () => {
