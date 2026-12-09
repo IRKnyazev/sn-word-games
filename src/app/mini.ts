@@ -2043,7 +2043,12 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     printed = toPrint ? 'not tried' : null;
   } else if (toPrint) {
     printed = await printAnswer(ctx, w, marks, onShow, ticks?.harvest ?? []);
-    marked = printed === 'done' || printed === 'unverified';
+    marked =
+      printed === 'done' ||
+      printed === 'unverified' ||
+      // Not printed: the marks still go on, and the ink stays.
+      (printed === 'failed' &&
+        (await replaceMarks(ctx, w, marks, onShow, ticks?.harvest)));
   } else {
     marked = await replaceMarks(ctx, w, marks, onShow, ticks?.harvest);
   }

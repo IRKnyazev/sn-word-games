@@ -722,6 +722,11 @@ describe('a solved grid is printed (owner, 2026-12-09)', () => {
     const msg = await checkPuzzle(ctx);
     expect(msg).toMatch(/Couldn't print the answers/);
     expect(strokes.every(st => page.includes(st))).toBe(true);
+    // The marks still go on: the anchor and a tick per entry.
+    expect(page.filter(e => e.type === 700)).toHaveLength(
+      1 + 2 * SAMPLE_MINI.entries.length,
+    );
+    expect(letterPics(page)).toHaveLength(0);
     // The code only: the message names the file.
     expect(ctx.lines().join('\n')).toMatch(/letter picture failed \(102\)/);
     expect(ctx.lines().join('\n')).not.toMatch(/xletter-/);

@@ -62,6 +62,7 @@ import {
   resetState,
   scanMarks,
   writeMarks,
+  type MarksOutcome,
   type MarksTarget,
 } from './mini';
 import {
@@ -396,6 +397,8 @@ export interface AnswerRead {
   hasInk: boolean[];
   /** Boxes with a picture exactly on them: a letter REVEAL printed. */
   printed: boolean[];
+  /** Boxes with a letter printed when the answer was right (solvedRect). */
+  solved: boolean[];
   wholeWord: boolean;
   strokes: number;
   calls: number;
@@ -469,9 +472,14 @@ export async function readAnswer(
     };
     const hasInk = keys.map(k => assignment.byCell.has(k));
     const printed = w.layout.boxes.map(b => infos.some(i => isOnBox(i, b)));
+    const solved = w.layout.boxes.map(b =>
+      infos.some(i => isSolvedOnBox(i, b)),
+    );
+    // Every box printed (the answer was right): nothing to read.
+    const allPrinted = printed.every((x, c) => x || solved[c]);
     let letters: (string | null)[] = keys.map(() => null);
     let wholeWord = false;
-    if (hasInk.some(Boolean)) {
+    if (hasInk.some(Boolean) && !allPrinted) {
       const whole = await run(keys.flatMap(strokesOf));
       const mapped = whole.partial
         ? null
@@ -491,6 +499,7 @@ export async function readAnswer(
       letters,
       hasInk,
       printed,
+      solved,
       wholeWord,
       strokes: strokeIdx.length,
       calls,
@@ -640,39 +649,70 @@ export const LETTER_FILL = 0.55;
 /** The capitals REVEAL prints come from this set (scripts/glyphs.ts). */
 export const LETTER_GLYPHS = CAPITAL_GLYPHS;
 
-/** A revealed letter drawn the size of its box: the capital in grey. */
-export function letterCanvas(letter: string, size: Size): GreyCanvas {
+/**
+ * A letter printed when the answer was right sits this far inside its box,
+ * so it is told apart from a revealed letter (exactly on the box) by where
+ * it is: the note keeps its own copy of a picture.
+ */
+export const SOLVED_INSET = 6;
+
+export function solvedRect(box: Rect): Rect {
+  return {
+    left: box.left + SOLVED_INSET,
+    top: box.top + SOLVED_INSET,
+    right: box.right - SOLVED_INSET,
+    bottom: box.bottom - SOLVED_INSET,
+  };
+}
+
+/**
+ * A letter drawn the size of its picture: revealed, the capital in grey the
+ * size of its box; printed when the answer was right (`solved`), in black,
+ * the same size and place in its smaller rect (solvedRect).
+ */
+export function letterCanvas(
+  letter: string,
+  size: Size,
+  solved = false,
+): GreyCanvas {
   glyphs ??= new GlyphLibrary(GLYPH_SETS);
   return capitalCanvas(glyphs, letter, size, {
-    fill: LETTER_FILL,
-    ink: LETTER_GREY,
+    fill: solved
+      ? (LETTER_FILL * (size.height + 2 * SOLVED_INSET)) / size.height
+      : LETTER_FILL,
+    ink: solved ? 0 : LETTER_GREY,
     background: 0xff,
   });
 }
 
 /** The letter as a PNG: its white is see-through on the page. */
-export function letterImage(letter: string, size: Size): Uint8Array {
-  const c = letterCanvas(letter, size);
+export function letterImage(
+  letter: string,
+  size: Size,
+  solved = false,
+): Uint8Array {
+  const c = letterCanvas(letter, size, solved);
   return encodeGreyAsRgbPng(c.pixels, c.width, c.height, c.changed);
 }
 
 const letterPaths = new Map<string, string>();
 
 /**
- * A revealed letter's picture, drawn on the device once and kept. Its name
- * is its content only: it mustn't say which letter it is (shared storage).
+ * A letter's picture, drawn on the device once and kept. Its name is its
+ * content only: it mustn't say which letter it is (shared storage).
  */
 async function letterPng(
   ctx: ProbeContext,
   letter: string,
   size: Size,
+  solved = false,
 ): Promise<string> {
-  const k = `${letter}-${size.width}x${size.height}`;
+  const k = `${letter}-${size.width}x${size.height}-${solved ? 's' : 'r'}`;
   const hit = letterPaths.get(k);
   if (hit && (await ctx.files.exists(hit))) {
     return hit;
   }
-  const png = letterImage(letter, size);
+  const png = letterImage(letter, size, solved);
   const root = ctx.files.externalRoot;
   const path = `${templateDir(root)}/mcletter-${contentId10(png)}.png`;
   if (!(await ctx.files.exists(path))) {
@@ -692,6 +732,11 @@ function isOnBox(i: ElementInfo, b: Rect): boolean {
     (i.layer === undefined || i.layer === 0) &&
     sameRect(b, i.bounds)
   );
+}
+
+/** A letter printed when the answer was right (inside box `b`). */
+function isSolvedOnBox(i: ElementInfo, b: Rect): boolean {
+  return isOnBox(i, solvedRect(b));
 }
 
 /** REVEAL's letters (pictures exactly on a box) and the hairline. */
@@ -741,6 +786,121 @@ async function letterElements(
     return [];
   }
   return [...created, ...line];
+}
+
+/** The right answer's letters, in black, in the boxes given. All or nothing. */
+async function solvedElements(
+  ctx: ProbeContext,
+  w: McPage,
+  boxes: readonly number[],
+): Promise<ElementLike[]> {
+  const created: ElementLike[] = [];
+  try {
+    for (const i of boxes) {
+      const r = solvedRect(w.layout.boxes[i]);
+      ctx.state.heartbeat(ctx.now());
+      const path = await letterPng(
+        ctx,
+        w.puzzle.answer[i],
+        {width: r.right - r.left, height: r.bottom - r.top},
+        true,
+      );
+      const el = await ctx.sdk.createPictureElement(path, r, w.page);
+      if (!el.ok) {
+        // The code only: a message could name the file.
+        ctx.log.warn(TAG, `createPictureElement failed (${el.code ?? '-'})`);
+        ctx.sdk.recycle(created);
+        return [];
+      }
+      created.push(el.value);
+    }
+  } catch (e) {
+    ctx.log.warn(
+      TAG,
+      `letter picture: ${e instanceof Error ? e.name : 'error'}`,
+    );
+    ctx.sdk.recycle(created);
+    return [];
+  }
+  return created;
+}
+
+/**
+ * A right answer (owner, 2026-12-09: "final submissions on all games to
+ * turn into printed text"): its letters printed in black in the boxes not
+ * revealed, the tick, and the owner's ink in the boxes taken off, in one
+ * write. Revealed letters stay grey. Then a write of the hairline alone
+ * redraws the page (a write that removes strokes redraws only their patch).
+ */
+async function printAnswer(
+  ctx: ProbeContext,
+  w: McPage,
+  boxes: readonly number[],
+): Promise<MarksOutcome> {
+  const all = w.layout.boxes;
+  const size = all[0].bottom - all[0].top;
+  // Handwriting overshoots its box: strokes centred in or near one. Less
+  // reach above, where the clue is: an underlined definition stays.
+  const near = all.map(b => ({
+    left: b.left - Math.round(size / 4),
+    top: b.top - Math.round(size / 8),
+    right: b.right + Math.round(size / 4),
+    bottom: b.bottom + Math.round(size / 4),
+  }));
+  const zone = outset(
+    {
+      left: Math.min(...all.map(b => b.left)),
+      top: Math.min(...all.map(b => b.top)),
+      right: Math.max(...all.map(b => b.right)),
+      bottom: Math.max(...all.map(b => b.bottom)),
+    },
+    Math.round(size / 2),
+  );
+  const base = mcTarget(w);
+  const target: MarksTarget = {
+    ...base,
+    // Letters left by a print that didn't all land are replaced.
+    isOurs: i => base.isOurs(i) || all.some(b => isSolvedOnBox(i, b)),
+    ink: zone,
+    inkAnyLength: true,
+  };
+  const outcome = await writeMarks(
+    ctx,
+    target,
+    async () => {
+      const letters = await solvedElements(ctx, w, boxes);
+      if (letters.length === 0) {
+        return [];
+      }
+      const mark = await verdictElements(ctx, w, true);
+      if (mark.length === 0) {
+        ctx.sdk.recycle(letters);
+        return [];
+      }
+      return [...letters, ...mark];
+    },
+    {
+      verify: true,
+      keepDots: true,
+      removeInkWhere: s => {
+        const x = (s.bounds.left + s.bounds.right) / 2;
+        const y = (s.bounds.top + s.bounds.bottom) / 2;
+        return near.some(
+          b => x >= b.left && x < b.right && y >= b.top && y < b.bottom,
+        );
+      },
+    },
+  );
+  if (outcome === 'done' || outcome === 'unverified') {
+    const again = await writeMarks(
+      ctx,
+      hairlineTarget(w),
+      () => hairline(ctx, w),
+      {keepDots: true},
+    );
+    ctx.log.info(TAG, 'page redrawn', {after: 'printing', again});
+  }
+  return outcome;
 }
 
 /**
@@ -850,16 +1010,20 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
   const shown = read.letters
     .map((_, i) => i)
     .filter(i => saved.includes(i) || read.printed[i]);
-  const letters = read.letters.map((l, i) =>
-    shown.includes(i) ? p.answer[i] : l,
-  );
-  const filled = read.hasInk.map((h, i) => h || shown.includes(i));
+  // A letter printed when the answer was right counts as written too.
+  const fixed = (i: number) => shown.includes(i) || read.solved[i];
+  const solvedCount = read.solved.filter(Boolean).length;
+  // Printed already: not read, not asked about, not printed again.
+  const printedAll = solvedCount > 0 && read.letters.every((_, i) => fixed(i));
+  const letters = read.letters.map((l, i) => (fixed(i) ? p.answer[i] : l));
+  const filled = read.hasInk.map((h, i) => h || fixed(i));
   const inked = read.hasInk.filter(Boolean).length;
   const known = letters.filter(Boolean).length;
   ctx.log.info(TAG, 'answer read', {
     boxes: read.letters.length,
     inked,
     revealed: shown.length,
+    ...(solvedCount > 0 ? {printed: solvedCount} : {}),
     letters: known,
     asWord: read.wholeWord,
     strokes: read.strokes,
@@ -867,7 +1031,7 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
     failures: read.failures,
     ms: read.ms,
   });
-  if (inked === 0 && shown.length === 0) {
+  if (inked === 0 && shown.length === 0 && solvedCount === 0) {
     await redrawPage(ctx, w);
     return 'Write your answer in the boxes, one letter per box, then tap CHECK.';
   }
@@ -876,7 +1040,7 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
     await redrawPage(ctx, w);
     return `Read so far: ${written}\n(? couldn't be read, · is empty.) Fill every box, rewrite any unclear letter, then tap CHECK again.`;
   }
-  if (state.confirmed.answer !== written) {
+  if (!printedAll && state.confirmed.answer !== written) {
     const answer = await askToConfirm(ctx, [
       `${written} ${enumeration(p.words)}`,
     ]);
@@ -888,13 +1052,22 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
     state.confirmed.answer = written;
   }
   const right = letters.join('') === p.answer;
+  // Right: the letters not revealed are printed and the ink goes.
+  const toPrint =
+    right && !printedAll
+      ? letters.map((_, i) => i).filter(i => !shown.includes(i))
+      : [];
   await tidyTapDots(ctx, w);
-  const outcome = await writeMarks(
-    ctx,
-    mcTarget(w),
-    () => verdictElements(ctx, w, right),
-    {verify: true, keepDots: true},
-  );
+  const mark = () =>
+    writeMarks(ctx, mcTarget(w), () => verdictElements(ctx, w, right), {
+      verify: true,
+      keepDots: true,
+    });
+  const outcome =
+    toPrint.length > 0 ? await printAnswer(ctx, w, toPrint) : await mark();
+  // Not printed: the tick still goes on, and the ink stays.
+  const marked =
+    outcome === 'failed' && toPrint.length > 0 ? await mark() : outcome;
   const hints = Math.min(hintsUsed(state), p.hints.length);
   if (loaded) {
     state.checks += 1;
@@ -908,7 +1081,8 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
     checks: state.checks,
     hints,
     revealed: shown.length,
-    marked: outcome,
+    ...(toPrint.length > 0 ? {printed: toPrint.length, print: outcome} : {}),
+    marked,
   });
   const summary = right
     ? `Solved! ${parLine(p, hints, shown.length)}.`
@@ -916,7 +1090,14 @@ export async function checkMc(ctx: ProbeContext): Promise<string> {
         w,
         state,
       )}`;
-  return outcome === 'done' || outcome === 'unverified'
+  if (toPrint.length > 0) {
+    return outcome === 'done'
+      ? `${summary}\nYour answer is now printed in the boxes.`
+      : outcome === 'unverified'
+      ? `${summary}\n(Some printed letters may not have landed; tap CHECK again.)`
+      : `${summary}\n(Couldn't print the answer in the boxes; your ink is still there. Tap CHECK again.)`;
+  }
+  return marked === 'done' || marked === 'unverified'
     ? summary
     : `${summary}\n(Couldn't update the mark on the page.)`;
 }
@@ -965,15 +1146,34 @@ export async function revealMc(ctx: ProbeContext): Promise<string> {
   // A letter printed on the page counts as revealed even if the saved state
   // is gone (an update empties the plugin's folder; build 1099 printed the
   // first letter again and took another one off the page).
-  const onPage = await scanMarks(ctx, lettersTarget(w), {dots: false});
+  const letterTarget = lettersTarget(w);
+  const onPage = await scanMarks(
+    ctx,
+    {
+      ...letterTarget,
+      isOurs: i =>
+        letterTarget.isOurs(i) || w.layout.boxes.some(b => isSolvedOnBox(i, b)),
+    },
+    {dots: false},
+  );
   if (!onPage) {
     return "Couldn't read the page, so nothing was revealed. Try again.";
   }
   const printed = w.layout.boxes
     .map((b, i) => (onPage.ours.some(o => isOnBox(o, b)) ? i : -1))
     .filter(i => i >= 0);
+  const solved = w.layout.boxes
+    .map((b, i) => (onPage.ours.some(o => isSolvedOnBox(o, b)) ? i : -1))
+    .filter(i => i >= 0);
   const shown = [...new Set([...saved, ...printed])].sort((a, b) => a - b);
-  const next = p.revealOrder.find(i => !shown.includes(i));
+  if (solved.length > 0 && solved.length + shown.length >= p.answer.length) {
+    // Printed when it was right: there's nothing left to reveal.
+    return `Solved! ${parLine(p, hints, shown.length)}.`;
+  }
+  // A letter printed when the answer was right isn't revealed again.
+  const next = p.revealOrder.find(
+    i => !shown.includes(i) && !solved.includes(i),
+  );
   if (next === undefined) {
     return `Every letter is revealed. ${parLine(p, hints, shown.length)}.`;
   }

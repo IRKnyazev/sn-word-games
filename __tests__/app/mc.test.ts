@@ -24,6 +24,7 @@ import {
   letterImage,
   revealedBoxes,
   revealMc,
+  solvedRect,
   startTodaysMinuteCryptic,
   verdictImage,
   type McPage,
@@ -553,33 +554,113 @@ describe('CHECK', () => {
     expect(onPage(page.els, 0)).toHaveLength(2);
   });
 
-  it('a right answer, once confirmed, gets a tick and is remembered', async () => {
+  it('a right answer, once confirmed, is printed, gets a tick and is remembered', async () => {
     const {ctx, sdk, page} = setup(boxes('PENNIB'));
     const msg = await checkMc(ctx);
     const [[asked]] = (sdk.confirm as jest.Mock).mock.calls;
     expect(asked).toContain('PEN NIB (3,3)');
-    expect(msg).toBe('Solved! Hints used: 0 of 3 · par 2.');
-    // A tick picture on the verdict spot, and the hairline.
-    const [pic] = pictures(sdk);
-    expect(pic.rect).toEqual(layout.verdict);
-    expect(pic.path).toBe(`${ROOT}/MyStyle/SupernotePuzzles/${markFile(true)}`);
+    expect(msg).toBe(
+      'Solved! Hints used: 0 of 3 · par 2.\nYour answer is now printed in the boxes.',
+    );
+    // The letters in black inside their boxes, the tick picture on the
+    // verdict spot, and the hairline; the ink is gone.
+    const pics = pictures(sdk);
+    expect(pics.slice(0, 6)).toEqual(
+      [...'PENNIB'].map((l, i) => ({
+        path: `${ROOT}/MyStyle/SupernotePuzzles/${solvedFile(l)}`,
+        rect: solvedRect(layout.boxes[i]),
+      })),
+    );
+    expect(pics[6]).toEqual({
+      path: `${ROOT}/MyStyle/SupernotePuzzles/${markFile(true)}`,
+      rect: layout.verdict,
+    });
     expect(geometries(sdk).every(g => g.penColor === 0xfe)).toBe(true);
-    expect(onPage(page.els, 200)).toHaveLength(1);
+    expect(onPage(page.els, 0)).toHaveLength(0);
+    expect(onPage(page.els, 200)).toHaveLength(7);
     expect(onPage(page.els, 700)).toHaveLength(1);
     const state = await ctx.store.load(`mc-${MC_DATE}`, NOTE);
     expect(state.checks).toBe(1);
     expect(state.solvedAt).not.toBeNull();
     expect(state.confirmed.answer).toBe('PEN NIB');
 
-    // Again: not asked a second time, and the old mark is replaced.
+    // Again: nothing read or asked, the letters stay, the mark is replaced.
     (sdk.confirm as jest.Mock).mockClear();
-    expect(await checkMc(ctx)).toMatch(/^Solved!/);
+    const reads = (sdk.recognize as jest.Mock).mock.calls.length;
+    expect(await checkMc(ctx)).toBe('Solved! Hints used: 0 of 3 · par 2.');
     expect(sdk.confirm).not.toHaveBeenCalled();
-    expect(sdk.batchUpdatePageElements).toHaveBeenCalled();
-    expect(onPage(page.els, 200)).toHaveLength(1);
+    expect((sdk.recognize as jest.Mock).mock.calls.length).toBe(reads);
+    expect(onPage(page.els, 200)).toHaveLength(7);
     expect(onPage(page.els, 700)).toHaveLength(1);
     expect(ctx.lines().join('\n')).toMatch(/2 of 2 found after/);
     expectQuietLog(ctx.lines());
+  });
+
+  it("a printed answer isn't read again, even with the saved game gone and ink over it", async () => {
+    const {ctx, sdk, page} = setup(boxes('PENNIB'));
+    await checkMc(ctx);
+    (ctx.store as any).states?.clear?.();
+    const st = await ctx.store.load(`mc-${MC_DATE}`, NOTE);
+    st.confirmed = {};
+    await ctx.store.save(st);
+    page.els.push(strokeIn(layout.boxes[2], {tag: 'X'}));
+    (sdk.confirm as jest.Mock).mockClear();
+    const reads = (sdk.recognize as jest.Mock).mock.calls.length;
+    expect(await checkMc(ctx)).toMatch(/^Solved!/);
+    expect(sdk.confirm).not.toHaveBeenCalled();
+    expect((sdk.recognize as jest.Mock).mock.calls.length).toBe(reads);
+  });
+
+  it('leaves ink outside the boxes when it prints', async () => {
+    const d = layout.wheel.dots[0];
+    const atWheel = strokeIn(
+      {left: d.x - 30, top: d.y - 40, right: d.x + 30, bottom: d.y + 40},
+      {tag: 'Q'},
+    );
+    const {ctx, page} = setup([...boxes('PENNIB'), atWheel]);
+    expect(await checkMc(ctx)).toMatch(/printed in the boxes/);
+    expect(onPage(page.els, 0)).toEqual([atWheel]);
+  });
+
+  it("leaves the owner's underline in the clue, just above the boxes", async () => {
+    const b = layout.boxes;
+    // Under the clue's last line: 60 px above the boxes, drawn 22 px low.
+    const y = b[0].top - 60 + 22;
+    const underline = strokeWithPoints([
+      {x: b[0].left, y},
+      {x: b[2].right, y: y + 2},
+    ]);
+    const {ctx, page} = setup([...boxes('PENNIB'), underline]);
+    expect(await checkMc(ctx)).toMatch(/printed in the boxes/);
+    expect(onPage(page.els, 0)).toEqual([underline]);
+  });
+
+  it('takes off a letter that overshoots its box', async () => {
+    const b = layout.boxes[1];
+    const h = b.bottom - b.top;
+    const low = strokeIn(
+      {
+        left: b.left,
+        top: b.top + h / 3,
+        right: b.right,
+        bottom: b.bottom + h / 3,
+      },
+      {tag: 'E'},
+    );
+    const {ctx, page} = setup([...boxes(['P', '', 'N', 'N', 'I', 'B']), low]);
+    expect(await checkMc(ctx)).toMatch(/printed in the boxes/);
+    expect(onPage(page.els, 0)).toHaveLength(0);
+  });
+
+  it('REVEAL after a printed answer reveals nothing', async () => {
+    const {ctx, sdk, page} = setup(boxes('PENNIB'));
+    await checkMc(ctx);
+    (sdk.confirm as jest.Mock).mockClear();
+    const before = page.els.length;
+    expect(await revealMc(ctx)).toBe('Solved! Hints used: 0 of 3 · par 2.');
+    expect(sdk.confirm).not.toHaveBeenCalled();
+    expect(onPage(page.els, 200)).toHaveLength(7);
+    expect(page.els).toHaveLength(before);
   });
 
   it('replaces a mark drawn as lines (pages checked before 1087)', async () => {
@@ -600,15 +681,18 @@ describe('CHECK', () => {
     expect(onPage(page.els, 200)).toHaveLength(1);
   });
 
-  it('draws the mark as lines if the picture fails', async () => {
+  it('draws the mark as lines if pictures fail, and keeps the ink', async () => {
     const {ctx, sdk, page} = setup(boxes('PENNIB'), {
       createPictureElement: async () => fail(500, 'no'),
     });
-    expect(await checkMc(ctx)).toBe('Solved! Hints used: 0 of 3 · par 2.');
-    // A tick's two lines and the hairline.
+    expect(await checkMc(ctx)).toBe(
+      "Solved! Hints used: 0 of 3 · par 2.\n(Couldn't print the answer in the boxes; your ink is still there. Tap CHECK again.)",
+    );
+    // A tick's two lines and the hairline; the letters stay as written.
     expect(geometries(sdk).filter(g => g.penColor === 0)).toHaveLength(2);
     expect(onPage(page.els, 700)).toHaveLength(3);
     expect(onPage(page.els, 200)).toHaveLength(0);
+    expect(onPage(page.els, 0)).toHaveLength(6);
     expect(ctx.lines().join('\n')).toMatch(/mark drawn as lines/);
     expectQuietLog(ctx.lines());
   });
@@ -651,7 +735,7 @@ describe('CHECK', () => {
   });
 
   it('takes a pen tap dot off in a write of its own, then replaces the mark', async () => {
-    const {ctx, sdk, page} = setup(boxes('PENNIB'));
+    const {ctx, sdk, page} = setup(boxes('PENNIT'));
     await checkMc(ctx);
     expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
     const check = layout.page.zones.find(z => z.id === 'CHECK')!.rect;
@@ -722,6 +806,18 @@ const BOX_SIZE = {
 /** A revealed letter's file name: its content, nothing else. */
 const letterFile = (letter: string) =>
   `mcletter-${contentId10(letterImage(letter, BOX_SIZE))}.png`;
+
+/** A letter printed when the answer was right: its content, nothing else. */
+const solvedFile = (letter: string) => {
+  const r = solvedRect(layout.boxes[0]);
+  return `mcletter-${contentId10(
+    letterImage(
+      letter,
+      {width: r.right - r.left, height: r.bottom - r.top},
+      true,
+    ),
+  )}.png`;
+};
 
 const stateOf = (ctx: ReturnType<typeof setup>['ctx']) =>
   ctx.store.load(`mc-${MC_DATE}`, NOTE);
@@ -941,7 +1037,7 @@ describe('REVEAL', () => {
     ctx.store.save = save;
     page.els.push(...boxes(['P', 'E', 'N', 'N', 'I']));
     expect(await checkMc(ctx)).toBe(
-      'Solved! Hints used: 0 of 3 · letters revealed: 1 · par 2.',
+      'Solved! Hints used: 0 of 3 · letters revealed: 1 · par 2.\nYour answer is now printed in the boxes.',
     );
   });
 
@@ -984,13 +1080,22 @@ describe('CHECK with revealed letters', () => {
     await revealMc(ctx);
     (sdk.confirm as jest.Mock).mockClear();
     expect(await checkMc(ctx)).toBe(
-      'Solved! Hints used: 0 of 3 · letters revealed: 1 · par 2.',
+      'Solved! Hints used: 0 of 3 · letters revealed: 1 · par 2.\nYour answer is now printed in the boxes.',
     );
     expect((sdk.confirm as jest.Mock).mock.calls[0][0]).toContain(
       'PEN NIB (3,3)',
     );
-    // The letter and the tick.
-    expect(onPage(page.els, 200)).toHaveLength(2);
+    // The revealed letter, still grey on its box; the other five printed
+    // black inside theirs; and the tick.
+    expect(onPage(page.els, 200)).toHaveLength(7);
+    const rects = onPage(page.els, 200).map(e => e.picture!.rect);
+    expect(rects).toContainEqual(layout.boxes[5]);
+    expect(rects).not.toContainEqual(solvedRect(layout.boxes[5]));
+    expect(onPage(page.els, 0)).toHaveLength(0);
+    // A second CHECK counts it revealed still.
+    expect(await checkMc(ctx)).toBe(
+      'Solved! Hints used: 0 of 3 · letters revealed: 1 · par 2.',
+    );
     expect(ctx.lines().join('\n')).toMatch(
       /answer read.*"inked":5,"revealed":1/,
     );
@@ -1025,7 +1130,7 @@ describe('CHECK with revealed letters', () => {
   it('reads a letter printed on the page even when the state lost it', async () => {
     const {ctx} = setup([printedAt(5), ...boxes(['P', 'E', 'N', 'N', 'I'])]);
     expect(await checkMc(ctx)).toBe(
-      'Solved! Hints used: 0 of 3 · letters revealed: 1 · par 2.',
+      'Solved! Hints used: 0 of 3 · letters revealed: 1 · par 2.\nYour answer is now printed in the boxes.',
     );
   });
 });
@@ -1068,6 +1173,48 @@ describe('the revealed letter as a picture', () => {
     expect(contentId10(letterImage('H', BOX_SIZE))).toBe(
       contentId10(letterImage('H', BOX_SIZE)),
     );
+  });
+
+  it('prints a right answer in black, the same size and place as a revealed letter', () => {
+    const inkBox = (c: ReturnType<typeof letterCanvas>, dx = 0, dy = 0) => {
+      let [top, bottom, left, right, darkest] = [
+        Infinity,
+        -1,
+        Infinity,
+        -1,
+        255,
+      ];
+      for (let y = 0; y < c.height; y++) {
+        for (let x = 0; x < c.width; x++) {
+          const v = c.pixels[y * c.width + x];
+          if (v < 255) {
+            top = Math.min(top, y + dy);
+            bottom = Math.max(bottom, y + dy);
+            left = Math.min(left, x + dx);
+            right = Math.max(right, x + dx);
+            darkest = Math.min(darkest, v);
+          }
+        }
+      }
+      return {top, bottom, left, right, darkest};
+    };
+    const r = solvedRect(layout.boxes[0]);
+    const inset = r.left - layout.boxes[0].left;
+    expect(inset).toBeGreaterThan(2); // told apart from a revealed letter
+    const solved = inkBox(
+      letterCanvas(
+        'H',
+        {width: r.right - r.left, height: r.bottom - r.top},
+        true,
+      ),
+      inset,
+      inset,
+    );
+    const shown = inkBox(letterCanvas('H', BOX_SIZE));
+    expect(solved.darkest).toBe(0);
+    for (const k of ['top', 'bottom', 'left', 'right'] as const) {
+      expect(Math.abs(solved[k] - shown[k])).toBeLessThanOrEqual(1);
+    }
   });
 
   it('comes from a set of the capitals alone', () => {
