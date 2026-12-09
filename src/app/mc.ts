@@ -45,6 +45,7 @@ import {
 } from '../recognise/resilient';
 import {recognisedText} from '../recognise/text';
 import {encodeBase64} from '../render/base64';
+import {CAPITAL_GLYPHS, capitalCanvas} from '../render/capital';
 import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {GreyCanvas, renderLayout, strokeSegment} from '../render/raster';
@@ -637,59 +638,22 @@ export const LETTER_GREY = 0x60;
 /** A capital's height, as a share of its box. */
 export const LETTER_FILL = 0.55;
 /** The capitals REVEAL prints come from this set (scripts/glyphs.ts). */
-export const LETTER_GLYPHS = {weight: 600, size: 128} as const;
+export const LETTER_GLYPHS = CAPITAL_GLYPHS;
 
-/**
- * A revealed letter drawn the size of its box: the capital in grey, scaled
- * from the large glyph set (each pixel averages 4×4 samples), its capital
- * height centred.
- */
+/** A revealed letter drawn the size of its box: the capital in grey. */
 export function letterCanvas(letter: string, size: Size): GreyCanvas {
   glyphs ??= new GlyphLibrary(GLYPH_SETS);
-  const set = glyphs.get(LETTER_GLYPHS.weight, LETTER_GLYPHS.size);
-  const g = set.glyph(letter);
-  const c = new GreyCanvas(size.width, size.height);
-  const cap = set.glyph('H')?.h ?? g?.h ?? 0;
-  if (g && g.w > 0 && g.h > 0 && cap > 0) {
-    const k = (LETTER_FILL * size.height) / cap;
-    const baseline = (size.height + cap * k) / 2;
-    const x0 = (size.width - g.w * k) / 2;
-    const y0 = baseline + g.dy * k;
-    const top = Math.max(0, Math.floor(y0));
-    const bottom = Math.min(size.height, Math.ceil(y0 + g.h * k));
-    const left = Math.max(0, Math.floor(x0));
-    const right = Math.min(size.width, Math.ceil(x0 + g.w * k));
-    for (let y = top; y < bottom; y++) {
-      for (let x = left; x < right; x++) {
-        let sum = 0;
-        for (let sy = 0; sy < 4; sy++) {
-          const gy = Math.floor((y + (sy + 0.5) / 4 - y0) / k);
-          if (gy < 0 || gy >= g.h) {
-            continue;
-          }
-          for (let sx = 0; sx < 4; sx++) {
-            const gx = Math.floor((x + (sx + 0.5) / 4 - x0) / k);
-            if (gx >= 0 && gx < g.w) {
-              sum += g.coverage[gy * g.w + gx];
-            }
-          }
-        }
-        const a = sum / (16 * 15);
-        if (a > 0) {
-          c.pixels[y * size.width + x] = Math.round(
-            255 * (1 - a) + LETTER_GREY * a,
-          );
-        }
-      }
-    }
-  }
-  return c;
+  return capitalCanvas(glyphs, letter, size, {
+    fill: LETTER_FILL,
+    ink: LETTER_GREY,
+    background: 0xff,
+  });
 }
 
 /** The letter as a PNG: its white is see-through on the page. */
 export function letterImage(letter: string, size: Size): Uint8Array {
   const c = letterCanvas(letter, size);
-  return encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+  return encodeGreyAsRgbPng(c.pixels, c.width, c.height, c.changed);
 }
 
 const letterPaths = new Map<string, string>();

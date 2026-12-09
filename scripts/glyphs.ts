@@ -18,8 +18,9 @@ export interface GlyphSetSpec {
 
 /**
  * Sizes the Mini layouts draw text at (see src/layout/mini.ts), and the
- * capitals Minute Cryptic's REVEAL prints in a box (semi-bold, scaled down
- * to fit; src/app/mc.ts LETTER_GLYPHS).
+ * capitals printed in a box (semi-bold, scaled to fit): the Minute
+ * Cryptic's revealed letters and Wordle's checked guesses
+ * (src/render/capital.ts CAPITAL_GLYPHS).
  */
 export const GLYPH_SETS: GlyphSetSpec[] = [
   ...[24, 26, 28, 32, 48].map(size => ({weight: 400 as const, size})),
