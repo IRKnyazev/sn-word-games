@@ -99,6 +99,20 @@ export async function createGameNote(
   };
 }
 
+/**
+ * Shows text in a one-button dialog over the note and returns it. For what
+ * a Play run says after it closed the Puzzles view: the menu's own result
+ * line is no longer on screen (owner, build 1112).
+ */
+export async function sayOverNote(
+  ctx: ProbeContext,
+  text: string,
+  success = false,
+): Promise<string> {
+  await ctx.sdk.showDialog(text, success);
+  return text;
+}
+
 /** "Made "Mini"; open it from Document/Games/Daily Puzzles/<date>." */
 export function openItYourself(path: string, root: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1).replace(/\.note$/, '');

@@ -648,6 +648,13 @@ redraw: it drops unsaved ink.
   writes into the note underneath. Opening it is a page flash and a context
   switch, so keep the main loop on the page and use the view for menus and
   for things that mustn't be on the page.
+- **Text shown in your view after `closePluginView()` is never seen.** A
+  menu action that opens a note closes the view first, so whatever it
+  returns for the view's result line is lost. Ask *before* closing (a
+  confirm dialog over the view), or say it with `showRattaDialog` over the
+  note afterwards. We lost "opened yesterday's instead" and "tap ACROSS to
+  show the clues" this way until the owner noticed
+  ([`src/app/notes.ts`](../src/app/notes.ts) `sayOverNote`).
 
 ---
 

@@ -46,6 +46,31 @@ const DISPLAY: Readonly<Record<string, string>> = {
 
 const LOOKALIKE_CHARS = new Set(Object.values(LOOKALIKES).flat());
 
+/**
+ * Look-alikes that could be one of several letters (a "1" may be I, L or
+ * Y). Never taken as a letter by themselves; only a word list may choose
+ * between them (Wordle, 2026-12-10).
+ */
+export const UNCLEAR_LOOKALIKES: Readonly<Record<string, readonly string[]>> = {
+  '1': ['I', 'L', 'Y'],
+  '/': ['X', 'Y'],
+};
+
+/**
+ * The letters a recognised character may stand for: itself (upper case), a
+ * clear look-alike's letter, or each letter of an unclear one; else none.
+ */
+export function letterOptions(read: string | null | undefined): string[] {
+  if (!read) {
+    return [];
+  }
+  const ch = displayChar(read);
+  if (isLetter(ch)) {
+    return [ch.toUpperCase()];
+  }
+  return [...(UNCLEAR_LOOKALIKES[read] ?? [])];
+}
+
 export function isLetter(ch: string | undefined): ch is string {
   return !!ch && /^[a-z]$/i.test(ch);
 }

@@ -22,6 +22,7 @@ import type {InkStroke} from '../games/ticks';
 import {
   judgeWordle,
   keyStates,
+  settleWithList,
   wordleSummary,
   WORD_LENGTH,
   type LetterScore,
@@ -52,6 +53,7 @@ import {wordleWordList} from '../puzzles/wordlist';
 import {
   displayChar,
   isLetter,
+  letterOptions,
   letterTokens,
   mapEntryToCells,
 } from '../recognise/entries';
@@ -85,6 +87,7 @@ import {
   createGameNote,
   existingGameNote,
   openItYourself,
+  sayOverNote,
   type GameNoteKey,
 } from './notes';
 
@@ -224,7 +227,7 @@ export async function startTodaysWordle(ctx: ProbeContext): Promise<string> {
   ctx.log.info(TAG, `openNote ${describe(opened)}`);
   return opened.ok
     ? `${wordleTitle(date)}: write a guess in the first row, then tap CHECK.`
-    : openItYourself(notePath, root);
+    : await sayOverNote(ctx, openItYourself(notePath, root));
 }
 
 export interface WordlePage {
@@ -318,10 +321,19 @@ export interface RowsRead {
  * A row printed by an earlier CHECK isn't read: its word is the one the
  * owner confirmed (`confirmed`, the saved game's "rowN" words).
  */
+export interface ReadOptions {
+  /**
+   * The word list (Wordle's guesses): a full row it doesn't have is read
+   * again square by square, and the list chooses between the readings.
+   */
+  inList?: (word: string) => boolean;
+}
+
 export async function readRows(
   ctx: ProbeContext,
   w: WordlePage,
   confirmed: Readonly<Record<string, string>> = {},
+  opts: ReadOptions = {},
 ): Promise<RowsRead | string> {
   const t0 = ctx.now();
   const elRes = await ctx.sdk.getElements(w.page, w.path);
@@ -425,12 +437,22 @@ export async function readRows(
         ? null
         : mapEntryToCells(letterTokens(whole.text), hasInk, whole.text);
       let letters = keys.map((_, c) => (mapped ? letter(mapped[c]) : null));
+      // What each square may be: from the word, and from reading it alone.
+      const choices = keys.map((_, c) =>
+        mapped && hasInk[c] ? letterOptions(mapped[c]) : [],
+      );
+      const readAlone = keys.map(() => false);
+      const readSquare = async (c: number) => {
+        readAlone[c] = true;
+        const t = letterTokens((await run(strokesOf(keys[c]))).text);
+        const one = t.length === 1 ? t[0] : null;
+        choices[c] = [...choices[c], ...letterOptions(one)];
+        return letter(one);
+      };
       // Squares the word didn't settle are read on their own.
       for (let c = 0; c < keys.length; c++) {
         if (hasInk[c] && letters[c] === null) {
-          const single = await run(strokesOf(keys[c]));
-          const t = letterTokens(single.text);
-          letters[c] = t.length === 1 ? letter(t[0]) : null;
+          letters[c] = await readSquare(c);
         }
       }
       letters = letters.map((l, c) => (hasInk[c] ? l : null));
@@ -442,6 +464,39 @@ export async function readRows(
           letters: letters.filter(Boolean).length,
         },
       );
+      // A full row the word list doesn't have (or one with an unclear
+      // look-alike) is most often a misread: each square's other reading is
+      // tried, and if exactly one way of taking them is in the list, that
+      // is the reading. It is still shown for a yes/no before it counts.
+      // The answer never chooses; a row read as the answer is taken as read.
+      const asRead = letters.every(l => l !== null) ? letters.join('') : null;
+      if (
+        opts.inList &&
+        inked === WORD_LENGTH &&
+        (asRead === null ||
+          (asRead !== w.answer.toUpperCase() && !opts.inList(asRead)))
+      ) {
+        const before = calls;
+        for (let c = 0; c < keys.length; c++) {
+          if (!readAlone[c]) {
+            await readSquare(c);
+          }
+        }
+        const settled = settleWithList(choices, opts.inList);
+        if (settled.word !== null) {
+          const was = letters;
+          letters = [...settled.word];
+          ctx.log.info(TAG, `row ${r + 1}: settled by the word list`, {
+            squares: letters.filter((l, c) => l !== was[c]).length,
+            calls: calls - before,
+          });
+        } else {
+          ctx.log.info(TAG, `row ${r + 1}: not settled by the word list`, {
+            inList: settled.matches,
+            calls: calls - before,
+          });
+        }
+      }
       if (inked === WORD_LENGTH && letters.every(l => l !== null)) {
         readings.push({kind: 'word', word: letters.join('')});
       } else {
@@ -798,7 +853,14 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
     return "Couldn't read the saved game, so nothing was checked. Tap CHECK again.";
   }
-  const read = await readRows(ctx, w, state.confirmed);
+  // The NYT's word list (downloaded first if there is none). As on the web
+  // game, a guess is taken if it is the answer or in the list; a printed
+  // row was taken before. Without a list every guess is taken. Reading
+  // uses it too, to settle a misread letter.
+  const list = await wordleWordList(ctx, 'if-missing');
+  const read = await readRows(ctx, w, state.confirmed, {
+    inList: list ? word => list.has(word) : undefined,
+  });
   if (typeof read === 'string') {
     return read;
   }
@@ -807,10 +869,6 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     ctx.log.warn(TAG, 'every recognition call failed', read.failures);
     return recognitionFailedMessage(read.failures);
   }
-  // The NYT's word list (downloaded first if there is none). As on the web
-  // game, a guess is taken if it is the answer or in the list; a printed
-  // row was taken before. Without a list every guess is taken.
-  const list = await wordleWordList(ctx, 'if-missing');
   const accepts = (word: string, row: number) =>
     list === null || read.printed[row] || word === w.answer || list.has(word);
   // Before anything is judged: rows read differently from what the owner

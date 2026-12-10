@@ -43,6 +43,7 @@ import {
   createGameNote,
   existingGameNote,
   openItYourself,
+  sayOverNote,
   type GameNoteKey,
 } from './notes';
 
@@ -207,19 +208,57 @@ async function currentPuzzle(
     });
     return {puzzle: fresh, note};
   }
-  // Offline (or refused): the newest Mini kept, if any, saying so.
+  // Offline (or refused): today's kept copy opens as usual. An older one is
+  // only offered (owner, build 1112: yesterday's opened without a word,
+  // the note said why but the menu was already closed).
   const latest = await latestKeptDate(ctx, kind);
   const kept = latest ? await loadPuzzle(ctx, nytId(latest, kind)) : null;
-  if (kept && latest) {
-    ctx.log.info(TAG, `couldn't fetch; using the kept ${kept.id}`);
-    return {
-      puzzle: kept,
-      note: `${got.message}\nOpened the ${name} from ${longDate(
-        latest,
-      )} instead.`,
-    };
+  if (!kept || !latest) {
+    return got.message;
   }
-  return got.message;
+  const today = localDate(ctx.date());
+  if (latest >= today) {
+    ctx.log.info(TAG, `couldn't fetch; today's is kept (${kept.id})`);
+    return {puzzle: kept};
+  }
+  return offerKept(ctx, kind, kept, latest, today, got.message);
+}
+
+/**
+ * Today's crossword couldn't be fetched and an older one is kept: says why
+ * and asks before opening it. The dates only go to the log.
+ */
+async function offerKept(
+  ctx: ProbeContext,
+  kind: GridKind,
+  kept: GridPuzzle,
+  latest: string,
+  today: string,
+  why: string,
+): Promise<Current | string> {
+  const name = kindName(kind);
+  const day = longDate(latest).split(',')[0];
+  const asked = await ctx.sdk.confirm(
+    `${why}\n\nToday's ${name} (${longDate(
+      today,
+    )}) isn't on this Supernote yet. The newest ${name} here is ${longDate(
+      latest,
+    )}.\n\nOpen it now? (To get today's, turn Wi-Fi on and tap Today's ${name} again.)`,
+    `Open ${day}'s`,
+    'Not now',
+  );
+  const go = asked.ok && asked.value === true;
+  ctx.log.info(
+    TAG,
+    `couldn't fetch; offered the kept one: ${go ? 'open' : 'not now'}`,
+    {
+      kept: latest,
+      today,
+    },
+  );
+  return go
+    ? {puzzle: kept}
+    : `${why}\nToday's ${name} isn't on this Supernote yet, so nothing was opened.`;
 }
 
 /** Puzzles → Play → Today's Mini. Returns the text for the dialog. */
@@ -277,10 +316,14 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
     });
     if (shown) {
       ctx.log.info(TAG, 'Across not laid in yet');
-      lead += 'Tap ACROSS or DOWN to show the clues.\n';
+      lead += await sayOverNote(
+        ctx,
+        'Tap ACROSS or DOWN to show the clues.\n',
+        true,
+      );
     }
   }
   return opened.ok
     ? `${lead}${puzzle.title}: write your answers, then tap CHECK.`
-    : openItYourself(notePath, root);
+    : await sayOverNote(ctx, openItYourself(notePath, root));
 }

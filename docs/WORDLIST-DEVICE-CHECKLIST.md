@@ -1,5 +1,7 @@
 # Wordle: guesses must be in the NYT's word list (about 10 minutes)
 
+Superseded by [FINAL-TEST-PLAN.md](FINAL-TEST-PLAN.md) (part W).
+
 Use the newest build; it also has everything in
 [PRINT-DEVICE-CHECKLIST.md](PRINT-DEVICE-CHECKLIST.md) (REVEAL in grey,
 reading ahead), so you can do both in one session. What's new:
@@ -22,8 +24,8 @@ reading ahead), so you can do both in one session. What's new:
 3. In an empty row write **XXXXX** (or **BCDFG**: not words in the NYT's
    list), tap CHECK.
    - No "Is this what you wrote?" for that row?
-   - The result says "Row N: read as XXXXX, which isn't in the word list,
-     so it wasn't counted. Erase it and write another word …"?
+   - The result says "Row N was read as XXXXX, which isn't in the NYT's
+     word list, so it wasn't counted (no guess used). …"?
    - Its ink still there, no greys printed, the keyboard unchanged?
 4. Erase it and write a real word (not the answer, if you know it) in
    that row, tap CHECK. Asked to confirm, then scored and printed as

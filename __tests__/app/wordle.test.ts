@@ -1023,7 +1023,7 @@ describe('Wordle: the word list', () => {
     const {ctx, sdk} = setup(strokes);
     const msg = await checkWordle(ctx);
     expect(msg).toBe(
-      "Row 1: read as CRANE, which isn't in the word list, so it wasn't counted. Erase it and write another word (or rewrite it if it was misread).",
+      "Row 1 was read as CRANE, which isn't in the NYT's word list, so it wasn't counted (no guess used). If you wrote another word, it was misread: erase it all and write it again, one clear capital in each square.",
     );
     expect(sdk.confirm).not.toHaveBeenCalled();
     expect(tilesMade(sdk).filter(t => /^\d-\d/.test(t))).toEqual([]);
@@ -1042,7 +1042,7 @@ describe('Wordle: the word list', () => {
     const {ctx, sdk} = setup([...row(0, 'PLANT'), ...left, ...row(2, 'GLYPH')]);
     const msg = await checkWordle(ctx);
     expect(msg).toBe(
-      "Solved in 2!\nRow 2: read as CRANE, which isn't in the word list, so it wasn't counted. Erase it and write another word (or rewrite it if it was misread).",
+      "Solved in 2!\nRow 2 was read as CRANE, which isn't in the NYT's word list, so it wasn't counted (no guess used). If you wrote another word, it was misread: erase it all and write it again, one clear capital in each square.",
     );
     const [[question]] = (sdk.confirm as jest.Mock).mock.calls;
     expect(question).toMatch(/Row 1: PLANT\nRow 3: GLYPH/);
@@ -1121,7 +1121,7 @@ describe('Wordle: the word list', () => {
     expect(fetched).toEqual([WORDLE_PAGE_URL, script]);
     expect(files.written.has(wordListFile(PRIVATE))).toBe(true);
     await sdk.insertPageElements(row(1, 'CRANE'), 0);
-    expect(await checkWordle(ctx)).toMatch(/Row 2: read as CRANE/);
+    expect(await checkWordle(ctx)).toMatch(/Row 2 was read as CRANE/);
     expect(fetched).toHaveLength(2);
     expectQuietLog(ctx.lines(), ['PLANT', 'CRANE']);
   });
@@ -1134,6 +1134,72 @@ describe('Wordle: the word list', () => {
     // The refresh found nothing (no scripts): the kept list stays.
     expect(JSON.parse(files.written.get(wordListFile(PRIVATE))).fetched).toBe(
       '2026-11-19',
+    );
+  });
+  // A recogniser that reads the whole row one way and each square another.
+  const twoWays =
+    (whole: string, alone: Record<string, string> = {}) =>
+    async (els: Tagged[]) =>
+      ok(
+        els.length > 1
+          ? whole
+          : els.map(e => alone[e.tag ?? ''] ?? e.tag ?? '?').join(''),
+      );
+
+  it('settles a misread letter with the list: the squares read alone give the word', async () => {
+    // Written PLANT; the row is read as PLQNT, the A alone as A.
+    const {ctx, sdk} = setup(row(0, 'PLANT'), {
+      recognize: twoWays('PLQNT'),
+    });
+    expect(await checkWordle(ctx)).toBe('Read: PLANT.');
+    expect((sdk.confirm as jest.Mock).mock.calls[0][0]).toMatch(/Row 1: PLANT/);
+    expect(sdk.recognize).toHaveBeenCalledTimes(1 + 5);
+    expect(ctx.lines().join('\n')).toMatch(
+      /row 1: settled by the word list \{"squares":1,"calls":5\}/,
+    );
+    expectQuietLog(ctx.lines(), ['PLANT', 'PLQNT']);
+  });
+
+  it('settles an unclear look-alike with the list (a 1 may be I, L or Y)', async () => {
+    const {ctx} = setup(row(0, 'PLANT'), {
+      recognize: twoWays('P1ANT', {L: '1'}),
+    });
+    expect(await checkWordle(ctx)).toBe('Read: PLANT.');
+  });
+
+  it('takes a listed word as read, with no more reading', async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'));
+    expect(await checkWordle(ctx)).toBe('Read: PLANT.');
+    expect(sdk.recognize).toHaveBeenCalledTimes(1);
+    expect(ctx.lines().join('\n')).not.toMatch(/word list \{/);
+  });
+
+  it("doesn't choose when the list has two of the readings", async () => {
+    // A "1" may be I, L or Y: this list has both PLINT and PLYNT.
+    const {ctx, sdk} = setup(
+      row(0, 'PLANT'),
+      {recognize: twoWays('PL1NT', {A: '1'})},
+      {words: ['plint', 'plynt']},
+    );
+    expect(await checkWordle(ctx)).toMatch(/^Row 1: read "PL\?NT"/);
+    expect(sdk.confirm).not.toHaveBeenCalled();
+    expect(ctx.lines().join('\n')).toMatch(
+      /row 1: not settled by the word list \{"inList":2,"calls":4\}/,
+    );
+  });
+
+  it('never reads the answer again, though the list lacks it', async () => {
+    const {ctx, sdk} = setup(row(0, 'GLYPH'));
+    expect(await checkWordle(ctx)).toMatch(/^Solved in 1!/);
+    expect(sdk.recognize).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads a non-word again, and still refuses it', async () => {
+    const {ctx, sdk} = setup(row(0, 'XXXXX'));
+    expect(await checkWordle(ctx)).toMatch(/^Row 1 was read as XXXXX/);
+    expect(sdk.recognize).toHaveBeenCalledTimes(1 + 5);
+    expect(ctx.lines().join('\n')).toMatch(
+      /row 1: not settled by the word list \{"inList":0,"calls":5\}/,
     );
   });
 });

@@ -53,6 +53,39 @@ export interface WordleRow {
   notInList?: boolean;
 }
 
+/**
+ * The one word in the list among every way of taking a letter from each
+ * square's choices (the letters its readings may stand for), or null when
+ * the list has none of them, or more than one. Only letters the recogniser
+ * actually read are tried, never the answer. `matches` counts the words
+ * found, stopping at 2.
+ */
+export function settleWithList(
+  choices: readonly (readonly string[])[],
+  inList: (word: string) => boolean,
+  cap = 1024,
+): {word: string | null; matches: number} {
+  const sets = choices.map(c => [...new Set(c.map(l => l.toUpperCase()))]);
+  const ways = sets.reduce((n, s) => n * s.length, 1);
+  if (sets.length === 0 || ways === 0 || ways > cap) {
+    return {word: null, matches: 0};
+  }
+  let found: string | null = null;
+  let matches = 0;
+  const walk = (i: number, prefix: string): boolean => {
+    if (i === sets.length) {
+      if (inList(prefix)) {
+        found = prefix;
+        matches++;
+      }
+      return matches >= 2;
+    }
+    return sets[i].some(l => walk(i + 1, prefix + l));
+  };
+  walk(0, '');
+  return {word: matches === 1 ? found : null, matches};
+}
+
 export interface JudgeOptions {
   /**
    * Whether the game takes a word as a guess (the NYT's word list). The
@@ -125,7 +158,7 @@ export function wordleSummary(r: WordleResult): string {
       );
     } else if (row.notInList && row.reading.kind === 'word') {
       lines.push(
-        `Row ${n}: read as ${row.reading.word}, which isn't in the word list, so it wasn't counted. Erase it and write another word (or rewrite it if it was misread).`,
+        `Row ${n} was read as ${row.reading.word}, which isn't in the NYT's word list, so it wasn't counted (no guess used). If you wrote another word, it was misread: erase it all and write it again, one clear capital in each square.`,
       );
     }
   }

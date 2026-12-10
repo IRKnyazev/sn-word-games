@@ -6,6 +6,7 @@ import {
   maskReading,
   needsSingle,
   isPlaceholder,
+  letterOptions,
   letterTokens,
   mapEntryToCells,
   matchesLetter,
@@ -664,5 +665,16 @@ describe('shownLetter (before judging; never uses the answer)', () => {
     expect(shownLetter({hasInk: true})).toBe('?');
     expect(shownLetter({hasInk: false})).toBe('·');
     expect(shownLetter(undefined)).toBe('·');
+  });
+});
+
+describe('letterOptions', () => {
+  it('gives a letter, a clear look-alike, or every letter an unclear one may be', () => {
+    expect(letterOptions('a')).toEqual(['A']);
+    expect(letterOptions('5')).toEqual(['S']);
+    expect(letterOptions('1')).toEqual(['I', 'L', 'Y']);
+    expect(letterOptions('/')).toEqual(['X', 'Y']);
+    expect(letterOptions('?')).toEqual([]);
+    expect(letterOptions(null)).toEqual([]);
   });
 });

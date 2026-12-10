@@ -5,6 +5,56 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-10 — Build 1112 results: CRESS, the list helps reading, offline Mini
+
+Evidence: log-session-2026-12-10-120443.txt (Wordle part) and the owner:
+"the word "cress" is not in the supernotes wordlist even though it was the
+actual answer to a wordle a few days ago … this is very bad - you need to
+research better to find the right wordlist … if i try to open todays mini
+without internet and havent openend todays mini yet, then yesterdays is
+open - this is not handled gracefully - a popup should warn me and give me
+options."
+
+- **Measured:** the list downloaded on the device (page 154,857 chars,
+  script 2 of 34 at 350,539 chars, 14,855 words, 663 ms). The same files
+  fetched from the cloud the same day have exactly those lengths. In them
+  the game's "Not in word list" check is `yd(guess, solution, r.l)` with
+  `r` the module holding the one array of 14,855 words, and `cress` is in
+  it; our parser keeps it. CRESS was 5 December's answer (#1995). So the
+  list was the right one and CRESS was **misread**: in the log, row 1 was
+  read as a word once (XXXXX, the checklist's test, refused), then three
+  times square by square (2, 4 and 5 letters): the whole-row read didn't
+  fit, and letters read alone have no word around them. WordleBot wasn't
+  needed: the game's own check settles which list counts.
+- **Decision:** the list helps reading. When a full row isn't in the list
+  (and isn't the answer), or has an unclear look-alike (a "1" may be I, L
+  or Y; a "/" X or Y), each square is read on its own as well, and if
+  exactly one way of taking the readings (the word's letter or the
+  square's) is in the list, that is the reading. It is still shown in "Is
+  this what you wrote?" before it counts. Only letters the recogniser
+  actually read are tried; the answer never chooses. Costs up to five
+  more recognition calls (about 3 s), only on such rows. Logs say
+  "settled by the word list" with counts, never letters.
+- **Decision:** the refusal says plainly that a real word was most likely
+  misread: "Row N was read as WORD, which isn't in the NYT's word list,
+  so it wasn't counted (no guess used). If you wrote another word, it was
+  misread: erase it all and write it again, one clear capital in each
+  square."
+- **Found:** Today's Mini offline opened the newest kept Mini (9
+  December's) and said so only in the menu's result line, which was
+  already closed. **Decision (owner):** offline (or any failed download),
+  today's kept copy opens as usual; an older one is offered in a dialog
+  first: why, which day is the newest here, and how to get today's, with
+  **Open (weekday)'s** / **Not now**. Not now opens nothing and the menu
+  says so. Same for the Midi. Wordle and the Minute Cryptic go by the
+  device's date and already stop with a message in the open menu.
+- **Found:** the same lost line hid "Tap ACROSS or DOWN to show the clues"
+  on a new Midi and "Made …; open it from …" when a note wouldn't open.
+  **Decision:** both are shown in a one-button dialog over the note.
+- **Owner:** a final test plan inferred from the whole project:
+  [FINAL-TEST-PLAN.md](FINAL-TEST-PLAN.md).
+- **Later (owner):** a Puzzles menu option to open the puzzles folder.
+
 ## 2026-12-10 — Wordle: a guess must be in the NYT's word list
 
 Owner: "on the Supernote I can submit words that are not accepted on the

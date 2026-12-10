@@ -273,7 +273,8 @@ describe("Today's Mini", () => {
     expect(sdk.createNote).not.toHaveBeenCalled();
   });
 
-  it('works offline from the kept feed, and says when there is none', async () => {
+  it("works offline from today's kept feed without asking, and says when there is none", async () => {
+    // The kept feed is dated 29 Nov; the device's today is 27 Nov.
     const first = setup();
     await startTodaysMini(first.ctx);
     const feed = first.files.written.get(`${PRIVATE}/nyt/mini-2026-11-29.json`);
@@ -281,13 +282,57 @@ describe("Today's Mini", () => {
     const offline = setup({offline: true});
     offline.files.written.set(`${PRIVATE}/nyt/mini-2026-11-29.json`, feed);
     offline.files.written.set(`${PRIVATE}/nyt/latest.txt`, '2026-11-29');
-    expect(await startTodaysMini(offline.ctx)).toMatch(
-      /Couldn't reach the NYT[\s\S]*Opened the Mini from Sunday, November 29, 2026 instead\.\nThe Mini/,
-    );
+    expect(await startTodaysMini(offline.ctx)).toMatch(/^The Mini/);
+    expect(offline.sdk.confirm).not.toHaveBeenCalled();
     const nothing = setup({offline: true});
     expect(await startTodaysMini(nothing.ctx)).toMatch(
       /Couldn't reach the NYT/,
     );
+    expect(nothing.sdk.createNote).not.toHaveBeenCalled();
+  });
+
+  describe('offline with only an older one kept (owner, build 1112)', () => {
+    const older = async (answer: boolean) => {
+      const prev = DATE;
+      DATE = '2026-11-25';
+      const first = setup();
+      await startTodaysMini(first.ctx);
+      DATE = prev;
+      const feed = first.files.written.get(
+        `${PRIVATE}/nyt/mini-2026-11-25.json`,
+      );
+      clearPuzzleCache();
+      const confirm = jest.fn(async () => ok(answer));
+      const s = setup({offline: true, extra: {confirm}});
+      s.files.written.set(`${PRIVATE}/nyt/mini-2026-11-25.json`, feed);
+      s.files.written.set(`${PRIVATE}/nyt/latest.txt`, '2026-11-25');
+      return {...s, confirm};
+    };
+
+    it('says why and asks before opening it', async () => {
+      const {ctx, sdk, confirm} = await older(true);
+      expect(await startTodaysMini(ctx)).toMatch(/^The Mini/);
+      const [[asked, yes, no]] = confirm.mock.calls as unknown as [
+        [string, string, string],
+      ];
+      expect(asked).toMatch(/^Couldn't reach the NYT\. Check Wi-Fi/);
+      expect(asked).toMatch(
+        /Today's Mini \(Friday, November 27, 2026\) isn't on this Supernote yet\. The newest Mini here is Wednesday, November 25, 2026\./,
+      );
+      expect(yes).toBe("Open Wednesday's");
+      expect(no).toBe('Not now');
+      expect(sdk.openNote).toHaveBeenCalled();
+    });
+
+    it('opens nothing on Not now, and says so', async () => {
+      const {ctx, sdk} = await older(false);
+      expect(await startTodaysMini(ctx)).toBe(
+        "Couldn't reach the NYT. Check Wi-Fi and try again.\nToday's Mini isn't on this Supernote yet, so nothing was opened.",
+      );
+      expect(sdk.createNote).not.toHaveBeenCalled();
+      expect(sdk.openNote).not.toHaveBeenCalled();
+      expect(sdk.closePluginView).not.toHaveBeenCalled();
+    });
   });
 
   it('explains a Mini it cannot play', async () => {
@@ -298,6 +343,15 @@ describe("Today's Mini", () => {
     });
     expect(await startTodaysMini(ctx)).toMatch(/more than one letter/);
     expect(sdk.createNote).not.toHaveBeenCalled();
+  });
+
+  it("says over the note where it is when the note won't open", async () => {
+    const {ctx, sdk} = setup({extra: {openNote: async () => fail(5)}});
+    const msg = await startTodaysMini(ctx);
+    expect(msg).toBe(
+      'Made "Mini"; open it from Document/Games/Daily Puzzles/2026-11-29.',
+    );
+    expect(sdk.showDialog).toHaveBeenCalledWith(msg, false);
   });
 
   it('asks for an open note on 102', async () => {

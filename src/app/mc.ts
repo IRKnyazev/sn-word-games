@@ -69,6 +69,7 @@ import {
   createGameNote,
   existingGameNote,
   openItYourself,
+  sayOverNote,
   type GameNoteKey,
 } from './notes';
 
@@ -172,7 +173,7 @@ export async function startTodaysMinuteCryptic(
   ctx.log.info(TAG, `openNote ${describe(opened)}`);
   return opened.ok
     ? `${mcTitle(date)}: write the answer in the boxes, then tap CHECK.`
-    : openItYourself(notePath, root);
+    : await sayOverNote(ctx, openItYourself(notePath, root));
 }
 
 export interface McPage {

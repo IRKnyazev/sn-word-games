@@ -4,6 +4,7 @@ import {
   wordleSummary,
   type RowReading,
   keyStates,
+  settleWithList,
 } from '../../src/games/wordle';
 
 const S = (g: string, a: string) =>
@@ -93,7 +94,9 @@ describe('judgeWordle', () => {
     expect(r.rows[2].scores).toHaveLength(5);
     expect(r.solvedAt).toBeNull();
     const msg = wordleSummary(r);
-    expect(msg).toMatch(/Row 2: read as QZXJV, which isn't in the word list/);
+    expect(msg).toMatch(
+      /Row 2 was read as QZXJV, which isn't in the NYT's word list/,
+    );
     expect(msg).not.toMatch(/CRANE/);
   });
 
@@ -153,5 +156,38 @@ describe('keyStates (invented words)', () => {
       0,
     );
     expect(Object.keys(keyStates(r)).sort()).toEqual(['B', 'O', 'R', 'T']);
+  });
+});
+
+describe('settleWithList (invented words)', () => {
+  const list = new Set(['PLANT', 'PLONT', 'PLINT', 'PLYNT']);
+  const inList = (w: string) => list.has(w);
+  const one = (w: string) => [...w].map(l => [l]);
+
+  it('takes the one listed way of reading the squares', () => {
+    const choices = one('PLQNT');
+    choices[2] = ['Q', 'A'];
+    expect(settleWithList(choices, inList)).toEqual({
+      word: 'PLANT',
+      matches: 1,
+    });
+  });
+
+  it('gives nothing when the list has none, or more than one', () => {
+    expect(settleWithList(one('XXXXX'), inList)).toEqual({
+      word: null,
+      matches: 0,
+    });
+    const choices = one('PL?NT');
+    choices[2] = ['I', 'L', 'Y'];
+    expect(settleWithList(choices, inList)).toEqual({word: null, matches: 2});
+  });
+
+  it('gives nothing when a square has no reading, or there are too many ways', () => {
+    const choices = one('PLANT');
+    choices[4] = [];
+    expect(settleWithList(choices, inList).word).toBeNull();
+    const many = Array.from({length: 5}, () => [...'ABCDEFGH']);
+    expect(settleWithList(many, () => true).word).toBeNull();
   });
 });

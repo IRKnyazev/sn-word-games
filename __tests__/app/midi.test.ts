@@ -73,6 +73,11 @@ describe("Today's Midi", () => {
     expect(msg).toBe(
       'Tap ACROSS or DOWN to show the clues.\nThe Midi · Sunday, November 29, 2026: write your answers, then tap CHECK.',
     );
+    // The menu is closed by then: the tap is asked for over the note.
+    expect(sdk.showDialog).toHaveBeenCalledWith(
+      'Tap ACROSS or DOWN to show the clues.\n',
+      true,
+    );
     expect(urls).toEqual([expect.stringMatching(/\/puzzle\/midi\.json$/)]);
     expect(files.written.has(`${PRIVATE}/nyt/midi-${DATE}.json`)).toBe(true);
     const [[params]] = (sdk.createNote as jest.Mock).mock.calls;
