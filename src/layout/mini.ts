@@ -19,6 +19,16 @@ export interface MiniLayout {
   cellRects: (Rect | null)[][];
   /** Mark box in front of each clue, by entry id ("5A"). */
   clueBoxes: Record<string, Rect>;
+  /**
+   * Each clue's printed number and words (not its box), by entry id: a tap
+   * there outlines the entry. On a Midi with one list at a time, both lists
+   * are here and overlap; the list on show decides.
+   */
+  clueRects: Record<string, Rect>;
+  /** A square's printed number, by cell key: a tap there shows its clues. */
+  numberRects: Record<string, Rect>;
+  /** Each entry's squares, first to last, by entry id. */
+  entryRects: Record<string, Rect>;
   /** Where a wrong-square slash goes, by cell key ("2-3"). */
   wrongZones: Record<string, Rect>;
   /** Where a revealed-square triangle goes, by cell key. */
@@ -488,6 +498,7 @@ export function miniLayout(
   const corner = Math.round(cell * 0.3);
   const circled = new Set(p.circled ?? []);
   const shaded = new Set(p.shaded ?? []);
+  const numberRects: Record<string, Rect> = {};
   for (let r = 0; r < p.height; r++) {
     const row: (Rect | null)[] = [];
     for (let c = 0; c < p.width; c++) {
@@ -519,6 +530,18 @@ export function miniLayout(
         });
       }
       if (p.numbers[r][c] > 0) {
+        const digits = String(p.numbers[r][c]).length;
+        // The number and a margin for the pen, within the square's corner.
+        const [nw, nh] =
+          midi || panel
+            ? [Math.max(44, 18 + digits * 15), 44]
+            : [Math.max(56, 24 + digits * 21), 60];
+        numberRects[key] = R(
+          left,
+          top,
+          Math.min(nw, cell / 2),
+          Math.min(nh, cell / 2),
+        );
         if (midi || panel) {
           text(left + 7, top + 29, String(p.numbers[r][c]), 24, {weight: 700});
         } else {
@@ -540,9 +563,42 @@ export function miniLayout(
     cellRects.push(row);
   }
   box(R(gridLeft, gridTop, gridW, gridH), 6);
+  const entryRects: Record<string, Rect> = {};
+  for (const e of p.entries) {
+    const a = e.cells[0];
+    const b = e.cells[e.cells.length - 1];
+    const first = a ? cellRects[a.row]?.[a.col] : null;
+    const last = b ? cellRects[b.row]?.[b.col] : null;
+    if (first && last) {
+      entryRects[e.id] = {
+        left: Math.min(first.left, last.left),
+        top: Math.min(first.top, last.top),
+        right: Math.max(first.right, last.right),
+        bottom: Math.max(first.bottom, last.bottom),
+      };
+    }
+  }
 
   const clueBoxes: Record<string, Rect> = {};
   const clueLines: Record<string, ClueLine[]> = {};
+  const clueRects: Record<string, Rect> = {};
+  /**
+   * A clue's tap area: from just past its box to the end of its longest
+   * line (estimated as wrapText does), over the whole height of its item.
+   */
+  const clueTap = (
+    textLeft: number,
+    fromX: number,
+    lines: readonly string[],
+    textSize: number,
+    colRight: number,
+    top: number,
+    height: number,
+  ): Rect => {
+    const longest = Math.max(0, ...lines.map(l => l.length));
+    const right = Math.min(colRight, textLeft + longest * textSize * 0.55 + 16);
+    return R(fromX, top, right - fromX, height);
+  };
   let cluesFit: boolean;
   let cluePanel: CluePanel | undefined;
   if (panel) {
@@ -587,6 +643,15 @@ export function miniLayout(
               stroke: 0,
             });
             clueBoxes[it.entry.id] = r;
+            clueRects[it.entry.id] = clueTap(
+              x + b + 62,
+              x + b + 6,
+              it.lines,
+              st.size,
+              x + MIDI_COLUMNS[k].width,
+              y,
+              it.height,
+            );
             const num = String(it.entry.number);
             t(x + b + 14, y + st.size, num, st.size, 700);
             it.lines.forEach((line, i) =>
@@ -712,6 +777,15 @@ export function miniLayout(
           const r = R(x, y + 2, b, b);
           box(r, 2);
           clueBoxes[it.entry.id] = r;
+          clueRects[it.entry.id] = clueTap(
+            x + b + 62,
+            x + b + 6,
+            it.lines,
+            st.size,
+            x + MIDI_COLUMNS[k].width,
+            y,
+            it.height,
+          );
           text(x + b + 14, y + st.size, String(it.entry.number), st.size, {
             weight: 700,
           });
@@ -765,6 +839,16 @@ export function miniLayout(
         clueBoxes[e.id] = b;
         text(x + 70, y, String(e.number), fit.size, {weight: 700});
         const lines = wrapText(e.clue, fit.size, width - 130);
+        // Items tile: half the gap above and below each.
+        clueRects[e.id] = clueTap(
+          x + 120,
+          x + 56,
+          lines,
+          fit.size,
+          x + width,
+          y - fit.size - fit.gap / 2,
+          fit.line * lines.length + fit.gap,
+        );
         lines.forEach((line, i) =>
           text(x + 120, y + i * fit.line, line, fit.size),
         );
@@ -809,6 +893,9 @@ export function miniLayout(
     },
     cellRects,
     clueBoxes,
+    clueRects,
+    numberRects,
+    entryRects,
     wrongZones,
     revealZones,
     anchorZone: R(24, 1600, 40, 40),

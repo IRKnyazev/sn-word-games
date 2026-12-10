@@ -137,6 +137,9 @@ From the M0 probe (`docs/M0-RESULTS.md`):
 - `getNotePageTemplate(path, page)` → `{name, md5}`.
 - `FileUtils.openFilePath(path)` (Ink2Task) / `PluginFileAPI.openFile(path,
   page)` open a note; Ink2Task closes the plugin view first.
+- `FileUtils.openFilePath(path)` is typed "Open file path in file manager":
+  we pass it a folder for Play → Open puzzles folder (untried on a folder
+  until the build after 1114).
 
 ## Reading strokes
 

@@ -5,6 +5,53 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-10 — Crossword helpers: a number's clue, the chosen clue outlined, the folder
+
+Asked for by the owner after build 1112 ("if i click on a number on the
+grid a pop up should appear with the clue too (it is sometimes hard to find
+the correct clue or the place to write the answer)", "have the cross word
+grid get shaded for a selected clue"), and the Puzzles folder option asked
+for earlier. Notes beside clues that follow their list: dropped ("I dont
+need notes beside clues though you can skip that").
+
+- **Decision (taps where the owner writes):** above the buttons, only a
+  dot-sized tap counts: the pen strays at most 12 px from where it
+  touched (a finger 24 px), moves included, so a letter, even an O that
+  ends where it began, never does. Moves are looked at only while such a
+  tap is under way. Off a Mini's or Midi's note it's silent and unlogged
+  (it may be the owner's writing). On one, the page is looked up; only a
+  square's printed number (its corner, with a margin) or a clue's words
+  (not its box) answer.
+- **Decision (a number):** its entries (Across and Down if it starts both)
+  are outlined, then a dialog shows each clue with its length ("1 Across
+  (5)"). The dialog text isn't logged; the log has the number and entry
+  ids. Tapped again: the dialog again, the outline stays.
+- **Decision (a clue):** outlines that entry alone; the same clue again
+  takes it off. On a Midi with one list at a time both lists print in the
+  same place: the list on show decides.
+- **Decision (the outline):** a grey band just inside the entry's squares,
+  two 4 px lines a side 3 px apart (so each is told apart when read
+  back), clear of the printed numbers. Not a fill: a fill would cover the
+  owner's ink. The band is read back from the page, like the reveal
+  triangles, so CHECK, REVEAL, tidying and the list switch keep it; a
+  solved grid drops it. Only line marks are written (the Midi's list
+  pictures stay).
+- **Decision (redraw):** as the list switch: a pen tap's dot (under 24 px,
+  within 24 px of where the pen touched) goes first in a small write,
+  then the outline in a write that removes no stroke, then the dialog
+  (guide §12). The dot of a dialog's OK isn't tidied (as before: it could
+  be the owner's own ink); a finger on OK leaves none.
+- **Decision (folder):** Play → Open puzzles folder closes the view and
+  opens Document/Games/Daily Puzzles (or Document/Games before any day
+  there) in the file manager with `FileUtils.openFilePath`, whose typing
+  says "Open file path in file manager". Untried on a folder: if it
+  answers false or fails, a dialog over the page says where the folder
+  is.
+- **Rejected:** a tap anywhere in a square to choose its entry (a dot in
+  a square is more often writing); a popup for a clue tap (the clue is
+  already on the page); switching the Midi's list on a number tap (the
+  dialog shows the clue either way).
+
 ## 2026-12-10 — Build 1112 Mini and Midi: dead buttons, circles, a 20 s wait
 
 Evidence: log-session-2026-12-10-133613.txt (Mini and Midi), the earlier
@@ -47,11 +94,10 @@ behaving at first, and a missing part of the cross word drawing".
   waited 20 s before opening the copy already on the Supernote.
   **Decision:** when today's is kept it opens at once, with no download.
   A kept feed already won over a new one, so nothing else changes.
-- **Asked for (not built yet):** ink in the clue panel kept with its list
-  (Across or Down) when the tabs switch; the grid shaded for a chosen
-  clue; tapping a number in the grid shows its clue. Planned with the
-  owner next (see the reply to the owner); the first needs a device test
-  of putting the owner's own strokes back as strokes.
+- **Asked for:** ink in the clue panel kept with its list (Across or
+  Down) when the tabs switch; the grid shaded for a chosen clue; tapping
+  a number in the grid shows its clue. The last two were built next (the
+  entry above); the first was dropped by the owner.
 
 ## 2026-12-10 — Build 1112 results: CRESS, the list helps reading, offline Mini
 

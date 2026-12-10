@@ -53,3 +53,57 @@ describe('TapDetector', () => {
     ]);
   });
 });
+
+describe('fine zones: a dot where the owner writes (numbers and clues)', () => {
+  const page = {
+    id: 'PAGE',
+    label: 'page',
+    rect: {left: 0, top: 240, right: 1920, bottom: 2270},
+  };
+  const at = {x: 500, y: 800};
+  const detector = () => new TapDetector(zones, [page]);
+
+  it('takes a pen dot, and tracks moves only while one is under way', () => {
+    const d = detector();
+    expect(d.tracking).toBe(false);
+    d.feed({action: 0, ...at, toolType: 2});
+    expect(d.tracking).toBe(true);
+    d.feed({action: 2, x: at.x + 5, y: at.y + 4, toolType: 2});
+    const tap = d.feed({action: 1, x: at.x + 6, y: at.y + 3, toolType: 2});
+    expect(tap?.zone.id).toBe('PAGE');
+    expect(tap?.tool).toBe('pen');
+    expect(d.tracking).toBe(false);
+  });
+
+  it('lets writing go: a stroke that strays, even an O that ends where it began', () => {
+    const d = detector();
+    d.feed({action: 0, ...at, toolType: 2});
+    d.feed({action: 2, x: at.x + 30, y: at.y + 20, toolType: 2});
+    expect(d.tracking).toBe(false);
+    expect(d.feed({action: 1, ...at, toolType: 2})).toBeNull();
+  });
+
+  it('allows a pen 12 px and a finger 24 px', () => {
+    const d = detector();
+    d.feed({action: 0, ...at, toolType: 2});
+    expect(d.feed({action: 1, x: at.x + 13, y: at.y, toolType: 2})).toBeNull();
+    d.feed({action: 0, ...at, toolType: 2});
+    expect(
+      d.feed({action: 1, x: at.x + 12, y: at.y, toolType: 2}),
+    ).not.toBeNull();
+    d.feed({action: 0, ...at, toolType: 1});
+    d.feed({action: 2, x: at.x + 20, y: at.y, toolType: 1});
+    expect(d.feed({action: 1, x: at.x + 20, y: at.y, toolType: 1})?.tool).toBe(
+      'finger',
+    );
+  });
+
+  it('a button keeps its own 50 px rule, and wins over the page', () => {
+    const d = detector();
+    d.feed({action: 0, ...mid, toolType: 2});
+    expect(d.tracking).toBe(false);
+    expect(
+      d.feed({action: 1, x: mid.x + 40, y: mid.y, toolType: 2})?.zone.id,
+    ).toBe('CHECK');
+  });
+});

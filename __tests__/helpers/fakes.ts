@@ -155,6 +155,7 @@ export function fakeSdk(
     createNote: async () => ok(true),
     insertNotePage: async () => ok(true),
     openNote: async () => ok(true),
+    openFolder: async () => ok(true),
     closePluginView: async () => ok(true),
     showPluginView: async () => ok(true),
     saveCurrentNote: async () => ok(true),

@@ -21,8 +21,8 @@ the black one on the right.
   tap Puzzles.
   *Expect:* it asks for file access and network access (an update resets
   both). The menu shows Play (Today's Mini, Midi, Wordle, Minute Cryptic,
-  CHECK this puzzle), Setup (Import NYT token, Forget NYT token), Show log
-  and Write log now.
+  CHECK this puzzle, Open puzzles folder), Setup (Import NYT token, Forget
+  NYT token), Show log and Write log now.
 - **S2. Refuse a permission.** If you're willing: refuse network access,
   then tap Today's Wordle.
   *Expect:* "Permission refused: …" in the menu, no note made. Open
@@ -36,6 +36,12 @@ the black one on the right.
 - **S5. Forget NYT token** (none stored).
   *Expect:* "There was no NYT token stored." (The games don't need a token
   today.)
+- **S6. Open puzzles folder (new).** From a note, and once from a PDF.
+  *Expect:* the menu closes and the file manager shows
+  Document/Games/Daily Puzzles with a folder per day. This uses a call
+  we haven't tried on a folder before: if nothing opens, or a dialog says
+  it couldn't, Write log now (the `folder` line says what the device
+  answered).
 
 ## P. Starting a game (Play), for each of the four games
 
@@ -116,6 +122,25 @@ Do P1–P4 for each game the first time today, online.
   "Is this what you wrote?" question for over 2 minutes (or close it).
   *Expect:* "The question closed without an answer, so nothing was
   checked. Tap CHECK again."
+- **M8. Tap a number in the grid (new).** Tap a square's printed number,
+  once with the pen and once with a finger. Try a number that starts both
+  an Across and a Down, and one that starts only one.
+  *Expect:* within a few seconds a grey band appears just inside the
+  border of that number's squares (both words, if it starts two), then a
+  dialog with each clue that starts there, e.g. "1 Across (5)" and the
+  clue. OK closes it (a finger on OK leaves no dot). The pen's dot on the
+  number is gone. Tap the same number again: the dialog again, the band
+  stays.
+- **M9. Tap a clue in the list (new).** Tap a clue's words (not its box).
+  *Expect:* its squares get the grey band, no dialog; any other band
+  goes. Tap the same clue again: the band goes. Tap another clue: the
+  band moves there.
+- **M10. The band and the rest (new).** With a band on, write in its
+  squares, CHECK, REVEAL a square in it, tap CHECK with the pen.
+  *Expect:* the band stays through all of these and doesn't change what
+  is read (the band isn't ink). When the grid is solved, the band goes.
+  Writing a letter in a square never brings up a clue: only a dot-sized
+  tap on the number does. If one does, say which letter and square.
 
 ## D. The Midi
 
@@ -137,6 +162,11 @@ Do P1–P4 for each game the first time today, online.
   *Expect:* every square of it grey, your ink gone only there, the clue
   list and your clue lines still showing.
 - **D6. Solve.** *Expect:* as M5.
+- **D8. Numbers and clues (new).** As M8 to M10 on the Midi. Also: tap a
+  number whose clue is in the list not on show.
+  *Expect:* the dialog shows its clue anyway; the list on show doesn't
+  change. A clue tap outlines the clue of the list on show. Switch lists:
+  the band stays. Your grey lines through ticked clues are untouched.
 - **D7. Circles and grey squares (new).** On the first Mini or Midi made
   with this build whose NYT grid has circled or grey squares (the NYT
   app shows them):
@@ -260,9 +290,11 @@ Do P1–P4 for each game the first time today, online.
   update; the pages and your ink are.
 - A pen tap on a dialog's button can leave a dot on the page under it; a
   finger leaves none.
-- Not in this build: opening the Puzzles folder from the menu (asked for
-  later); ink in the clue panel that follows its list; the grid shaded
-  for a chosen clue; a grid number's clue on a tap (being planned).
+- Ink in the clue panel stays where it is when the Midi's lists switch
+  (not built: you said you don't need it).
+- A dot-sized mark written on a clue's words or a grid number counts as
+  a tap there (an i's dot, a full stop); a whole letter or word doesn't.
+- The band is a grey frame, not a fill, so it never covers your letters.
 - Circles and grey squares show on puzzles made with this build or later.
   A note made before keeps the page it was made with (today's Midi of 10
   December has no circles).

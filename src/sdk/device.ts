@@ -100,6 +100,16 @@ export const deviceSdk: Sdk = {
       ms: first.ms + second.ms,
     };
   },
+  // Its typing says "Open file path in file manager"; untested on a folder.
+  openFolder: async path => {
+    const r = await call(() => FileUtils.openFilePath(path), {
+      plain: true,
+      timeoutMs: NORMAL,
+    });
+    return r.ok && r.value === false
+      ? {ok: false, message: 'returned false', ms: r.ms}
+      : r;
+  },
   showPluginView: () =>
     call(() => PluginManager.showPluginView(), {
       plain: true,

@@ -1,4 +1,5 @@
 /** The Puzzles menu: what each button does and the permissions it needs. */
+import {openPuzzlesFolder} from '../app/folder';
 import {checkGame} from '../app/games';
 import {startTodaysMinuteCryptic} from '../app/mc';
 import {startTodaysMidi, startTodaysMini} from '../app/today';
@@ -64,6 +65,13 @@ export function menuActions(): MenuAction[] {
       needs: [R],
       run: checkGame,
       logSummary: false,
+    },
+    {
+      id: 'folder',
+      section: 'Play',
+      label: 'Open puzzles folder',
+      needs: [R],
+      run: openPuzzlesFolder,
     },
     {
       id: 'nytimport',

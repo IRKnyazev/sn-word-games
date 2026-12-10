@@ -112,11 +112,15 @@ export function checkSummary(
 
 const INK = {penColor: 0x00, penType: 10, penWidth: 400} as const;
 const GREY = {penColor: 0x9d, penType: 10, penWidth: 400} as const;
+/** The chosen entry's frame: grey, 4 px (penWidth 100 per px squared). */
+const OUTLINE = {penColor: 0x9d, penType: 10, penWidth: 1600} as const;
+
+type LineStyle = typeof INK | typeof GREY | typeof OUTLINE;
 
 function line(
   a: [number, number],
   b: [number, number],
-  style: typeof INK | typeof GREY,
+  style: LineStyle,
 ): GeometrySpec {
   return {
     type: 'straightLine',
@@ -204,6 +208,67 @@ export function anchorMark(z: Rect): GeometrySpec[] {
   ];
 }
 
+/**
+ * The chosen entry's squares, outlined (owner, build 1112: "have the grid
+ * get shaded for a selected clue"): a grey band just inside the run's
+ * border, two 4 px lines a side, clear of the printed numbers (7 px in on
+ * a Midi, 10 on a Mini). A band, not a fill: a fill would cover the ink.
+ * The lines are 3 px apart, so each is told from the other when read back.
+ */
+export function outlineMarks(run: Rect): GeometrySpec[] {
+  const cell = Math.min(run.right - run.left, run.bottom - run.top);
+  const insets = cell >= 200 ? [5, 8] : [3, 6];
+  return insets.flatMap(d => {
+    const l = run.left + d;
+    const t = run.top + d;
+    const r = run.right - d;
+    const b = run.bottom - d;
+    return [
+      line([l, t], [r, t], OUTLINE),
+      line([r, t], [r, b], OUTLINE),
+      line([r, b], [l, b], OUTLINE),
+      line([l, b], [l, t], OUTLINE),
+    ];
+  });
+}
+
+/** How near a mark read back must be to count as one we drew (MARK_NEAR_PX). */
+const OUTLINE_NEAR_PX = 2;
+
+/**
+ * The entries outlined on the page: every line of their band found among
+ * our grey marks, a line's ends either way round.
+ */
+export function outlinedFrom(
+  p: GridPuzzle,
+  layout: MiniLayout,
+  marks: readonly {
+    penColor?: number;
+    markPoints?: readonly {x: number; y: number}[];
+  }[],
+): string[] {
+  const greys = marks.flatMap(m =>
+    m.penColor === OUTLINE.penColor && m.markPoints?.length === 2
+      ? [m.markPoints]
+      : [],
+  );
+  const near = (a: {x: number; y: number}, b: {x: number; y: number}) =>
+    Math.abs(a.x - b.x) <= OUTLINE_NEAR_PX &&
+    Math.abs(a.y - b.y) <= OUTLINE_NEAR_PX;
+  const found = (spec: GeometrySpec) => {
+    const [a, b] = spec.points;
+    return greys.some(
+      ([c, d]) => (near(a, c) && near(b, d)) || (near(a, d) && near(b, c)),
+    );
+  };
+  return p.entries
+    .filter(e => {
+      const run = layout.entryRects[e.id];
+      return run !== undefined && outlineMarks(run).every(found);
+    })
+    .map(e => e.id);
+}
+
 /** Every mark for the current state: check result (if any) and revealed squares. */
 export function marksFor(
   p: GridPuzzle,
@@ -214,8 +279,17 @@ export function marksFor(
   shown?: 'across' | 'down',
   /** The owner's ticked clues (Midi, one list at a time; see ticks.ts). */
   ticked?: ReadonlySet<string>,
+  /** The entries outlined (chosen by a tap on a number or clue). */
+  outlined: readonly string[] = [],
 ): GeometrySpec[] {
   const out: GeometrySpec[] = [...anchorMark(layout.anchorZone)];
+  // Under the other marks.
+  for (const id of outlined) {
+    const run = layout.entryRects[id];
+    if (run) {
+      out.push(...outlineMarks(run));
+    }
+  }
   if (ticked && shown && layout.cluePanel?.version === 3) {
     out.push(...tickMemoryMarks(p, ticked));
     const strikes = clueStrikes(layout.cluePanel);
@@ -251,10 +325,22 @@ export function marksFor(
   return out;
 }
 
+/** A layout's mark zones, each outset by 4 px (worked out once per layout). */
+const markZones = new WeakMap<MiniLayout, Rect[]>();
+
 /** Is an element with these bounds one of our marks (inside a mark zone)? */
 export function inMarkZone(layout: MiniLayout, bounds: Rect): boolean {
+  let zones = markZones.get(layout);
+  if (!zones) {
+    zones = zonesOf(layout).map(z => outset(z, 4));
+    markZones.set(layout, zones);
+  }
+  return zones.some(z => containsRect(z, bounds));
+}
+
+function zonesOf(layout: MiniLayout): Rect[] {
   const cp = layout.cluePanel;
-  const zones = [
+  return [
     layout.anchorZone,
     ...(cp?.version === 3
       ? [
@@ -265,6 +351,18 @@ export function inMarkZone(layout: MiniLayout, bounds: Rect): boolean {
     ...Object.values(layout.clueBoxes),
     ...Object.values(layout.wrongZones),
     ...Object.values(layout.revealZones),
+    // Each outline line's own thin band (not the whole squares).
+    ...Object.values(layout.entryRects).flatMap(outlineMarks).map(lineBounds),
   ];
-  return zones.some(z => containsRect(outset(z, 4), bounds));
+}
+
+function lineBounds(g: GeometrySpec): Rect {
+  const xs = g.points.map(q => q.x);
+  const ys = g.points.map(q => q.y);
+  return {
+    left: Math.min(...xs),
+    top: Math.min(...ys),
+    right: Math.max(...xs),
+    bottom: Math.max(...ys),
+  };
 }

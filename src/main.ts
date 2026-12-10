@@ -7,7 +7,7 @@ import {fileSink} from './diag/fileSink';
 import {Logger, describeError} from './diag/logger';
 import type {ProbeContext} from './probes/context';
 import {openGameReveal, runCheck, runHint} from './app/games';
-import {switchClues} from './app/mini';
+import {chooseEntry, crosswordTapAt, switchClues} from './app/mini';
 import {createReadAhead} from './app/readahead';
 import {startupLine} from './probes/env';
 import {createMotionHandler} from './probes/p4';
@@ -120,6 +120,20 @@ export function start(): void {
         () => switchClues(ctx, to, {penAt, waited}),
         {ask: false},
       ),
+    // A number or clue on a crossword: outline it (and a number's clues in
+    // a popup, not logged).
+    select: async (at, penAt) => {
+      const t = await crosswordTapAt(ctx, at);
+      return t
+        ? runProbe(
+            ctx,
+            'Crossword tap',
+            [PERMISSION.read],
+            () => chooseEntry(ctx, t, penAt),
+            {ask: false, logSummary: false},
+          )
+        : null;
+    },
   });
   // Reads a crossword's finished words while the owner writes the next,
   // so CHECK finds them read (app/readahead). After the taps: a tap claims

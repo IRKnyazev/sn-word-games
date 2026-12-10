@@ -23,12 +23,17 @@ const GAME_NAMES: readonly GameNoteName[] = [
   'Minute Cryptic',
 ];
 
+/** Where every day's games folder is (Puzzles' "Open puzzles folder"). */
+export function puzzlesDir(root = EXTERNAL_ROOT): string {
+  return `${root}/Document/Games/Daily Puzzles`;
+}
+
 /**
  * A day's games, one folder per day (owner, 2026-12-08) under "Daily
  * Puzzles" (owner, 2026-12-09).
  */
 export function gamesDir(date: string, root = EXTERNAL_ROOT): string {
-  return `${root}/Document/Games/Daily Puzzles/${date}`;
+  return `${puzzlesDir(root)}/${date}`;
 }
 
 /** Where a new game note goes: Document/Games/Daily Puzzles/<date>/<Game>.note. */

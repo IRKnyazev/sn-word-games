@@ -571,3 +571,114 @@ describe('HINT on a Minute Cryptic', () => {
     expect(mini.showDialog).not.toHaveBeenCalled();
   });
 });
+
+describe('a dot on a crossword page: numbers and clues (owner, build 1112)', () => {
+  const at = {x: 700, y: 900};
+  const withSelect = (
+    res: {ok: boolean; summary: string} | null = {ok: true, summary: ''},
+  ) => ({
+    ...noActions(),
+    select: jest.fn(async () => res),
+  });
+
+  it('asks the game what a pen dot touched, with where the pen touched', async () => {
+    const sdk = fakeSdk(onGame);
+    const ctx = testContext(sdk);
+    const actions = withSelect();
+    const handler = createMotionHandler(ctx, actions);
+    tapAt(handler, at, 2);
+    await flush();
+    expect(actions.select).toHaveBeenCalledWith(at, at);
+    // A finger leaves no dot.
+    await flush();
+    tapAt(handler, at, 1);
+    await flush();
+    expect(actions.select).toHaveBeenLastCalledWith(at, undefined);
+    expect(actions.check).not.toHaveBeenCalled();
+  });
+
+  it("shows a number's clues without logging them", async () => {
+    const sdk = fakeSdk(onGame);
+    const ctx = testContext(sdk);
+    const handler = createMotionHandler(
+      ctx,
+      withSelect({ok: true, summary: '1 Across (5)\nA SECRET CLUE'}),
+    );
+    tapAt(handler, at, 1);
+    await flush();
+    expect(sdk.showDialog).toHaveBeenCalledWith(
+      '1 Across (5)\nA SECRET CLUE',
+      true,
+    );
+    expect(ctx.lines().join('\n')).not.toMatch(/SECRET/);
+  });
+
+  it('says nothing, and logs nothing, when the dot touched no number or clue', async () => {
+    const sdk = fakeSdk(onGame);
+    const ctx = testContext(sdk);
+    const actions = withSelect(null);
+    const handler = createMotionHandler(ctx, actions);
+    tapAt(handler, at, 2);
+    await flush();
+    expect(actions.select).toHaveBeenCalled();
+    expect(sdk.showDialog).not.toHaveBeenCalled();
+    expect(ctx.lines()).toHaveLength(0);
+  });
+
+  it('leaves writing alone: a stroke that strays never asks', async () => {
+    const sdk = fakeSdk(onGame);
+    const ctx = testContext(sdk);
+    const actions = withSelect();
+    const handler = createMotionHandler(ctx, actions);
+    handler({action: 0, ...at, toolType: 2, pointerCount: 1});
+    handler({action: 2, x: at.x + 40, y: at.y + 10, toolType: 2});
+    handler({action: 1, ...at, toolType: 2, pointerCount: 1});
+    await flush();
+    expect(sdk.getCurrentFilePath).not.toHaveBeenCalled();
+    expect(actions.select).not.toHaveBeenCalled();
+  });
+
+  it('is silent on other games, other notes and documents', async () => {
+    for (const path of [
+      '/storage/emulated/0/Document/Games/2026-12-08/Wordle.note',
+      '/storage/emulated/0/Note/Diary.note',
+      '/storage/emulated/0/Document/Book.pdf',
+    ]) {
+      const sdk = fakeSdk({getCurrentFilePath: async () => ok(path)});
+      const ctx = testContext(sdk);
+      const actions = withSelect();
+      const handler = createMotionHandler(ctx, actions);
+      tapAt(handler, at, 2);
+      await flush();
+      expect(actions.select).not.toHaveBeenCalled();
+      expect(ctx.lines()).toHaveLength(0);
+    }
+  });
+
+  it('waits for nothing: through the top menu, or while a run is going, it does nothing', async () => {
+    const menu = fakeSdk({...onGame, canHandwrite: async () => ok(false)});
+    const a1 = withSelect();
+    tapAt(createMotionHandler(testContext(menu), a1), at, 2);
+    await flush();
+    expect(a1.select).not.toHaveBeenCalled();
+    const sdk = fakeSdk(onGame);
+    const ctx = testContext(sdk);
+    ctx.state.tryBegin('CHECK', ctx.now());
+    const a2 = withSelect();
+    tapAt(createMotionHandler(ctx, a2), at, 2);
+    await flush();
+    expect(a2.select).not.toHaveBeenCalled();
+  });
+
+  it('a dot while a button tap is handled is let go, unlogged', async () => {
+    const sdk = fakeSdk(onGame);
+    const ctx = testContext(sdk);
+    const actions = withSelect();
+    const handler = createMotionHandler(ctx, actions);
+    ctx.state.tryBeginTap(ctx.now());
+    tapAt(handler, at, 2);
+    await flush();
+    expect(actions.select).not.toHaveBeenCalled();
+    expect(ctx.lines()).toHaveLength(0);
+  });
+});

@@ -380,6 +380,14 @@ watch the motion listener for a tap inside it (Ink2Task's idea; ours is in
   elsewhere).
 - The listener's callback runs on the JS thread. Return fast; start async
   work and let it run.
+- **Taps where the owner writes** (a crossword's printed numbers and
+  clues): accept only a dot. Track how far the pen strays from where it
+  touched over every move, not just down to up (an O ends where it
+  began); we allow 12 px for a pen, 24 for a finger. Feed moves to the
+  detector only while such a tap is under way, so writing costs nothing.
+  Off your notes stay silent: a dot there is the owner's writing. Tidy
+  the tap's dot with a tight rule (under 24 px, within 24 px of where the
+  pen touched), so the owner's ink beside it stays.
 
 ---
 
@@ -871,6 +879,9 @@ Things we haven't measured, so treat them as open:
 - Whether the eraser can erase a placed picture.
 - Whether a dismissed `showRattaDialog` ever resolves (we time out, or
   don't wait). Build 1112's dead Mini buttons fit "never".
+- Whether `FileUtils.openFilePath` opens a folder in the file manager (its
+  typing says so; we've only opened notes with it). The build after 1114
+  asks (test plan S6).
 - `recognPoints` couldn't be filled with `add` on a scratch stroke; why is
   unknown (we didn't need it).
 - Everything on the A5X, A6X and Nomad, and on firmware other than Chauvet

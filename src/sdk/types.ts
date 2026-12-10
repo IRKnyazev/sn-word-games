@@ -118,6 +118,8 @@ export interface Sdk {
     template: string;
   }): Promise<Res<boolean>>;
   openNote(path: string, page: number): Promise<Res<unknown>>;
+  /** Shows a folder in the file manager (FileUtils.openFilePath). */
+  openFolder(path: string): Promise<Res<unknown>>;
   closePluginView(): Promise<Res<unknown>>;
   showPluginView(): Promise<Res<unknown>>;
   saveCurrentNote(): Promise<Res<unknown>>;

@@ -27,8 +27,17 @@ import {
   inMarkZone,
   judgePuzzle,
   marksFor,
+  outlinedFrom,
   type CheckResult,
 } from '../games/mini';
+import {
+  cluePopup,
+  describeHit,
+  hitAt,
+  nextOutline,
+  sameEntries,
+  type CrosswordHit,
+} from '../games/select';
 import {
   boundsOfPoints,
   contains,
@@ -670,6 +679,8 @@ export interface MarksTarget {
    * not only those short enough to be a tick or a tap.
    */
   inkAnyLength?: boolean;
+  /** A tap mark is smaller than this both ways (default TAP_MARK_PX). */
+  dotPx?: number;
 }
 
 export function miniTarget(w: PuzzlePage): MarksTarget {
@@ -1277,6 +1288,8 @@ async function showList(
   const from = shownList(w, found?.ours ?? []);
   // The owner's ticks in the list on show are taken in.
   const ticks = ticking && found ? ticksOnPage(w, found, from, true) : null;
+  // The entry outlined stays with either list.
+  const outlined = outlinedFrom(w.puzzle, w.layout, found?.ours ?? []);
   const marks = (list: 'across' | 'down') => () =>
     createPageMarks(
       ctx,
@@ -1288,6 +1301,7 @@ async function showList(
         revealed,
         list,
         ticks?.ticked,
+        outlined,
       ),
       list,
     );
@@ -1366,6 +1380,7 @@ async function waitForTapDot(
   w: PuzzlePage,
   at: Point,
   tries: number,
+  what = 'switch',
 ): Promise<boolean> {
   const t0 = ctx.now();
   let reads = 0;
@@ -1375,7 +1390,7 @@ async function waitForTapDot(
       if (reads > 1) {
         ctx.log.info(
           TAG,
-          `switch: the pen's dot came after ${
+          `${what}: the pen's dot came after ${
             ctx.now() - t0
           } ms (${reads} reads)`,
         );
@@ -1388,7 +1403,7 @@ async function waitForTapDot(
   }
   ctx.log.info(
     TAG,
-    `switch: the pen's dot not seen after ${
+    `${what}: the pen's dot not seen after ${
       ctx.now() - t0
     } ms (${reads} reads)`,
   );
@@ -1428,6 +1443,157 @@ async function hasStrokeStartingAt(
   } finally {
     ctx.sdk.recycle(r.value);
   }
+}
+
+/** A tap on a crossword page's number or clue, and the page it's on. */
+export interface CrosswordTap {
+  w: PuzzlePage;
+  hit: CrosswordHit;
+}
+
+/**
+ * What a dot-sized tap on a crossword's own page touched (a square's number
+ * or a clue), or null: another page, or neither (a dot written in a
+ * square). Reads no elements, so a stray dot costs little.
+ */
+export async function crosswordTapAt(
+  ctx: ProbeContext,
+  at: Point,
+): Promise<CrosswordTap | null> {
+  const w = await currentPuzzlePage(ctx);
+  if (typeof w === 'string') {
+    return null;
+  }
+  const hit = hitAt(w.puzzle, w.layout, at);
+  return hit ? {w, hit} : null;
+}
+
+/**
+ * A pen tap's dot by a number or clue is smaller than this both ways, and
+ * within it of where the pen touched (a tap there strays 12 px at most).
+ */
+const SELECT_DOT_PX = 24;
+
+/**
+ * A tap on a number or clue (owner, build 1112): outlines the entry (a
+ * number: every entry starting there; the same clue again: none) and
+ * returns the clues to show for a number ('' for a clue). The pen's dot
+ * goes first, then the outline in a write that removes no stroke, so the
+ * page redraws (guide §12); the popup comes after both.
+ */
+export async function chooseEntry(
+  ctx: ProbeContext,
+  t: CrosswordTap,
+  penAt?: Point,
+): Promise<string> {
+  const {w, hit} = t;
+  ctx.log.info(TAG, `tap on ${describeHit(hit)}`);
+  const popup = hit.kind === 'number' ? cluePopup(w.puzzle, hit.entries) : '';
+  const dotSeen = penAt
+    ? await waitForTapDot(ctx, w, penAt, TAP_DOT_TRIES, 'outline')
+    : false;
+  const found = await scanMarks(ctx, miniTarget(w), {dots: false});
+  const state = found ? await loadStateOrNull(ctx, w) : null;
+  if (!found || !state) {
+    // Writing without them would drop the page's marks.
+    ctx.log.warn(TAG, "outline: couldn't read the page or its state; left");
+    return popup;
+  }
+  const shown = shownList(w, found.ours);
+  const before = outlinedFrom(w.puzzle, w.layout, found.ours);
+  const after = nextOutline(
+    w.puzzle,
+    hit,
+    before,
+    w.layout.cluePanel ? shown : undefined,
+  );
+  let dotOut = penAt && dotSeen ? await removeTapDot(ctx, w, penAt) : false;
+  let outcome: MarksOutcome | 'unchanged' = 'unchanged';
+  if (!sameEntries(before, after)) {
+    const revealed = new Set([
+      ...state.revealed,
+      ...revealedFrom(w, found.ours),
+    ]);
+    const ticks = hasTicks(w) ? ticksOnPage(w, found, shown, false) : null;
+    outcome = await writeMarks(
+      ctx,
+      lineTarget(w),
+      () =>
+        createGeometry(
+          ctx,
+          w.page,
+          marksFor(
+            w.puzzle,
+            w.layout,
+            state.lastCheck,
+            revealed,
+            shown,
+            ticks?.ticked,
+            after,
+          ),
+        ),
+      {keepDots: true, keepSame: true},
+    );
+  } else if (dotOut) {
+    outcome = await redrawPage(ctx, w);
+  }
+  if (penAt && !dotSeen && (await hasStrokeStartingAt(ctx, w, penAt))) {
+    // The dot landed during the write: out with it, then redraw.
+    ctx.log.info(TAG, "outline: the pen's dot landed during it");
+    dotOut = await removeTapDot(ctx, w, penAt);
+    if (dotOut) {
+      await redrawPage(ctx, w);
+    }
+  }
+  ctx.log.info(
+    TAG,
+    `outline: ${before.join(', ') || 'none'} → ${
+      after.join(', ') || 'none'
+    }: ${outcome}`,
+    penAt ? {dotOut} : undefined,
+  );
+  return popup;
+}
+
+/** Our line marks only: the Midi's list and tab pictures stay as they are. */
+function lineTarget(w: PuzzlePage): MarksTarget {
+  return {...miniTarget(w), isOurs: i => isOurMark(w, i)};
+}
+
+/** Takes a pen tap's dot by a number or clue off the page (our hairline rewritten). */
+async function removeTapDot(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+  at: Point,
+): Promise<boolean> {
+  const r = SELECT_DOT_PX;
+  const target: MarksTarget = {
+    ...hairlineTarget(w),
+    buttons: [
+      {left: at.x - r, top: at.y - r, right: at.x + r, bottom: at.y + r},
+    ],
+    dotPx: r,
+  };
+  const outcome = await writeMarks(
+    ctx,
+    target,
+    () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+    {onlyIfTapMarks: true},
+  );
+  return outcome === 'done';
+}
+
+/** Rewrites our hairline: a write that removes no stroke redraws the page. */
+async function redrawPage(
+  ctx: ProbeContext,
+  w: PuzzlePage,
+): Promise<MarksOutcome> {
+  return writeMarks(
+    ctx,
+    hairlineTarget(w),
+    () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+    {keepDots: true},
+  );
 }
 
 export interface ScanOptions {
@@ -1590,7 +1756,8 @@ export async function scanMarks(
       }
       const wPx = Math.round(shape.bounds.right - shape.bounds.left);
       const hPx = Math.round(shape.bounds.bottom - shape.bounds.top);
-      if (wPx < TAP_MARK_PX && hPx < TAP_MARK_PX) {
+      const dotPx = t.dotPx ?? TAP_MARK_PX;
+      if (wPx < dotPx && hPx < dotPx) {
         dots.push(el.numInPage as number);
       } else {
         kept.push(`${wPx}×${hPx} px/${shape.points} pts`);
@@ -2138,6 +2305,7 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
   // Solved: the answer is printed and the ink goes (owner, 2026-12-09),
   // unless it's printed already.
   const toPrint = result.solved && read.printed < whiteCells(w.puzzle).length;
+  // The entry outlined stays until the grid is solved.
   const marks = marksFor(
     w.puzzle,
     w.layout,
@@ -2145,6 +2313,7 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     revealed,
     onShow,
     ticks?.ticked,
+    result.solved ? [] : outlinedFrom(w.puzzle, w.layout, onPage?.ours ?? []),
   );
   // Without a read of the page, writing would forget the owner's ticks.
   let printed: MarksOutcome | 'not tried' | null = null;
@@ -2302,6 +2471,7 @@ export async function revealSquares(
           revealed,
           shown,
           ticks?.ticked,
+          outlinedFrom(w.puzzle, w.layout, onPage.ours),
         ),
         shown,
       );
@@ -2388,6 +2558,7 @@ export async function tidyTapMarks(
           revealed,
           shown,
           ticks?.ticked,
+          outlinedFrom(w.puzzle, w.layout, found.ours),
         ),
         shown,
       ),

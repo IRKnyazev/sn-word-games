@@ -1,12 +1,14 @@
 /**
  * Page buttons. Every motion event comes through here, so the hot path
  * (pen moves while writing) returns immediately and SDK calls only happen
- * after a completed tap inside a button's zone. Taps act only on a game
- * note's own page and when canHandwrite() is true (not through the top
- * menu). Silent on other notes and documents.
+ * after a completed tap inside a button's zone, or a dot-sized tap where
+ * the owner writes (a crossword's numbers and clues). Taps act only on a
+ * game note's own page and when canHandwrite() is true (not through the
+ * top menu). Silent on other notes and documents.
  */
 import {isGameNotePath, isMidiNotePath, onGamePage} from '../app/games';
 import {isMcNotePath} from '../app/mc';
+import {isPuzzleNotePath} from '../app/mini';
 import {sayOverNote} from '../app/notes';
 import {contains, type Point} from '../layout/geometry';
 import {MC_HINT_ZONE, MC_HINT_ZONES} from '../layout/mc';
@@ -42,7 +44,23 @@ export interface TapActions {
     penAt?: Point,
     waited?: boolean,
   ) => Promise<RunResult>;
+  /**
+   * A dot-sized tap on a crossword page: a square's number or a clue.
+   * Null when it touched neither. `penAt` for a pen tap (its dot goes).
+   */
+  select?: (at: Point, penAt?: Point) => Promise<RunResult | null>;
 }
+
+/**
+ * Where the owner writes, above the buttons: only a dot-sized tap counts
+ * here (TapDetector's fine zones), and only a crossword's numbers and
+ * clues answer it.
+ */
+export const PAGE_ZONE: Zone = {
+  id: 'PAGE',
+  label: 'page',
+  rect: {left: 0, top: 240, right: 1920, bottom: 2270},
+};
 
 /**
  * REVEAL and CHECK: the same spots on every game page (the Wordle and
@@ -55,14 +73,17 @@ export function createMotionHandler(
   ctx: ProbeContext,
   actions: TapActions,
 ): (ev: MotionLike) => void {
-  const detector = new TapDetector([
-    ...PUZZLE_ZONES,
-    ...MIDI_TAB_ZONES,
-    // After the tabs, which it overlaps: on a Midi a tap there stays a tab
-    // tap. handleTap picks the button by the note.
-    MC_HINT_ZONE,
-    ...MC_HINT_ZONES,
-  ]);
+  const detector = new TapDetector(
+    [
+      ...PUZZLE_ZONES,
+      ...MIDI_TAB_ZONES,
+      // After the tabs, which it overlaps: on a Midi a tap there stays a tab
+      // tap. handleTap picks the button by the note.
+      MC_HINT_ZONE,
+      ...MC_HINT_ZONES,
+    ],
+    [PAGE_ZONE],
+  );
   /**
    * A tab tap that comes while another tap runs waits for it (build 1072:
    * quick taps were dropped, and the screen didn't change). Only the latest
@@ -85,7 +106,14 @@ export function createMotionHandler(
   }
 
   return ev => {
-    // Hot path: only down, up and cancel matter (moves, hovers, others don't).
+    // Hot path: moves matter only at the start of a dot-sized tap (until
+    // it strays); hovers and others never.
+    if (ev.action === ACTION.move) {
+      if (detector.tracking) {
+        detector.feed(ev);
+      }
+      return;
+    }
     if (
       ev.action !== ACTION.down &&
       ev.action !== ACTION.up &&
@@ -102,7 +130,8 @@ export function createMotionHandler(
       if (TAB_IDS.has(tap.zone.id)) {
         // Kept (the latest only), and run when the running tap is done.
         waiting = tap;
-      } else {
+      } else if (tap.zone.id !== PAGE_ZONE.id) {
+        // (A dot on the page may be the owner's writing: not logged.)
         logDropped(ctx, tap).catch(() => undefined);
       }
       return;
@@ -142,6 +171,10 @@ export async function handleTap(
   actions: TapActions,
   extra: TapExtra = {},
 ): Promise<void> {
+  if (tap.zone.id === PAGE_ZONE.id) {
+    await handlePageTap(ctx, tap, actions);
+    return;
+  }
   const path = await ctx.sdk.getCurrentFilePath();
   const hw = await ctx.sdk.canHandwrite();
   const kind = path.ok && isGameNotePath(path.value) ? 'puzzle' : 'none';
@@ -250,4 +283,36 @@ export async function handleTap(
   }
   // A zone with no button here (the tabs on a Mini, a hint on a crossword).
   await ctx.log.flush();
+}
+
+/**
+ * A dot-sized tap above the buttons. Only on a Mini's or Midi's note, on
+ * the page, with nothing running; then the app decides whether it touched
+ * a number or a clue (and logs it). Anywhere else it may be the owner's
+ * writing: silent.
+ */
+async function handlePageTap(
+  ctx: ProbeContext,
+  tap: Tap,
+  actions: TapActions,
+): Promise<void> {
+  if (!actions.select) {
+    return;
+  }
+  const path = await ctx.sdk.getCurrentFilePath();
+  if (!path.ok || !isPuzzleNotePath(path.value)) {
+    return;
+  }
+  const hw = await ctx.sdk.canHandwrite();
+  if (!hw.ok || hw.value !== true || ctx.state.isBusy(ctx.now())) {
+    return;
+  }
+  const res = await actions.select(
+    tap.at,
+    tap.tool === 'pen' ? tap.at : undefined,
+  );
+  // The clues for a number (never logged), or why the tap did nothing.
+  if (res && (!res.ok || res.summary)) {
+    await sayOverNote(ctx, res.summary, res.ok);
+  }
 }

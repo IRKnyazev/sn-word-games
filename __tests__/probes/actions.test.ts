@@ -19,6 +19,7 @@ describe('menu actions', () => {
       "Today's Wordle",
       "Today's Minute Cryptic",
       'CHECK this puzzle',
+      'Open puzzles folder',
       'Import NYT token (nyt-s.txt)',
       'Forget NYT token',
     ]);
