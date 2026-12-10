@@ -1056,7 +1056,7 @@ export async function openWordleReveal(ctx: ProbeContext): Promise<void> {
   if (typeof w === 'string') {
     // Say why REVEAL did nothing (e.g. the puzzle couldn't be downloaded).
     ctx.log.warn(TAG, 'reveal: no Wordle page');
-    await ctx.sdk.showDialog(w, false);
+    await sayOverNote(ctx, w);
     return;
   }
   setRoute({

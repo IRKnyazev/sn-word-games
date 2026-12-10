@@ -78,6 +78,12 @@ export function shapeToSvg(shape: Shape): string {
       }" fill="${greyHex(
         shape.grey ?? 0,
       )}" shape-rendering="geometricPrecision"/>`;
+    case 'ring':
+      return `<circle cx="${shape.at.x}" cy="${shape.at.y}" r="${
+        shape.radius
+      }" fill="none" stroke="${greyHex(shape.grey ?? 0)}" stroke-width="${
+        shape.width
+      }" shape-rendering="geometricPrecision"/>`;
     case 'text':
       return `<text x="${shape.at.x}" y="${shape.at.y}" font-size="${
         shape.size

@@ -5,6 +5,54 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-10 — Build 1112 Mini and Midi: dead buttons, circles, a 20 s wait
+
+Evidence: log-session-2026-12-10-133613.txt (Mini and Midi), the earlier
+log-session-2026-12-10-120443.txt, a photo of the solved Midi, and the
+owner: "mini buttons were not responding at first, the midi was missing a
+key part of the crossword - today there were circles around some letters
+which were needed for many clues … the biggest issues were the mini not
+behaving at first, and a missing part of the cross word drawing".
+
+- **Found (dead buttons):** a new Mini was made and opened at 12:02:43;
+  for the next two minutes no tap reached the log at all, not even as
+  "ignored", and the read-ahead read nothing. Later the Mini's first tidy
+  removed 16 pen dots from its buttons. The last tap before was a Wordle
+  CHECK (12:00:44) whose result dialog the tap handler **waited on** with
+  no time limit, holding the page-button claim. A dialog closed some other
+  way may never answer (guide §21), and while the claim was held every
+  tap was dropped without a line (for up to 3 minutes, the stale limit),
+  and the read-ahead (which checked the claim without that limit) stayed
+  off until the next tap. This fits everything in the log; that the
+  Wordle dialog was closed without OK is inferred, not seen.
+  **Decision:** nothing waits on a one-button dialog: page buttons show
+  their result (CHECK, a hint, a tab's error, REVEAL's error) and Play
+  runs show their note over the page without waiting for OK
+  (`sayOverNote`). A tap that comes while another is handled is logged on
+  a game note ("dropped: the tap before is still being handled", with how
+  long), so a dead page shows why. The read-ahead honours the stale limit.
+  Two-button questions still wait (they need the answer), up to their
+  2 minutes.
+- **Found (circles):** the NYT feed marks a lettered square's `type`: 1
+  plain, 2 circled, 3 grey (4, outside the grid, isn't used by the Mini
+  or Midi). We read only `answer`, so today's Midi had no circles, though
+  its clues needed them. Two independent open converters read the codes
+  this way (xword-dl marks every non-1 type as circled; nytxw_puz names 2
+  circled, 3 grey). **Decision:** circled squares get a grey ring inside
+  the frame (under the number, NYT style) and grey squares a light fill
+  under the frame, on the Mini and the Midi. The log gives counts only.
+  Notes already made keep their page; the change shows on new puzzles.
+- **Found (wait):** every Today's Mini or Midi asked the NYT first and
+  fell back to the kept copy, so with Wi-Fi on but no internet each tap
+  waited 20 s before opening the copy already on the Supernote.
+  **Decision:** when today's is kept it opens at once, with no download.
+  A kept feed already won over a new one, so nothing else changes.
+- **Asked for (not built yet):** ink in the clue panel kept with its list
+  (Across or Down) when the tabs switch; the grid shaded for a chosen
+  clue; tapping a number in the grid shows its clue. Planned with the
+  owner next (see the reply to the owner); the first needs a device test
+  of putting the owner's own strokes back as strokes.
+
 ## 2026-12-10 — Build 1112 results: CRESS, the list helps reading, offline Mini
 
 Evidence: log-session-2026-12-10-120443.txt (Wordle part) and the owner:

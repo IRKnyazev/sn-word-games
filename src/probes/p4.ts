@@ -7,6 +7,7 @@
  */
 import {isGameNotePath, isMidiNotePath, onGamePage} from '../app/games';
 import {isMcNotePath} from '../app/mc';
+import {sayOverNote} from '../app/notes';
 import {contains, type Point} from '../layout/geometry';
 import {MC_HINT_ZONE, MC_HINT_ZONES} from '../layout/mc';
 import {miniLayout, MIDI_TAB_ZONES} from '../layout/mini';
@@ -101,11 +102,31 @@ export function createMotionHandler(
       if (TAB_IDS.has(tap.zone.id)) {
         // Kept (the latest only), and run when the running tap is done.
         waiting = tap;
+      } else {
+        logDropped(ctx, tap).catch(() => undefined);
       }
       return;
     }
     run(tap, {});
   };
+}
+
+/**
+ * A tap that came while another was handled is let go; on a game note it
+ * is logged, so a page that seems dead shows why (build 1112: taps on a new
+ * Mini left no trace). Other notes' taps stay unlogged.
+ */
+async function logDropped(ctx: ProbeContext, tap: Tap): Promise<void> {
+  const since = ctx.state.tapSince;
+  const path = await ctx.sdk.getCurrentFilePath();
+  if (!path.ok || !isGameNotePath(path.value)) {
+    return;
+  }
+  ctx.log.info(
+    TAG,
+    `tap ${tap.zone.id} by ${tap.tool} → dropped: the tap before is still being handled`,
+    {forMs: since === 0 ? 0 : ctx.now() - since},
+  );
 }
 
 const TAB_IDS = new Set(['ACROSS', 'DOWN']);
@@ -190,10 +211,13 @@ export async function handleTap(
   }
   ctx.state.lastFireAt = now;
   ctx.state.lastFireButton = button;
+  // The outcome is shown without waiting for OK (sayOverNote): the tap is
+  // done once its work is, so a dialog closed some other way can't hold
+  // the page buttons (build 1112).
   if (button === 'CHECK') {
     const res = await actions.check();
     ctx.state.lastFireAt = ctx.now();
-    await ctx.sdk.showDialog(res.summary, res.ok);
+    await sayOverNote(ctx, res.summary, res.ok);
     return;
   }
   if (button === 'REVEAL') {
@@ -207,7 +231,7 @@ export async function handleTap(
     ctx.state.lastFireAt = ctx.now();
     // Quiet when the owner closed the hint question.
     if (!res.ok || res.summary) {
-      await ctx.sdk.showDialog(res.summary, res.ok);
+      await sayOverNote(ctx, res.summary, res.ok);
     }
     return;
   }
@@ -220,7 +244,7 @@ export async function handleTap(
     ctx.state.lastFireAt = ctx.now();
     // Quiet when it worked: the page shows it.
     if (!res.ok || res.summary) {
-      await ctx.sdk.showDialog(res.summary, res.ok);
+      await sayOverNote(ctx, res.summary, res.ok);
     }
     return;
   }

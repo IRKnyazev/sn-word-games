@@ -55,6 +55,42 @@ describe('parseMiniFeed', () => {
     expect(Object.keys(def.down)).toEqual(['1', '2', '3']);
   });
 
+  it('reads circled (type 2) and grey (type 3) squares (owner, build 1112)', () => {
+    const marked: GridPuzzleDef = {
+      id: 'x',
+      title: 'x',
+      byline: 'x',
+      rows: ['CAT', 'ARE', 'TEN'],
+      across: {1: 'Pet that purrs', 4: 'Exist', 5: 'Ten'},
+      down: {1: 'Pet', 2: 'Region', 3: 'Spelled-out 10'},
+      circled: ['0-0', '1-1', '2-2'],
+      shaded: ['0-2'],
+    };
+    const def = parseMiniFeed(feedFrom(marked));
+    expect(def.circled).toEqual(['0-0', '1-1', '2-2']);
+    expect(def.shaded).toEqual(['0-2']);
+    const p = buildGridPuzzle(def);
+    expect(p.circled).toEqual(['0-0', '1-1', '2-2']);
+    expect(p.shaded).toEqual(['0-2']);
+  });
+
+  it('leaves plain squares and other types unmarked', () => {
+    const feed = feedFrom({
+      id: 'x',
+      title: 'x',
+      byline: 'x',
+      rows: ['CAT', 'ARE', 'TEN'],
+      across: {1: 'Pet that purrs', 4: 'Exist', 5: 'Ten'},
+      down: {1: 'Pet', 2: 'Region', 3: 'Spelled-out 10'},
+    });
+    feed.body[0].cells[4].type = 4;
+    delete feed.body[0].cells[5].type;
+    const def = parseMiniFeed(feed);
+    expect(def.circled).toBeUndefined();
+    expect(def.shaded).toBeUndefined();
+    expect(buildGridPuzzle(def).circled).toBeUndefined();
+  });
+
   it('falls back to formatted text, cleaning tags and entities', () => {
     const feed = feedFrom(SAMPLE_DEF);
     feed.body[0].clues[0].text = [

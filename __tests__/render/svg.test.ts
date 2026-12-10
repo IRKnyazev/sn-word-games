@@ -123,6 +123,28 @@ describe('shapeToSvg: dots', () => {
   });
 });
 
+describe('shapeToSvg: rings', () => {
+  it("draws a circle's outline", () => {
+    const a = attrs(
+      shapeToSvg({
+        kind: 'ring',
+        at: {x: 40, y: 50},
+        radius: 30,
+        width: 3,
+        grey: 0x50,
+      }),
+    );
+    expect(a).toMatchObject({
+      cx: '40',
+      cy: '50',
+      r: '30',
+      fill: 'none',
+      stroke: greyHex(0x50),
+      'stroke-width': '3',
+    });
+  });
+});
+
 describe('shapeToSvg: lines', () => {
   const line = (
     from: [number, number],

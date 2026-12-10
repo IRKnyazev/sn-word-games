@@ -157,15 +157,26 @@ async function notOutYet(
 }
 
 /**
- * The current Mini: from the NYT when online (its publication date names
- * it), else the newest one kept. A feed already kept for that date always
- * wins, so a printed page and CHECK never disagree (M2.1 review).
+ * The current Mini: today's kept copy if there is one, else from the NYT
+ * when online (its publication date names it), else the newest one kept. A
+ * feed already kept for that date always wins, so a printed page and CHECK
+ * never disagree (M2.1 review).
  */
 async function currentPuzzle(
   ctx: ProbeContext,
   kind: GridKind,
 ): Promise<Current | string> {
   const name = kindName(kind);
+  // Today's is kept: no download (owner, build 1112: with no internet each
+  // tap waited 20 s for the NYT before opening the copy already here).
+  const latest = await latestKeptDate(ctx, kind);
+  if (latest && latest >= localDate(ctx.date())) {
+    const kept = await loadPuzzle(ctx, nytId(latest, kind));
+    if (kept) {
+      ctx.log.info(TAG, `today's ${name} is ${kept.id} (kept)`);
+      return {puzzle: kept};
+    }
+  }
   const got = await fetchMiniFeed(ctx, undefined, kind);
   if (got.ok) {
     let fresh: GridPuzzle;
@@ -205,13 +216,15 @@ async function currentPuzzle(
     ctx.log.info(TAG, `today's ${name} is ${fresh.id}`, {
       grid: `${fresh.width}×${fresh.height}`,
       entries: fresh.entries.length,
+      // Counts only.
+      ...(fresh.circled ? {circled: fresh.circled.length} : {}),
+      ...(fresh.shaded ? {shaded: fresh.shaded.length} : {}),
     });
     return {puzzle: fresh, note};
   }
-  // Offline (or refused): today's kept copy opens as usual. An older one is
-  // only offered (owner, build 1112: yesterday's opened without a word,
-  // the note said why but the menu was already closed).
-  const latest = await latestKeptDate(ctx, kind);
+  // Offline (or refused): an older kept one is only offered (owner, build
+  // 1112: yesterday's opened without a word, the note said why but the
+  // menu was already closed).
   const kept = latest ? await loadPuzzle(ctx, nytId(latest, kind)) : null;
   if (!kept || !latest) {
     return got.message;

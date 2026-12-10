@@ -636,6 +636,11 @@ redraw: it drops unsaved ink.
   open your view.
 - It stays up until tapped. We don't wait forever: a dismissed question
   counts as "no" after 2 minutes, so it can't block the next run.
+- **Don't wait on a one-button dialog** from a page-button tap or a run.
+  Show it and carry on (`sayOverNote`). Build 1112 awaited CHECK's result
+  dialog inside the tap handler; when that dialog went away without OK,
+  the tap stayed "running" and every later tap on the page was dropped,
+  unlogged, for minutes. Log a tap you drop, on a game note.
 - **Text:** Unicode letters show. Mathematical sans-serif bold letters
   (U+1D5D4 for A, U+1D5EE for a) show as bold, good for highlighting
   ([`src/mc/hint.ts`](../src/mc/hint.ts)); a combining underline came out
@@ -864,7 +869,8 @@ Things we haven't measured, so treat them as open:
   screen (build 1109 asks).
 - What clears a stuck patch left by a removed pen stroke.
 - Whether the eraser can erase a placed picture.
-- Whether a dismissed `showRattaDialog` ever resolves (we time out).
+- Whether a dismissed `showRattaDialog` ever resolves (we time out, or
+  don't wait). Build 1112's dead Mini buttons fit "never".
 - `recognPoints` couldn't be filled with `add` on a scratch stroke; why is
   unknown (we didn't need it).
 - Everything on the A5X, A6X and Nomad, and on firmware other than Chauvet

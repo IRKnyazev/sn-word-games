@@ -46,9 +46,14 @@ export class ProbeState {
     }
   }
 
+  /** A page-button tap is being handled (one older than the limit isn't). */
+  tapBusy(now: number): boolean {
+    return this.tapSince !== 0 && now - this.tapSince < BUSY_STALE_MS;
+  }
+
   /** Claims tap handling; false if a fresh tap is still being handled. */
   tryBeginTap(now: number): boolean {
-    if (this.tapSince !== 0 && now - this.tapSince < BUSY_STALE_MS) {
+    if (this.tapBusy(now)) {
       return false;
     }
     this.tapSince = now;

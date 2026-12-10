@@ -126,6 +126,29 @@ function drawDot(c: GreyCanvas, s: Extract<Shape, {kind: 'dot'}>): void {
   }
 }
 
+/** A circle's outline `width` px wide, centred on `radius`, edges smoothed. */
+function drawRing(c: GreyCanvas, s: Extract<Shape, {kind: 'ring'}>): void {
+  const g = clampGrey(s.grey ?? 0);
+  const {x: cx, y: cy} = s.at;
+  const half = s.width / 2;
+  const outer = s.radius + half + 1;
+  for (let y = Math.floor(cy - outer); y <= Math.ceil(cy + outer); y++) {
+    for (let x = Math.floor(cx - outer); x <= Math.ceil(cx + outer); x++) {
+      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+      const a = Math.min(1, Math.max(0, half + 0.5 - Math.abs(d - s.radius)));
+      if (a <= 0 || x < 0 || y < 0 || x >= c.width || y >= c.height) {
+        continue;
+      }
+      // Only darkens: where the ring crosses a printed number or line, the
+      // darker of the two stays.
+      const was = c.pixels[y * c.width + x];
+      if (was * (1 - a) + g * a < was) {
+        c.blend(x, y, g, a);
+      }
+    }
+  }
+}
+
 /**
  * A pen line with round ends, its edge smoothed over one pixel (a mark
  * drawn as a picture: the Minute Cryptic tick and cross). It only darkens,
@@ -223,6 +246,9 @@ export function drawShape(c: GreyCanvas, s: Shape, glyphs: GlyphLibrary): void {
       return;
     case 'dot':
       drawDot(c, s);
+      return;
+    case 'ring':
+      drawRing(c, s);
       return;
     case 'text':
       drawText(c, s, glyphs);

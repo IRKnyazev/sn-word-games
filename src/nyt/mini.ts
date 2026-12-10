@@ -4,6 +4,7 @@
  *
  *   { body: [ { dimensions: {width, height},
  *               cells: [ {} | {answer, clues: [i, j], label?, type} ],  // row-major
+ *                      // type 1 plain, 2 circled, 3 grey
  *               clues: [ {cells: [k...], direction: "Across"|"Down",
  *                         label: "1", text: [{plain}|{formatted}], list?} ],
  *               clueLists: [ {name, clues: [i...]} ], board, SVG } ],
@@ -49,6 +50,10 @@ export class FeedError extends Error {
     this.name = 'FeedError';
   }
 }
+
+/** A square's `type` in the feed: circled, or filled grey. */
+export const CELL_CIRCLED = 2;
+export const CELL_SHADED = 3;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -171,12 +176,22 @@ export function parseMiniFeed(
   }
 
   // Rows of letters, '#' for blocks. Any square without an answer is a block.
+  // A lettered square's type: 1 plain, 2 circled, 3 grey (as two open NYT
+  // converters read it; owner, build 1112: the Midi's circles were missing).
   const rows: string[] = [];
+  const circled: string[] = [];
+  const shaded: string[] = [];
   for (let r = 0; r < height; r++) {
     let row = '';
     for (let c = 0; c < width; c++) {
       const cell = cells[r * width + c];
       const answer = isObject(cell) ? cell.answer : undefined;
+      const type = isObject(cell) ? cell.type : undefined;
+      if (answer !== undefined && type === CELL_CIRCLED) {
+        circled.push(`${r}-${c}`);
+      } else if (answer !== undefined && type === CELL_SHADED) {
+        shaded.push(`${r}-${c}`);
+      }
       if (answer === undefined) {
         if (
           isObject(cell) &&
@@ -275,5 +290,7 @@ export function parseMiniFeed(
     rows,
     across,
     down,
+    ...(circled.length > 0 ? {circled} : {}),
+    ...(shaded.length > 0 ? {shaded} : {}),
   };
 }

@@ -66,6 +66,7 @@ import {
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
 import {setRoute} from '../ui/route';
 import {askToConfirm, stoppedMessage} from './confirm';
+import {sayOverNote} from './notes';
 import {
   isLetter,
   acrossDecides,
@@ -2405,7 +2406,7 @@ export async function openReveal(ctx: ProbeContext): Promise<void> {
   if (typeof w === 'string') {
     // Say why REVEAL did nothing (e.g. the puzzle couldn't be downloaded).
     ctx.log.warn(TAG, `reveal: ${w}`);
-    await ctx.sdk.showDialog(w, false);
+    await sayOverNote(ctx, w);
     return;
   }
   setRoute({

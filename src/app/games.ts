@@ -7,6 +7,7 @@ import {runProbe, type RunResult} from '../probes/runner';
 import {gameNoteOf} from '../sdk/paths';
 import {PERMISSION} from '../sdk/types';
 import {checkMc, hintMc, isMcNotePath, mcTemplateInfo, revealMc} from './mc';
+import {sayOverNote} from './notes';
 import {
   checkPuzzle,
   isPuzzleNotePath,
@@ -152,7 +153,7 @@ export async function openGameReveal(ctx: ProbeContext): Promise<void> {
     );
     // Quiet when it worked or the owner closed the question.
     if (!r.ok || r.summary) {
-      await ctx.sdk.showDialog(r.summary, r.ok);
+      await sayOverNote(ctx, r.summary, r.ok);
     }
     return;
   }

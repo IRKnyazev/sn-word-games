@@ -86,6 +86,24 @@ describe('raster shapes', () => {
     expect(at(20, 20)).toBe(255);
   });
 
+  it("draws a ring's outline, leaving its middle and outside white, and only darkens", () => {
+    const c = new GreyCanvas(80, 80);
+    c.fill(0, 38, 80, 42, 0);
+    drawShape(
+      c,
+      {kind: 'ring', at: {x: 40, y: 40}, radius: 30, width: 4, grey: 0x50},
+      glyphs,
+    );
+    const at = (x: number, y: number) => c.pixels[y * 80 + x];
+    expect(at(40, 10)).toBe(0x50);
+    expect(at(40, 69)).toBe(0x50);
+    expect(at(40, 25)).toBe(255);
+    expect(at(40, 2)).toBe(255);
+    // Where it crosses the black line, the line stays black.
+    expect(at(10, 40)).toBe(0);
+    expect(at(70, 40)).toBe(0);
+  });
+
   it('draws a pen line with round ends that only darkens', () => {
     const c = new GreyCanvas(60, 40);
     const at = (x: number, y: number) => c.pixels[y * 60 + x];
@@ -219,7 +237,7 @@ describe('rows that may have changed (for the PNG encoder)', () => {
         const at = {x: rnd(c.width), y: rnd(c.height)};
         const to = {x: rnd(c.width), y: rnd(c.height)};
         const grey = rnd(4) * 85;
-        switch (rnd(6)) {
+        switch (rnd(7)) {
           case 0:
             drawShape(
               c,
@@ -264,6 +282,13 @@ describe('rows that may have changed (for the PNG encoder)', () => {
             drawShape(
               c,
               {kind: 'text', at, text: 'Ab 1', size: 24, anchor: 'middle'},
+              glyphs,
+            );
+            break;
+          case 5:
+            drawShape(
+              c,
+              {kind: 'ring', at, radius: 3 + rnd(20), width: 1 + rnd(5), grey},
               glyphs,
             );
             break;

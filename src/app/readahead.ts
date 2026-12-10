@@ -89,7 +89,8 @@ export function createReadAhead(ctx: ProbeContext): ReadAhead {
     page = w;
     entries = w ? entriesByCell(w.puzzle) : new Map();
   };
-  const busy = () => ctx.state.isBusy(ctx.now()) || ctx.state.tapSince !== 0;
+  const busy = () =>
+    ctx.state.isBusy(ctx.now()) || ctx.state.tapBusy(ctx.now());
   const shareEntry = (a: string, b: string) =>
     (entries.get(a) ?? []).some(id => (entries.get(b) ?? []).includes(id));
 

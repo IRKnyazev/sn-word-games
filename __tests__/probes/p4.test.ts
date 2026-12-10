@@ -149,6 +149,76 @@ describe('page buttons', () => {
   });
 });
 
+describe('a dialog never holds the page buttons (owner, build 1112)', () => {
+  it("CHECK's result dialog isn't waited for: a dialog closed some other way frees the page", async () => {
+    const sdk = fakeSdk({
+      ...onGame,
+      // Never answers, as a dialog closed without OK may not.
+      showDialog: () => new Promise(() => undefined),
+    });
+    const ctx = testContext(sdk);
+    const actions = noActions();
+    const handler = createMotionHandler(ctx, actions);
+    tapAt(handler, centreOf('CHECK'), 2);
+    await flush();
+    await flush();
+    expect(sdk.showDialog).toHaveBeenCalledWith('checked', true);
+    expect(ctx.state.tapSince).toBe(0);
+    tapAt(handler, centreOf('REVEAL'), 2);
+    await flush();
+    await flush();
+    expect(actions.reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('a tap while another is handled is logged as dropped on a game note', async () => {
+    let finish: () => void = () => undefined;
+    const sdk = fakeSdk(onGame);
+    const ctx = testContext(sdk);
+    const actions = {
+      ...noActions(),
+      check: jest.fn(
+        () =>
+          new Promise<{ok: boolean; summary: string}>(r => {
+            finish = () => r({ok: true, summary: 'checked'});
+          }),
+      ),
+    };
+    const handler = createMotionHandler(ctx, actions);
+    tapAt(handler, centreOf('CHECK'), 2);
+    await flush();
+    tapAt(handler, centreOf('REVEAL'), 2);
+    await flush();
+    await flush();
+    expect(actions.reveal).not.toHaveBeenCalled();
+    expect(
+      ctx
+        .lines()
+        .some(l =>
+          /tap REVEAL by pen → dropped: the tap before is still being handled \{"forMs":\d+\}/.test(
+            l,
+          ),
+        ),
+    ).toBe(true);
+    finish();
+    await flush();
+    await flush();
+    expect(ctx.state.tapSince).toBe(0);
+  });
+
+  it('a dropped tap on another note or a document stays unlogged', async () => {
+    const sdk = fakeSdk({
+      getCurrentFilePath: async () => ok('/storage/emulated/0/Note/Diary.note'),
+    });
+    const ctx = testContext(sdk);
+    const handler = createMotionHandler(ctx, noActions());
+    ctx.state.tapSince = ctx.now();
+    tapAt(handler, centreOf('CHECK'));
+    await flush();
+    await flush();
+    expect(ctx.lines()).toHaveLength(0);
+  });
+});
+
 describe('page buttons on puzzle notes', () => {
   const NOTE = '/storage/emulated/0/Note/SupernotePuzzles/Mini - sample-1.note';
   const onPuzzle = {

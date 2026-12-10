@@ -418,3 +418,65 @@ describe('clue lists fit above the buttons', () => {
     expect(lowest).toBeLessThan(2280);
   });
 });
+
+describe('circled and grey squares (owner, build 1112)', () => {
+  const marked = buildGridPuzzle({
+    id: 'marked',
+    title: 'Marked',
+    byline: 'Test',
+    rows: ['CAT', 'ARE', 'TEN'],
+    across: {1: 'Pet', 4: 'Exist', 5: 'Ten'},
+    down: {1: 'Pet', 2: 'Region', 3: 'Ten'},
+    circled: ['1-1'],
+    shaded: ['2-0'],
+  });
+  const layout = miniLayout(marked);
+  const shapes = layout.page.shapes;
+  const rect = (key: string) => {
+    const [r, c] = key.split('-').map(Number);
+    return layout.cellRects[r][c]!;
+  };
+
+  it('rings a circled square inside its frame, before its number', () => {
+    const rings = shapes.filter(sh => sh.kind === 'ring');
+    expect(rings).toHaveLength(1);
+    const ring = rings[0] as Extract<Shape, {kind: 'ring'}>;
+    const r = rect('1-1');
+    expect(ring.at).toEqual({
+      x: (r.left + r.right) / 2,
+      y: (r.top + r.bottom) / 2,
+    });
+    expect(ring.radius + ring.width / 2).toBeLessThanOrEqual(
+      (r.right - r.left) / 2 - 4,
+    );
+    expect(ring.grey).toBeGreaterThan(0);
+  });
+
+  it('fills a grey square under its frame', () => {
+    const r = rect('2-0');
+    const fills = shapes.filter(
+      sh =>
+        sh.kind === 'rect' &&
+        sh.strokeWidth === 0 &&
+        sh.rect.left === r.left &&
+        sh.rect.top === r.top,
+    );
+    expect(fills).toHaveLength(1);
+    const fill = (fills[0] as Extract<Shape, {kind: 'rect'}>).fill!;
+    expect(fill).toBeGreaterThan(0xc0);
+    expect(fill).toBeLessThan(0xff);
+    const frame = shapes.findIndex(
+      sh =>
+        sh.kind === 'rect' &&
+        sh.strokeWidth !== 0 &&
+        sh.rect.left === r.left &&
+        sh.rect.top === r.top,
+    );
+    expect(frame).toBeGreaterThan(shapes.indexOf(fills[0]));
+  });
+
+  it('draws nothing extra on a plain puzzle', () => {
+    const plain = miniLayout(SAMPLE_MINI).page.shapes;
+    expect(plain.some(sh => sh.kind === 'ring')).toBe(false);
+  });
+});

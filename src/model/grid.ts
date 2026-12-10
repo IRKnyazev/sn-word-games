@@ -37,6 +37,13 @@ export interface GridPuzzle {
   solution: string[][];
   numbers: number[][];
   entries: Entry[];
+  /**
+   * White squares printed with a circle (NYT cell type 2), by cell key;
+   * a theme's letters, often named in a clue.
+   */
+  circled?: string[];
+  /** White squares printed grey (NYT cell type 3), by cell key. */
+  shaded?: string[];
 }
 
 export interface GridPuzzleDef {
@@ -49,6 +56,10 @@ export interface GridPuzzleDef {
   rows: string[];
   across: Record<number, string>;
   down: Record<number, string>;
+  /** Circled squares, by cell key ("row-col"). */
+  circled?: string[];
+  /** Grey squares, by cell key. */
+  shaded?: string[];
 }
 
 export function cellKey(c: CellRef): string {
@@ -120,6 +131,20 @@ export function buildGridPuzzle(def: GridPuzzleDef): GridPuzzle {
       }
     }
   }
+  // Marked squares must be white ones; a duplicate counts once.
+  const marked = (keys: string[] | undefined): string[] => {
+    const out = new Set<string>();
+    for (const k of keys ?? []) {
+      const m = /^(\d+)-(\d+)$/.exec(k);
+      if (!m || !white(Number(m[1]), Number(m[2]))) {
+        throw new Error(`marked square ${k} isn't a white square`);
+      }
+      out.add(k);
+    }
+    return [...out];
+  };
+  const circled = marked(def.circled);
+  const shaded = marked(def.shaded);
   return {
     id: def.id,
     kind: def.kind ?? 'mini',
@@ -131,6 +156,8 @@ export function buildGridPuzzle(def: GridPuzzleDef): GridPuzzle {
     solution,
     numbers,
     entries,
+    ...(circled.length > 0 ? {circled} : {}),
+    ...(shaded.length > 0 ? {shaded} : {}),
   };
 }
 

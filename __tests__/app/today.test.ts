@@ -291,6 +291,32 @@ describe("Today's Mini", () => {
     expect(nothing.sdk.createNote).not.toHaveBeenCalled();
   });
 
+  it("opens today's kept copy without downloading it again (owner, build 1112: 20 s with no internet)", async () => {
+    const first = setup();
+    await startTodaysMini(first.ctx);
+    const feed = first.files.written.get(`${PRIVATE}/nyt/mini-2026-11-29.json`);
+    clearPuzzleCache();
+    const again = setup();
+    again.files.written.set(`${PRIVATE}/nyt/mini-2026-11-29.json`, feed);
+    again.files.written.set(`${PRIVATE}/nyt/latest.txt`, '2026-11-29');
+    expect(await startTodaysMini(again.ctx)).toMatch(/^The Mini/);
+    expect(again.calls).toHaveLength(0);
+    expect(again.sdk.confirm).not.toHaveBeenCalled();
+    expect(
+      again.ctx
+        .lines()
+        .some(l => l.includes("today's Mini is nyt-2026-11-29 (kept)")),
+    ).toBe(true);
+  });
+
+  it("downloads when today's kept copy can't be read", async () => {
+    const {ctx, calls, files} = setup();
+    files.written.set(`${PRIVATE}/nyt/mini-2026-11-29.json`, '{not json');
+    files.written.set(`${PRIVATE}/nyt/latest.txt`, '2026-11-29');
+    await startTodaysMini(ctx);
+    expect(calls).toHaveLength(1);
+  });
+
   describe('offline with only an older one kept (owner, build 1112)', () => {
     const older = async (answer: boolean) => {
       const prev = DATE;

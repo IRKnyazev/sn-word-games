@@ -101,15 +101,21 @@ export async function createGameNote(
 
 /**
  * Shows text in a one-button dialog over the note and returns it. For what
- * a Play run says after it closed the Puzzles view: the menu's own result
- * line is no longer on screen (owner, build 1112).
+ * a Play run says after it closed the Puzzles view (the menu's own result
+ * line is no longer on screen, owner, build 1112), and for what a page
+ * button says.
+ *
+ * Doesn't wait for OK. A dialog closed some other way may never answer,
+ * and a run or tap still waiting on it held the page buttons: in build 1112
+ * every tap on a new Mini was dropped, unlogged, for minutes after a
+ * Wordle CHECK's result dialog.
  */
 export async function sayOverNote(
   ctx: ProbeContext,
   text: string,
   success = false,
 ): Promise<string> {
-  await ctx.sdk.showDialog(text, success);
+  ctx.sdk.showDialog(text, success).catch(() => undefined);
   return text;
 }
 

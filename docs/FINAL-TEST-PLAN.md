@@ -63,8 +63,10 @@ Do P1–P4 for each game the first time today, online.
 - **P5. Two taps.** Tap two games quickly one after the other.
   *Expect:* the second says "Busy with …. Try again in a moment."
 - **P6. Offline, today's already downloaded.** Wi-Fi off, tap each game
-  you opened in P1.
-  *Expect:* each opens at once, no question.
+  you opened in P1. Then again with Wi-Fi on but no internet (e.g. a
+  phone hotspot with its data off), if you can.
+  *Expect:* each opens at once, no question. (Build 1112 waited 20 s for
+  the NYT before opening today's Mini or Midi.)
 - **P7. Offline, Mini or Midi not downloaded today** (do this tomorrow
   morning before opening it, or on a day you haven't opened it). Wi-Fi
   off, tap Today's Mini.
@@ -135,6 +137,13 @@ Do P1–P4 for each game the first time today, online.
   *Expect:* every square of it grey, your ink gone only there, the clue
   list and your clue lines still showing.
 - **D6. Solve.** *Expect:* as M5.
+- **D7. Circles and grey squares (new).** On the first Mini or Midi made
+  with this build whose NYT grid has circled or grey squares (the NYT
+  app shows them):
+  *Expect:* each circled square has a grey ring inside its frame, under
+  its number; each grey square a light grey fill. Writing and CHECK work
+  in them as in any square. The log's "today's Midi is …" line counts
+  them (`circled`, `shaded`).
 
 ## W. Wordle
 
@@ -215,7 +224,16 @@ Do P1–P4 for each game the first time today, online.
   Taps on an ordinary note's page do nothing and aren't logged.
 - **X3. A tap while CHECK runs.** Tap CHECK twice quickly.
   *Expect:* one CHECK; the second tap is ignored while the first runs
-  (known: nothing says so on the page; the log has `busy`).
+  (known: nothing says so on the page; the log has `busy` or
+  `dropped`).
+- **X9. A result dialog closed another way (new).** Tap CHECK; when its
+  result dialog shows, close it without OK (tap outside it, or press the
+  Puzzles button), then go straight to a new game from Play and tap its
+  buttons. Also: close a result dialog that way and tap REVEAL.
+  *Expect:* the buttons answer at once. (Build 1112: after a Wordle
+  CHECK's dialog, a new Mini's buttons did nothing for minutes.) If a
+  button still seems dead, Write log now: the log now says `dropped` and
+  for how long.
 - **X4. Undo after CHECK.** *Expect:* known limit: CHECK's own writes
   can't be undone with the Undo button.
 - **X5. Moving or renaming.** Move a game note to another folder and
@@ -243,4 +261,8 @@ Do P1–P4 for each game the first time today, online.
 - A pen tap on a dialog's button can leave a dot on the page under it; a
   finger leaves none.
 - Not in this build: opening the Puzzles folder from the menu (asked for
-  later).
+  later); ink in the clue panel that follows its list; the grid shaded
+  for a chosen clue; a grid number's clue on a tap (being planned).
+- Circles and grey squares show on puzzles made with this build or later.
+  A note made before keeps the page it was made with (today's Midi of 10
+  December has no circles).

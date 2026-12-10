@@ -248,6 +248,9 @@ export function planMidiPanel(p: GridPuzzle, fixed?: MidiFixed): PanelPlan {
   return plan(MIDI_MIN_CELL, PANEL_STYLES.length - 1);
 }
 
+/** A circled square's ring and a grey square's fill (NYT cell types 2, 3). */
+const RING_GREY = 0x50;
+const SHADED_GREY = 0xd8;
 const TEXT_GREY = 0x60;
 const LABEL_GREY = 0x80;
 const BUTTON_FILL = 0xe6;
@@ -483,6 +486,8 @@ export function miniLayout(
   const wrongZones: Record<string, Rect> = {};
   const revealZones: Record<string, Rect> = {};
   const corner = Math.round(cell * 0.3);
+  const circled = new Set(p.circled ?? []);
+  const shaded = new Set(p.shaded ?? []);
   for (let r = 0; r < p.height; r++) {
     const row: (Rect | null)[] = [];
     for (let c = 0; c < p.width; c++) {
@@ -494,7 +499,25 @@ export function miniLayout(
         row.push(null);
         continue;
       }
+      const key = cellKey({row: r, col: c});
+      // A grey square under its frame, a circle over it (under the number).
+      if (shaded.has(key)) {
+        fill(rect, SHADED_GREY);
+      }
       box(rect, 4);
+      if (circled.has(key)) {
+        const width = Math.max(2, Math.round(cell / 40));
+        shapes.push({
+          kind: 'ring',
+          at: {
+            x: (rect.left + rect.right) / 2,
+            y: (rect.top + rect.bottom) / 2,
+          },
+          radius: u(cell / 2 - 4 - width / 2),
+          width: Math.max(1, u(width)),
+          grey: RING_GREY,
+        });
+      }
       if (p.numbers[r][c] > 0) {
         if (midi || panel) {
           text(left + 7, top + 29, String(p.numbers[r][c]), 24, {weight: 700});
@@ -504,7 +527,6 @@ export function miniLayout(
           });
         }
       }
-      const key = cellKey({row: r, col: c});
       cells.push({id: key, kind: 'letter', rect, expected: p.solution[r][c]});
       wrongZones[key] = R(left + cell - corner, top, corner, corner);
       revealZones[key] = R(
@@ -826,6 +848,7 @@ export function overlayLayout(
         };
       case 'text':
       case 'dot':
+      case 'ring':
         return {...sh, at: {x: sh.at.x + dx, y: sh.at.y + dy}};
     }
   });

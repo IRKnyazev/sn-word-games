@@ -166,6 +166,36 @@ describe('buildGridPuzzle on the sample', () => {
   });
 });
 
+describe('circled and grey squares', () => {
+  it('keeps them by cell key, once each', () => {
+    const p = buildGridPuzzle({
+      ...sampleDef(),
+      circled: ['0-0', '2-2', '0-0'],
+      shaded: ['4-4'],
+    });
+    expect(p.circled).toEqual(['0-0', '2-2']);
+    expect(p.shaded).toEqual(['4-4']);
+  });
+
+  it('has none unless given', () => {
+    const p = buildGridPuzzle(sampleDef());
+    expect(p.circled).toBeUndefined();
+    expect(p.shaded).toBeUndefined();
+  });
+
+  it('refuses a block or a square off the grid', () => {
+    expect(() => buildGridPuzzle({...sampleDef(), circled: ['0-4']})).toThrow(
+      /marked square 0-4/,
+    );
+    expect(() => buildGridPuzzle({...sampleDef(), shaded: ['9-9']})).toThrow(
+      /marked square 9-9/,
+    );
+    expect(() => buildGridPuzzle({...sampleDef(), shaded: ['x']})).toThrow(
+      /marked square x/,
+    );
+  });
+});
+
 describe('buildGridPuzzle input handling', () => {
   it('upper-cases lower-case answer letters', () => {
     const p = buildGridPuzzle({
