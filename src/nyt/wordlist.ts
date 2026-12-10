@@ -39,7 +39,7 @@ export function scriptUrls(html: string): string[] {
   return out;
 }
 
-/** A script's chunk name: "6124" for ".../6124.2b05….js". */
+/** A script's chunk name: "1234" for ".../1234.abcd….js". */
 export function chunkName(url: string): string {
   const file = url.slice(url.lastIndexOf('/') + 1);
   return file.slice(0, file.indexOf('.') >= 0 ? file.indexOf('.') : undefined);
