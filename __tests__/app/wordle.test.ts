@@ -30,6 +30,9 @@ import {
   keepWordleFeed,
   wordleFeedFile,
 } from '../../src/puzzles/repository';
+import {wordListFile} from '../../src/puzzles/wordlist';
+import {MIN_WORDS, WORDLE_PAGE_URL} from '../../src/nyt/wordlist';
+import {inventedWords} from '../helpers/words';
 import {NOTHING_CHECKED, QUESTION_CLOSED} from '../../src/app/confirm';
 import {withoutPaths} from '../../src/app/mini';
 import {contentId10} from '../../src/render/png';
@@ -138,10 +141,26 @@ function livePage(initial: ElementLike[]) {
   };
 }
 
+/**
+ * An invented word list (not the NYT's): the guesses these tests write.
+ * The answer is left out on purpose: the game always takes it.
+ */
+const WORDS = ['plant', 'plont'];
+
+/** A word list as the plugin keeps it in its private folder. */
+function keptList(words: readonly string[], fetched = DATE): string {
+  return JSON.stringify({
+    version: 1,
+    fetched,
+    source: '9999',
+    words: words.join(','),
+  });
+}
+
 function setup(
   elements: ElementLike[] = [],
   extra: Record<string, (...a: any[]) => unknown> = {},
-  opts: {keep?: boolean; fetch?: Fetcher} = {},
+  opts: {keep?: boolean; fetch?: Fetcher; words?: string[] | null} = {},
 ) {
   const sdk = fakeSdk({
     getPluginDirPath: async () => ok(PRIVATE),
@@ -172,6 +191,10 @@ function setup(
       wordleFeedFile(PRIVATE, DATE),
       JSON.stringify(FEED),
     );
+  }
+  const words = opts.words === undefined ? WORDS : opts.words;
+  if (words !== null) {
+    (ctx.files as any).written.set(wordListFile(PRIVATE), keptList(words));
   }
   return {ctx, sdk, fetched, files: ctx.files as any};
 }
@@ -989,6 +1012,128 @@ describe('Wordle: when things are unknown or fail', () => {
     expect(sdk.showPluginView).not.toHaveBeenCalled();
     expect((sdk.showDialog as jest.Mock).mock.calls[0][0]).toMatch(
       /needs network access/,
+    );
+  });
+});
+
+describe('Wordle: the word list', () => {
+  // CRANE stands for any word the (invented) list doesn't have.
+  it("doesn't take a guess the list doesn't have: no question, nothing scored or printed, its ink kept", async () => {
+    const strokes = row(0, 'CRANE');
+    const {ctx, sdk} = setup(strokes);
+    const msg = await checkWordle(ctx);
+    expect(msg).toBe(
+      "Row 1: read as CRANE, which isn't in the word list, so it wasn't counted. Erase it and write another word (or rewrite it if it was misread).",
+    );
+    expect(sdk.confirm).not.toHaveBeenCalled();
+    expect(tilesMade(sdk).filter(t => /^\d-\d/.test(t))).toEqual([]);
+    const elements = (await sdk.getElements(0, NOTE)).value as ElementLike[];
+    expect(elements.filter(e => e.type === 0)).toHaveLength(strokes.length);
+    const state = await ctx.store.load(`wordle-${DATE}`, NOTE);
+    expect(state.confirmed.row1).toBeUndefined();
+    expect(state.solvedAt).toBeNull();
+    expect(ctx.lines().join('\n')).toMatch(/"rows":\["not in list"/);
+    expect(ctx.lines().join('\n')).toMatch(/"wordList":2/);
+    expectQuietLog(ctx.lines(), ['CRANE']);
+  });
+
+  it('scores the rows it takes and says which it left', async () => {
+    const left = row(1, 'CRANE');
+    const {ctx, sdk} = setup([...row(0, 'PLANT'), ...left, ...row(2, 'GLYPH')]);
+    const msg = await checkWordle(ctx);
+    expect(msg).toBe(
+      "Solved in 2!\nRow 2: read as CRANE, which isn't in the word list, so it wasn't counted. Erase it and write another word (or rewrite it if it was misread).",
+    );
+    const [[question]] = (sdk.confirm as jest.Mock).mock.calls;
+    expect(question).toMatch(/Row 1: PLANT\nRow 3: GLYPH/);
+    expect(question).not.toMatch(/Row 2/);
+    expect(
+      tilesMade(sdk)
+        .filter(t => /^\d-\d/.test(t))
+        .map(t => t[0]),
+    ).toEqual(['0', '0', '0', '0', '0', '2', '2', '2', '2', '2']);
+    // Only the refused row's ink is left.
+    const elements = (await sdk.getElements(0, NOTE)).value as ElementLike[];
+    expect(elements.filter(e => e.type === 0).map(e => e.numInPage)).toEqual(
+      left.map(e => e.numInPage),
+    );
+  });
+
+  it('always takes the answer, as the web game does', async () => {
+    // The invented list doesn't have GLYPH.
+    const {ctx} = setup(row(0, 'GLYPH'));
+    expect(await checkWordle(ctx)).toBe('Solved in 1!');
+  });
+
+  it('keeps counting a printed guess though the list no longer has it', async () => {
+    const {ctx, sdk, files} = setup(
+      row(0, 'CRANE'),
+      {},
+      {
+        words: [...WORDS, 'crane'],
+      },
+    );
+    expect(await checkWordle(ctx)).toBe('Read: CRANE.');
+    clearPuzzleCache();
+    files.written.set(wordListFile(PRIVATE), keptList(WORDS));
+    await sdk.insertPageElements(row(1, 'GLYPH'), 0);
+    expect(await checkWordle(ctx)).toBe('Solved in 2!');
+  });
+
+  it("without a list, takes every guess and says in the question it wasn't checked", async () => {
+    // No list kept, and the page fetched has no scripts.
+    const {ctx, sdk, fetched} = setup(row(0, 'CRANE'), {}, {words: null});
+    expect(await checkWordle(ctx)).toBe('Read: CRANE.');
+    const [[question]] = (sdk.confirm as jest.Mock).mock.calls;
+    expect(question).toMatch(
+      /Row 1: CRANE\n\n\(The word list couldn't be downloaded, so these weren't checked against it\.\)/,
+    );
+    expect(fetched).toEqual([WORDLE_PAGE_URL]);
+    expect(ctx.lines().join('\n')).toMatch(/"wordList":0/);
+  });
+
+  it('downloads the list once when there is none, then uses it', async () => {
+    const script = 'https://www.nytimes.com/games-assets/v2/1.a.js';
+    const list = [...inventedWords(MIN_WORDS), 'plant'];
+    const site: Record<string, string> = {
+      [wordleUrl(DATE)]: JSON.stringify(FEED),
+      [WORDLE_PAGE_URL]: `<script src="${script}"></script>`,
+      [script]: `x=[${list.map(w => `"${w}"`).join(',')}]`,
+    };
+    const fetched: string[] = [];
+    const {ctx, sdk, files} = setup(
+      row(0, 'PLANT'),
+      {},
+      {
+        words: null,
+        fetch: async url => {
+          fetched.push(url);
+          return {
+            status: 200,
+            contentType: 'text/plain',
+            url,
+            text: async () => site[url] ?? '',
+          };
+        },
+      },
+    );
+    expect(await checkWordle(ctx)).toBe('Read: PLANT.');
+    expect(fetched).toEqual([WORDLE_PAGE_URL, script]);
+    expect(files.written.has(wordListFile(PRIVATE))).toBe(true);
+    await sdk.insertPageElements(row(1, 'CRANE'), 0);
+    expect(await checkWordle(ctx)).toMatch(/Row 2: read as CRANE/);
+    expect(fetched).toHaveLength(2);
+    expectQuietLog(ctx.lines(), ['PLANT', 'CRANE']);
+  });
+
+  it("is downloaded by Today's Wordle when the kept one is over a week old", async () => {
+    const {ctx, files, fetched} = setup([], {}, {keep: false});
+    files.written.set(wordListFile(PRIVATE), keptList(WORDS, '2026-11-19'));
+    expect(await startTodaysWordle(ctx)).toMatch(/write a guess/);
+    expect(fetched).toEqual([wordleUrl(DATE), WORDLE_PAGE_URL]);
+    // The refresh found nothing (no scripts): the kept list stays.
+    expect(JSON.parse(files.written.get(wordListFile(PRIVATE))).fetched).toBe(
+      '2026-11-19',
     );
   });
 });

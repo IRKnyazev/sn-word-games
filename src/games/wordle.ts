@@ -49,6 +49,16 @@ export interface WordleRow {
   reading: RowReading;
   /** Only for a complete word. */
   scores?: LetterScore[];
+  /** A word the game's word list doesn't have: not scored. */
+  notInList?: boolean;
+}
+
+export interface JudgeOptions {
+  /**
+   * Whether the game takes a word as a guess (the NYT's word list). The
+   * answer is always taken, as the web game does. Without it every word is.
+   */
+  accepts?: (word: string, row: number) => boolean;
 }
 
 export interface WordleResult {
@@ -64,6 +74,7 @@ export function judgeWordle(
   readings: readonly RowReading[],
   answer: string,
   at: number,
+  opts: JudgeOptions = {},
 ): WordleResult {
   const rows: WordleRow[] = [];
   const ignored: number[] = [];
@@ -76,7 +87,15 @@ export function judgeWordle(
       rows.push({index, reading});
       return;
     }
-    if (reading.kind === 'word') {
+    if (
+      reading.kind === 'word' &&
+      reading.word.toUpperCase() !== answer.toUpperCase() &&
+      opts.accepts &&
+      !opts.accepts(reading.word, index)
+    ) {
+      // As the web game's "Not in word list": no guess used, nothing shaded.
+      rows.push({index, reading, notInList: true});
+    } else if (reading.kind === 'word') {
       const scores = scoreGuess(reading.word, answer);
       rows.push({index, reading, scores});
       if (scores.every(s => s === 'correct')) {
@@ -103,6 +122,10 @@ export function wordleSummary(r: WordleResult): string {
     if (row.reading.kind === 'incomplete') {
       lines.push(
         `Row ${n}: read "${row.reading.read}", not five letters. Fix it and CHECK again.`,
+      );
+    } else if (row.notInList && row.reading.kind === 'word') {
+      lines.push(
+        `Row ${n}: read as ${row.reading.word}, which isn't in the word list, so it wasn't counted. Erase it and write another word (or rewrite it if it was misread).`,
       );
     }
   }

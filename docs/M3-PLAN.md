@@ -10,7 +10,8 @@ Owner decisions so far (2026-11-29):
 - **Feedback = grey squares**: dark grey for the right letter in the right
   spot, light grey for a right letter in another spot, nothing otherwise.
   The greys are P6's (M0): dark `#9d9d9d`, light `#c9c9c9`.
-- **No guess is refused.** There's no NYT endpoint to submit a guess to
+- **No guess is refused.** *(Replaced 2026-12-10: a guess must now be in
+  the NYT's word list, downloaded on the device; see DECISIONS.)* There's no NYT endpoint to submit a guess to
   (the game checks words inside the web page against its own lists), and
   the owner doesn't want a word the NYT accepts to be denied. So every
   written row is scored, as on paper; the dialog shows what was read so a

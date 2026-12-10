@@ -5,6 +5,48 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-10 — Wordle: a guess must be in the NYT's word list
+
+Owner: "on the Supernote I can submit words that are not accepted on the
+real game. Add a step of logic that checks if an attempted guess is a word
+from the wordlist before accepting it!" This replaces 2026-11-29's "No
+guess is refused".
+
+- **Found (measured from the cloud, 2026-12-10; nothing kept):** the web
+  game's list isn't a dictionary and isn't fetched from an endpoint. It is
+  one array of 14,855 five-letter words inside one of the game's script
+  chunks (about 350 KB, second to last of the page's 34 scripts). The
+  game's rule: a guess is taken if it is the answer or in that array,
+  else "Not in word list" and no guess is used. The page and its scripts
+  answer 200 to the device's own request headers. The NYT's list is its
+  own (Josh Wardle's, enlarged in 2022, edited since), so no open word
+  list would match it.
+- **Decision:** the device downloads the list from the game's own page
+  and scripts and keeps it in the plugin's private folder, beside the
+  feeds (`nyt/wordle-words.json`). Never in shared storage, never in the
+  repo, never logged: logs give its size and the download's counts.
+  - Today's Wordle downloads it when there is none or it is more than 7
+    days old. CHECK downloads it only when there is none. Nothing asks for
+    a permission: without network access, what is kept is used.
+  - The scripts are searched from the page's end, the chunk it came from
+    last time first; at most 4 MB of script. The longest array of 10,000
+    or more five-letter words is the list. If the files held none, no new
+    download is tried for 6 hours; after a network failure, at once.
+  - CHECK takes a guess if it is the answer, in the list, or already
+    printed (a list change never takes back a counted guess). One that
+    isn't taken isn't asked about in "Is this what you wrote?", isn't
+    scored or printed, keeps its ink, and doesn't use a guess. The result
+    says: "Row N: read as WORD, which isn't in the word list, so it wasn't
+    counted. Erase it and write another word (or rewrite it if it was
+    misread)." The other rows are scored as usual.
+  - Without a list (never downloaded), every guess is taken as before, and
+    the question before CHECK adds that they weren't checked against it.
+  - A refresh that fails keeps the old list.
+- **Rejected:** committing a copy of the list (NYT content; it changes);
+  an open word list (would refuse words the NYT takes, and take words it
+  refuses); refusing every guess without a list (the game would stop
+  working offline on a fresh install).
+
 ## 2026-12-09 — Reading a crossword ahead of CHECK
 
 Owner: "yeah can you make this faster? maybe a background read should be
@@ -1108,7 +1150,8 @@ a solved Wordle.
   light grey (`#c9c9c9`) for a right letter in another spot.
 - **Pending P10:** whether a tile hides ink written before it; solid tiles
   versus see-through ones (black with alpha `255 − grey`).
-- **Decision (owner):** No guess is refused. The NYT checks guesses inside
+- **Decision (owner; replaced 2026-12-10 by the NYT's word list):** No
+  guess is refused. The NYT checks guesses inside
   the web game against its own word lists; there is no endpoint to submit
   a guess to, and a bundled list could deny words the NYT accepts. Every
   written row is scored, and the dialog shows what was read.

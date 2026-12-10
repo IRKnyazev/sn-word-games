@@ -706,6 +706,16 @@ new file name each time and call `RNFS.scanFile` after writing.
   a JS timer doesn't.
 - **Speed:** the first request of a session took 10–11 s; later ones 50 ms to
   1.4 s.
+- **Data a web page ships in its scripts** (the NYT Wordle's word list, for
+  example) can be downloaded on the device instead of committed: fetch
+  the page, take its script URLs (same host only), and scan each script
+  with a small linear parser rather than a regex over hundreds of KB.
+  Keep the result in the plugin's private folder with a date, and refresh
+  it now and then; an update empties that folder, so expect to download
+  again ([`src/nyt/wordlist.ts`](../src/nyt/wordlist.ts),
+  [`src/puzzles/wordlist.ts`](../src/puzzles/wordlist.ts)). Try last
+  time's script first, cap the bytes, and back off when the data isn't
+  found so a page change doesn't cost a download at every tap.
 
 ---
 

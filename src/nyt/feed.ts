@@ -129,6 +129,45 @@ export async function fetchUrl(
   }
 }
 
+export interface FetchedText {
+  /** null when the request failed. */
+  status: number | null;
+  /** The body of a 200 from the asked host itself, else null. */
+  text: string | null;
+  offSite: boolean;
+  /** One line for logs: status, size, time (no content). */
+  summary: string;
+}
+
+/**
+ * GETs a page or script as text (no token, no NYT headers). Never accepts
+ * an answer from another host. Logs the label, never the URL.
+ */
+export async function fetchText(
+  ctx: ProbeContext,
+  url: string,
+  label: string,
+  tag = TAG,
+): Promise<FetchedText> {
+  const t0 = ctx.now();
+  try {
+    const res = await ctx.fetch(url, 20000, {});
+    const offSite = res.url !== undefined && hostOf(res.url) !== hostOf(url);
+    const body = await res.text();
+    const text = res.status === 200 && !offSite ? body : null;
+    const summary = `HTTP ${res.status}${
+      offSite ? ` from ${hostOf(res.url) ?? 'elsewhere'} (redirected)` : ''
+    }, ${body.length} chars, ${ctx.now() - t0} ms`;
+    ctx.log.info(tag, `GET ${label}: ${summary}`);
+    return {status: res.status, text, offSite, summary};
+  } catch (e) {
+    const name = e instanceof Error ? e.name : 'error';
+    const summary = `failed (${name}), ${ctx.now() - t0} ms`;
+    ctx.log.warn(tag, `GET ${label}: ${summary}`);
+    return {status: null, text: null, offSite: false, summary};
+  }
+}
+
 /** The Mini feed (today's, or a date's), without the token. */
 export async function fetchMiniFeed(
   ctx: ProbeContext,

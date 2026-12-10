@@ -9,6 +9,7 @@ import {nytPuzzleId, parseMiniFeed} from '../nyt/mini';
 import {parseWordleFeed, type WordleDef} from '../nyt/wordle';
 import type {ProbeContext} from '../probes/context';
 import {PUZZLES} from './sample';
+import {clearWordListCache} from './wordlist';
 
 const NYT_ID = /^nyt-(?:(midi)-)?(\d{4}-\d{2}-\d{2})$/;
 
@@ -39,6 +40,7 @@ const cache = new Map<string, GridPuzzle>();
 export function clearPuzzleCache(): void {
   cache.clear();
   wordleCache.clear();
+  clearWordListCache();
 }
 
 /** Keeps a feed privately. */

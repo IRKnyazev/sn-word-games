@@ -78,6 +78,46 @@ describe('judgeWordle', () => {
       wordleSummary(judgeWordle(Array(6).fill(empty), 'CRANE', 1)),
     ).toMatch(/Nothing written yet/);
   });
+
+  it('leaves out a guess the word list refuses, and says so', () => {
+    const accepts = (w: string) => w !== 'QZXJV';
+    const r = judgeWordle(
+      [word('PLUMB'), word('QZXJV'), word('STONE'), empty, empty, empty],
+      'CRANE',
+      1,
+      {accepts},
+    );
+    expect(r.rows[1].notInList).toBe(true);
+    expect(r.rows[1].scores).toBeUndefined();
+    expect(r.rows[0].scores).toHaveLength(5);
+    expect(r.rows[2].scores).toHaveLength(5);
+    expect(r.solvedAt).toBeNull();
+    const msg = wordleSummary(r);
+    expect(msg).toMatch(/Row 2: read as QZXJV, which isn't in the word list/);
+    expect(msg).not.toMatch(/CRANE/);
+  });
+
+  it('always takes the answer, even if the list refuses it', () => {
+    const r = judgeWordle(
+      [word('CRANE'), empty, empty, empty, empty, empty],
+      'CRANE',
+      1,
+      {accepts: () => false},
+    );
+    expect(r.solvedAt).toBe(0);
+    expect(r.rows[0].notInList).toBeUndefined();
+  });
+
+  it('does not count a refused guess as a used guess', () => {
+    const rows = [
+      ...Array.from({length: 5}, () => word('PLUMB')),
+      word('QZXJV'),
+    ];
+    const accepts = (w: string) => w !== 'QZXJV';
+    expect(wordleSummary(judgeWordle(rows, 'CRANE', 1, {accepts}))).not.toMatch(
+      /Out of guesses/,
+    );
+  });
 });
 
 describe('keyStates (invented words)', () => {

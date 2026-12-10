@@ -9,7 +9,11 @@
  *   prints each scored guess in its squares on the square's grey and takes
  *   the owner's ink out (owner, 2026-12-08: a checked guess can't be
  *   changed), and shades the keyboard's keys by the letters tried (M3.2).
- *   No guess is refused (owner's choice): the dialog shows what was read.
+ * - A new guess must be in the NYT's word list, as on the web game (owner,
+ *   2026-12-10; src/puzzles/wordlist.ts): one that isn't is left unscored,
+ *   unprinted and inked, and the dialog says so. The answer is always
+ *   taken. Without a list (it couldn't be downloaded), guesses are taken
+ *   and the question before CHECK says they weren't checked.
  * - Logs never contain the answer or the guesses: only counts and timings.
  */
 import {GLYPH_SETS} from '../assets/glyphs.generated';
@@ -44,6 +48,7 @@ import type {ProbeContext} from '../probes/context';
 import {describeAll, type ElementInfo} from '../probes/elements';
 import {loadOrRecoverWordle} from '../puzzles/recover';
 import {keepWordleFeed, loadWordle} from '../puzzles/repository';
+import {wordleWordList} from '../puzzles/wordlist';
 import {
   displayChar,
   isLetter,
@@ -197,6 +202,9 @@ export async function startTodaysWordle(ctx: ProbeContext): Promise<string> {
       return "Couldn't read today's Wordle back. Please send the log.";
     }
   }
+  // The guesses CHECK takes: downloaded now if there is none or it's over a
+  // week old. Play goes on without it (CHECK says so).
+  await wordleWordList(ctx, 'if-stale');
   const root = ctx.files.externalRoot;
   const key: GameNoteKey = {game: 'Wordle', date, oldKey: date};
   let notePath = await existingGameNote(ctx, key);
@@ -799,19 +807,33 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     ctx.log.warn(TAG, 'every recognition call failed', read.failures);
     return recognitionFailedMessage(read.failures);
   }
+  // The NYT's word list (downloaded first if there is none). As on the web
+  // game, a guess is taken if it is the answer or in the list; a printed
+  // row was taken before. Without a list every guess is taken.
+  const list = await wordleWordList(ctx, 'if-missing');
+  const accepts = (word: string, row: number) =>
+    list === null || read.printed[row] || word === w.answer || list.has(word);
   // Before anything is judged: rows read differently from what the owner
   // last confirmed (new or rewritten) are shown for a yes/no. A printed
-  // row reads as its confirmed word, so it is never asked about again.
+  // row reads as its confirmed word, so it is never asked about again. A
+  // word the list doesn't have isn't asked about: it can't be checked.
   const pending = read.readings.flatMap((r, i) =>
-    r.kind === 'word' && state.confirmed[`row${i + 1}`] !== r.word
+    r.kind === 'word' &&
+    state.confirmed[`row${i + 1}`] !== r.word &&
+    accepts(r.word, i)
       ? [{row: i + 1, word: r.word}]
       : [],
   );
   if (pending.length > 0) {
-    const answer = await askToConfirm(
-      ctx,
-      pending.map(p => `Row ${p.row}: ${p.word}`),
-    );
+    const answer = await askToConfirm(ctx, [
+      ...pending.map(p => `Row ${p.row}: ${p.word}`),
+      ...(list === null
+        ? [
+            '',
+            "(The word list couldn't be downloaded, so these weren't checked against it.)",
+          ]
+        : []),
+    ]);
     ctx.log.info(TAG, 'asked to confirm', {rows: pending.length, answer});
     if (answer !== 'check') {
       return stoppedMessage(answer);
@@ -820,7 +842,9 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
       state.confirmed[`row${p.row}`] = p.word;
     }
   }
-  const result = judgeWordle(read.readings, w.answer, ctx.date().getTime());
+  const result = judgeWordle(read.readings, w.answer, ctx.date().getTime(), {
+    accepts,
+  });
   const keys = keyStates(result);
   // Scored rows not printed yet are printed now; their ink goes in the
   // same write (nothing is lost if it fails).
@@ -834,9 +858,13 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
         ? `${row.scores.filter(s => s === 'correct').length}+${
             row.scores.filter(s => s === 'present').length
           }`
+        : row.notInList
+        ? 'not in list'
         : row.reading.kind,
     ),
     solvedAt: result.solvedAt,
+    // The list's size only (0: none could be had).
+    wordList: list?.size ?? 0,
     keys: Object.keys(keys).length,
     page: w.layout.version,
     printed: {

@@ -180,7 +180,7 @@ Requires firmware Chauvet **3.30.45 or later**; developed on 3.31.45.
 | Game | Template shows | You do | CHECK does | Phase |
 |---|---|---|---|---|
 | Mini / Midi | Grid, clues (the Midi: one list at a time, ACROSS / DOWN tabs) | Write letters; tick clues with the pen (the Midi's ticks follow the list, shown as a grey line through the clue) | Reads squares (finished words are read ahead as you write); asks "Is this what you wrote?"; ✓/✗ per word; REVEAL square/word/all, printed in grey with the ink taken off; solved: the answer printed, the ink taken off | M1–M2; Midi after M3 |
-| Wordle | Legend, 6 rows × 5 squares, keyboard, CHECK, REVEAL | Write a guess per row, tap CHECK | Reads each row, scores it (no word list), shades squares and tried keys with grey pictures; REVEAL shows the answer on screen | M3 |
+| Wordle | Legend, 6 rows × 5 squares, keyboard, CHECK, REVEAL | Write a guess per row, tap CHECK | Reads each row, scores a guess the NYT's word list takes (downloaded on the device), shades squares and tried keys with grey pictures; REVEAL shows the answer on screen | M3 |
 | Crossword | Grid page + clues page | Same as Mini | Same | M4 |
 | Minute Cryptic | Clue + letter boxes + HINT | Write the answer | Check; hints one step at a time; right: the answer printed, the ink taken off | after M3 (website's own data) |
 | Connections | 4×4 words | Circle or tick 4 words, tap SUBMIT | Maps marks → words | M5 (or the plugin UI) |
@@ -209,7 +209,8 @@ fineliner pen type before recognising helps single letters.
   send back. Throwaway code, but it sets up the repo, CI and wrappers.
 - **M1 — Offline Mini.** A bundled sample Mini as a template note; write; CHECK and REVEAL.
 - **M2 — Live Mini.** NYT fetch (NYT-S cookie entered once, stored privately).
-- **M3 — Wordle.** Today's Wordle, no guess refused; a checked guess is
+- **M3 — Wordle.** Today's Wordle; a guess must be in the NYT's word list
+  (2026-12-10; before that no guess was refused); a checked guess is
   printed in its squares on their greys, and its ink taken out (2026-12-09).
 - **M4 — Full crossword**, clues on a separate page; maybe the floating clue bar.
 - **M5 — Connections.** (Spelling Bee, Strands and Letter Boxed: not planned, owner's choice.)
