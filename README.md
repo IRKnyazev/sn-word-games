@@ -5,11 +5,16 @@ pen on a real note page. The puzzle is the page's template; you write with
 NOTE's own ink; the plugin reads your letters when you tap a button printed on
 the page.
 
-Status: **M2, the live Mini**: Puzzles → Play → Today's Mini gets the
-NYT's current Mini, draws its page on the Manta and opens it as a note,
-with CHECK and REVEAL (plus the bundled sample Mini from M1). See `docs/DESIGN.md` for the plan,
-`docs/DECISIONS.md` for decisions, `docs/SDK-NOTES.md` for the SDK facts we
-rely on, and the `docs/M*-DEVICE-CHECKLIST.md` files for the device tests.
+Status: Puzzles → Play makes today's **Mini**, **Midi**, **Wordle** or
+**Minute Cryptic** as a note in `Document/Games/Daily Puzzles/<date>/`, drawn
+on the Manta, with CHECK, REVEAL (and HINT on the Minute Cryptic) printed on
+the page. See `docs/DESIGN.md` for the plan, `docs/DECISIONS.md` for
+decisions, `docs/SDK-NOTES.md` for the SDK facts we rely on, and the
+`docs/*-DEVICE-CHECKLIST.md` files for the device tests.
+
+**Building your own Supernote plugin?** Start with
+[`docs/SUPERNOTE-PLUGIN-GUIDE.md`](docs/SUPERNOTE-PLUGIN-GUIDE.md): what we
+learnt on the device, and where the SDK's docs are vague or wrong.
 
 ### Known limitations
 
