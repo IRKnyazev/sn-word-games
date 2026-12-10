@@ -22,11 +22,14 @@ describe('the Wordle page', () => {
       `<script src="${A}/111.aaaa.js"></script>`,
       `<script>var inline = 1;</script>`,
       `<script src="${A}/wordle.cccc.js"></script>`,
+      `<script src="${A}/555.dddd.js?v=2"></script>`,
+      `<script src="${A}/666.js?x=<b>"></script>`,
     ].join('\n');
     expect(scriptUrls(html)).toEqual([
       `${A}/111.aaaa.js`,
       `${A}/222.bbbb.js`,
       `${A}/wordle.cccc.js`,
+      `${A}/555.dddd.js?v=2`,
     ]);
   });
 

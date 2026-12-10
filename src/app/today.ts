@@ -221,7 +221,7 @@ async function currentPuzzle(
     ctx.log.info(TAG, `couldn't fetch; today's is kept (${kept.id})`);
     return {puzzle: kept};
   }
-  return offerKept(ctx, kind, kept, latest, today, got.message);
+  return offerKept(ctx, kind, kept, latest, today, got);
 }
 
 /**
@@ -234,16 +234,21 @@ async function offerKept(
   kept: GridPuzzle,
   latest: string,
   today: string,
-  why: string,
+  failed: {message: string; offline?: boolean},
 ): Promise<Current | string> {
   const name = kindName(kind);
+  const why = failed.message;
+  // Wi-Fi is the advice only when nothing answered at all.
+  const howToGetToday = failed.offline
+    ? ` (To get today's, turn Wi-Fi on and tap Today's ${name} again.)`
+    : '';
   const day = longDate(latest).split(',')[0];
   const asked = await ctx.sdk.confirm(
     `${why}\n\nToday's ${name} (${longDate(
       today,
     )}) isn't on this Supernote yet. The newest ${name} here is ${longDate(
       latest,
-    )}.\n\nOpen it now? (To get today's, turn Wi-Fi on and tap Today's ${name} again.)`,
+    )}.\n\nOpen it now?${howToGetToday}`,
     `Open ${day}'s`,
     'Not now',
   );

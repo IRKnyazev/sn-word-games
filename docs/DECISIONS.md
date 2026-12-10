@@ -51,6 +51,13 @@ options."
 - **Found:** the same lost line hid "Tap ACROSS or DOWN to show the clues"
   on a new Midi and "Made …; open it from …" when a note wouldn't open.
   **Decision:** both are shown in a one-button dialog over the note.
+- **Review fixes:** after a failed download the list isn't tried again
+  for an hour when the page was no use (six hours when the scripts held
+  no list), so CHECK doesn't fetch the page every time; a network failure
+  is still tried again at once. Script addresses may carry a query
+  string. The log says when the 4 MB cap stopped the search. A row with a
+  square that read as nothing alone isn't read again. The offline dialog
+  advises Wi-Fi only when nothing answered.
 - **Owner:** a final test plan inferred from the whole project:
   [FINAL-TEST-PLAN.md](FINAL-TEST-PLAN.md).
 - **Later (owner):** a Puzzles menu option to open the puzzles folder.

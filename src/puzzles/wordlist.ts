@@ -11,7 +11,9 @@
  *   than a week old (the NYT adds words now and then).
  * - CHECK downloads it only when there is none, and works without it.
  * - A failed refresh keeps the old list. If the game's files were fetched
- *   but held no list, no new download is tried for six hours.
+ *   but held no list, no new download is tried for six hours; if the page
+ *   itself couldn't be used, for an hour (so CHECK doesn't download it
+ *   every time). A network failure is tried again at once.
  */
 import {fetchText, privateDir} from '../nyt/feed';
 import {
@@ -33,6 +35,9 @@ export const STALE_DAYS = 7;
 
 /** How long to leave it after the game's files held no list. */
 export const GIVE_UP_MS = 6 * 60 * 60 * 1000;
+
+/** How long to leave it after the page couldn't be used. */
+export const PAGE_RETRY_MS = 60 * 60 * 1000;
 
 /** At most this much script is downloaded looking for the list. */
 export const MAX_SCRIPT_CHARS = 4_000_000;
@@ -59,12 +64,13 @@ interface Kept {
 }
 
 let kept: WordList | null = null;
-let gaveUpAt: number | null = null;
+/** No download is tried before this time (ms), after one that failed. */
+let retryAt: number | null = null;
 
 /** For tests: forget the list held in memory and any give-up. */
 export function clearWordListCache(): void {
   kept = null;
-  gaveUpAt = null;
+  retryAt = null;
 }
 
 function makeList(
@@ -188,6 +194,8 @@ export async function downloadWordList(
     scripts: tried,
     of: urls.length,
     kB: Math.round(chars / 1024),
+    // The size cap stopped the search before every script was tried.
+    capped: tried < urls.length,
   });
   return {ok: false, why: urls.length === 0 ? 'page' : 'no list'};
 }
@@ -219,7 +227,7 @@ export async function wordleWordList(
   ) {
     return have;
   }
-  if (gaveUpAt !== null && ctx.now() - gaveUpAt < GIVE_UP_MS) {
+  if (retryAt !== null && ctx.now() < retryAt) {
     return have;
   }
   const perm = await ctx.sdk.hasPermission(PERMISSION.internet);
@@ -232,12 +240,13 @@ export async function wordleWordList(
     ctx.log.warn(TAG, `not downloaded (${got.why})`, {
       keptOne: have !== null,
     });
-    if (got.why === 'no list') {
-      gaveUpAt = ctx.now();
+    if (got.why !== 'network') {
+      retryAt =
+        ctx.now() + (got.why === 'no list' ? GIVE_UP_MS : PAGE_RETRY_MS);
     }
     return have;
   }
-  gaveUpAt = null;
+  retryAt = null;
   kept = makeList(got.words, today, got.source);
   if (!(await keep(ctx, got.words, today, got.source))) {
     ctx.log.warn(TAG, 'used for now, but not kept');

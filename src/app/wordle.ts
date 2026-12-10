@@ -470,9 +470,14 @@ export async function readRows(
       // is the reading. It is still shown for a yes/no before it counts.
       // The answer never chooses; a row read as the answer is taken as read.
       const asRead = letters.every(l => l !== null) ? letters.join('') : null;
+      // A square already read alone that gave nothing can't be settled.
+      const hopeless = choices.some(
+        (ch, c) => hasInk[c] && readAlone[c] && ch.length === 0,
+      );
       if (
         opts.inList &&
         inked === WORD_LENGTH &&
+        !hopeless &&
         (asRead === null ||
           (asRead !== w.answer.toUpperCase() && !opts.inList(asRead)))
       ) {

@@ -49,7 +49,8 @@ export function tokenStore(ctx: ProbeContext): TokenStore {
 
 export type FeedResult =
   | {ok: true; json: unknown}
-  | {ok: false; message: string};
+  /** `offline`: no answer at all (no network, or it timed out). */
+  | {ok: false; message: string; offline?: boolean};
 
 const TAG = 'nyt';
 
@@ -179,6 +180,7 @@ export async function fetchMiniFeed(
     return {
       ok: false,
       message: "Couldn't reach the NYT. Check Wi-Fi and try again.",
+      offline: true,
     };
   }
   if (r.offSite) {

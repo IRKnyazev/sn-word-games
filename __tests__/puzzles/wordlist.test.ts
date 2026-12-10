@@ -3,6 +3,7 @@ import {
   clearWordListCache,
   downloadWordList,
   GIVE_UP_MS,
+  PAGE_RETRY_MS,
   loadWordList,
   MAX_SCRIPT_CHARS,
   wordleWordList,
@@ -240,6 +241,30 @@ describe('the kept word list', () => {
     t += 2;
     await wordleWordList(ctx, 'if-missing');
     expect(fetched.length).toBeGreaterThan(first);
+  });
+
+  it('is not looked for again for an hour when the page is no use', async () => {
+    let t = 1_000_000;
+    const site = {...DEFAULT_SITE, [WORDLE_PAGE_URL]: '<p>no scripts</p>'};
+    const {ctx, fetched} = setup(site, {now: () => t});
+    expect(await wordleWordList(ctx, 'if-missing')).toBeNull();
+    expect(fetched).toHaveLength(1);
+    t += PAGE_RETRY_MS - 1;
+    expect(await wordleWordList(ctx, 'if-missing')).toBeNull();
+    expect(fetched).toHaveLength(1);
+    t += 2;
+    await wordleWordList(ctx, 'if-missing');
+    expect(fetched).toHaveLength(2);
+  });
+
+  it('says when the size cap stopped the search', async () => {
+    const big = 'x'.repeat(MAX_SCRIPT_CHARS);
+    const site = {...DEFAULT_SITE, [`${A}/wordle.d.js`]: big};
+    const {ctx} = setup(site);
+    expect(await wordleWordList(ctx, 'if-missing')).toBeNull();
+    expect(ctx.lines().join('\n')).toMatch(
+      /not found in the game files \{"scripts":1,"of":4,"kB":\d+,"capped":true\}/,
+    );
   });
 
   it('tries again at once after a network failure', async () => {

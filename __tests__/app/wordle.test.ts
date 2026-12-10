@@ -1188,6 +1188,14 @@ describe('Wordle: the word list', () => {
     );
   });
 
+  it("doesn't read more when a square read alone gave nothing", async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'), {
+      recognize: twoWays('PL?NT', {A: '?'}),
+    });
+    expect(await checkWordle(ctx)).toMatch(/^Row 1: read "PL\?NT"/);
+    expect(sdk.recognize).toHaveBeenCalledTimes(1 + 1);
+  });
+
   it('never reads the answer again, though the list lacks it', async () => {
     const {ctx, sdk} = setup(row(0, 'GLYPH'));
     expect(await checkWordle(ctx)).toMatch(/^Solved in 1!/);

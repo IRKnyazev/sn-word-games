@@ -21,7 +21,7 @@ export const WORDLE_PAGE_URL = `https://${NYT_HOST}/games/wordle/index.html`;
 export const MIN_WORDS = 10_000;
 
 const SCRIPT =
-  /^https:\/\/www\.nytimes\.com\/games-assets\/v2\/[A-Za-z0-9_.-]+\.js$/;
+  /^https:\/\/www\.nytimes\.com\/games-assets\/v2\/[A-Za-z0-9_.-]+\.js(?:\?[A-Za-z0-9_.=&-]*)?$/;
 
 /**
  * The script files the page loads from the NYT's own games folder, in page

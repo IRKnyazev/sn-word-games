@@ -296,8 +296,11 @@ describe("Today's Mini", () => {
       const prev = DATE;
       DATE = '2026-11-25';
       const first = setup();
-      await startTodaysMini(first.ctx);
-      DATE = prev;
+      try {
+        await startTodaysMini(first.ctx);
+      } finally {
+        DATE = prev;
+      }
       const feed = first.files.written.get(
         `${PRIVATE}/nyt/mini-2026-11-25.json`,
       );
@@ -322,6 +325,19 @@ describe("Today's Mini", () => {
       expect(yes).toBe("Open Wednesday's");
       expect(no).toBe('Not now');
       expect(sdk.openNote).toHaveBeenCalled();
+    });
+
+    it('gives the Wi-Fi advice only when nothing answered', async () => {
+      const {ctx, confirm} = await older(false);
+      (ctx as any).fetch = async (url: string) => ({
+        status: 503,
+        contentType: 'text/html',
+        url,
+        text: async () => '',
+      });
+      expect(await startTodaysMini(ctx)).toMatch(/^The NYT answered 503/);
+      const [[asked]] = confirm.mock.calls as unknown as [[string]];
+      expect(asked).not.toMatch(/Wi-Fi/);
     });
 
     it('opens nothing on Not now, and says so', async () => {
