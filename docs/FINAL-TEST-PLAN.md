@@ -22,8 +22,9 @@ first (P4); the Midi prints its theme and lays the NYT's theme picture
 over the grid (D10); Wordle takes one guess per CHECK, has HARD MODE
 instead of REVEAL, and shows the word when the guesses run out
 (W9–W10, W13); CHECK this puzzle is gone from the menu. *New since
-build 1116:* Earlier day in the menu plays a past day's Mini or Midi
-(S7, D10).
+build 1117:* Another day in the menu: tap the date for a calendar, then
+play that day's Mini, Midi or Wordle (S7); the theme picture is darker
+(D10).
 
 ---
 
@@ -35,7 +36,7 @@ build 1116:* Earlier day in the menu plays a past day's Mini or Midi
   missing (you found an update keeps them, and uninstalling resets
   them). The menu shows Play (Today's Mini, Midi, Wordle, Minute Cryptic,
   Open puzzles folder), Setup (Import NYT token, Forget NYT token), Show
-  log and Write log now (*changed:* no CHECK this puzzle; *new:* Earlier
+  log and Write log now (*changed:* no CHECK this puzzle; *new:* Another
   day, under Setup).
 - **S2. Refuse a permission.** If you're willing: refuse network access,
   then tap Today's Wordle.
@@ -56,14 +57,17 @@ build 1116:* Earlier day in the menu plays a past day's Mini or Midi
   we haven't tried on a folder before: if nothing opens, or a dialog says
   it couldn't, Write log now (the `folder` line says what the device
   answered).
-- **S7. Earlier day (new).** Under Setup: Day before, Day after, the
-  date, and Mini and Midi buttons. It starts at yesterday and goes back
-  up to 60 days; Day after stops at yesterday.
-  *Expect:* Mini or Midi closes the menu and opens that day's note in
-  Document/Games/Daily Puzzles/<that date>, made as Today's is (a note
-  already there is reopened as it is). CHECK and REVEAL work as on any
-  day. The log has an `earlier Mini` or `earlier Midi` line with the
-  date, then `… is kept` or `… fetched`.
+- **S7. Another day (new).** Under Setup: the date (yesterday at first)
+  and Mini, Midi and Wordle buttons. Tap the date.
+  *Expect:* a calendar over the menu: the month, « Year, ‹ Month,
+  Month ›, Year », the days in weeks from Sunday, today outlined, the
+  date chosen in black, days after today greyed and not tappable.
+  Tap a day: the calendar closes and the date shows it. Cancel closes it
+  without a change. Then Mini, Midi or Wordle closes the menu and opens
+  that day's note in Document/Games/Daily Puzzles/<that date>, made as
+  Today's is (a note already there is reopened as it is). CHECK and
+  REVEAL (HARD MODE on the Wordle) work as on any day. The log has an
+  `earlier Mini`, `earlier Midi` or `earlier Wordle` line with the date.
 
 ## P. Starting a game (Play), for each of the four games
 
@@ -224,9 +228,11 @@ Do P1–P4 for each game the first time today, online.
   writing, CHECK and REVEAL work as usual and leave it alone. Only a new
   note gets it. *To see it on 11 December's Midi:* first delete (or move
   out of the folder) Document/Games/Daily Puzzles/2026-12-11/Midi.note,
-  then Puzzles → Earlier day → Day before until it shows Friday,
-  December 11, 2026 → Midi. The log shows `theme picture` with
-  `"placed":true` (or why not).
+  then Puzzles → Another day → tap the date → 11 → Midi. The log shows
+  `theme picture` with `"placed":true,"layers":2` (or why not).
+  *Changed:* the picture goes in twice, one over the other, so the bags
+  are darker than on build 1117 (you found them "a little too
+  transparent"); the grid lines should still show through.
 - **D7. Circles and grey squares.** On the first Mini or Midi made
   with this build whose NYT grid has circled or grey squares (the NYT
   app shows them):

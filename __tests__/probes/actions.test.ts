@@ -24,11 +24,12 @@ describe('menu actions', () => {
     ]);
   });
 
-  it("offers an earlier day's Mini and Midi (owner, 2026-12-13)", () => {
+  it("offers another day's Mini, Midi and Wordle (owner, 2026-12-13)", () => {
     const earlier = earlierActions('2026-12-11');
     expect(earlier.map(a => [a.id, a.section, a.label])).toEqual([
-      ['earlier-mini', 'Earlier day', 'Mini'],
-      ['earlier-midi', 'Earlier day', 'Midi'],
+      ['earlier-mini', 'Another day', 'Mini'],
+      ['earlier-midi', 'Another day', 'Midi'],
+      ['earlier-wordle', 'Another day', 'Wordle'],
     ]);
   });
 

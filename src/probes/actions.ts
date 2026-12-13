@@ -3,7 +3,7 @@ import {openPuzzlesFolder} from '../app/folder';
 import {startTodaysMinuteCryptic} from '../app/mc';
 import {startEarlier, startTodaysMidi, startTodaysMini} from '../app/today';
 import {forgetToken, importToken} from '../app/token';
-import {startTodaysWordle} from '../app/wordle';
+import {startEarlierWordle, startTodaysWordle} from '../app/wordle';
 import {PERMISSION, type Permission} from '../sdk/types';
 import type {ProbeContext} from './context';
 import {runProbe, type RunResult} from './runner';
@@ -80,18 +80,29 @@ export function menuActions(): MenuAction[] {
 }
 
 /**
- * The Earlier day buttons for a date (owner, 2026-12-13): that day's Mini
- * or Midi, made or reopened like Today's.
+ * The Another day buttons for the date picked on the calendar (owner,
+ * 2026-12-13): that day's game, made or reopened like Today's. (Not the
+ * Minute Cryptic: its archive needs an account.)
  */
 export function earlierActions(date: string): MenuAction[] {
   const play = [PERMISSION.read, PERMISSION.write, PERMISSION.internet];
-  return (['mini', 'midi'] as const).map(kind => ({
-    id: `earlier-${kind}`,
-    section: 'Earlier day',
-    label: kind === 'midi' ? 'Midi' : 'Mini',
-    needs: play,
-    run: (ctx: ProbeContext) => startEarlier(ctx, kind, date),
-  }));
+  const section = 'Another day';
+  return [
+    ...(['mini', 'midi'] as const).map(kind => ({
+      id: `earlier-${kind}`,
+      section,
+      label: kind === 'midi' ? 'Midi' : 'Mini',
+      needs: play,
+      run: (ctx: ProbeContext) => startEarlier(ctx, kind, date),
+    })),
+    {
+      id: 'earlier-wordle',
+      section,
+      label: 'Wordle',
+      needs: play,
+      run: (ctx: ProbeContext) => startEarlierWordle(ctx, date),
+    },
+  ];
 }
 
 /** Runs a menu action; closes the view first and reports by dialog if asked. */

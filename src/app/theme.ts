@@ -3,7 +3,10 @@
  * "handbags"): the NYT lays a picture over the grid from the start. It is
  * downloaded once into the plugin's picture folder and placed over the grid
  * of a note just made, square on square. Pictures keep their transparency,
- * and ink draws above them. No CHECK or REVEAL write takes it for one of
+ * and ink draws above them. It goes in twice, one over the other (owner,
+ * build 1117: "a little too transparent": the NYT's bags are 45% opaque,
+ * light grey on e-ink; two layers make them 70%, and the grid lines still
+ * show through). No CHECK or REVEAL write takes it for one of
  * its own marks (those are found by their exact rects), so it stays.
  *
  * Best-effort: without it the puzzle is the same. The log never holds the
@@ -21,6 +24,9 @@ const TAG = 'theme';
 export const THEME_TIMEOUT_MS = 15_000;
 /** A picture larger than this isn't taken. */
 const MAX_BYTES = 8 * 1024 * 1024;
+
+/** Copies of the picture laid one over the other (see above). */
+export const THEME_LAYERS = 2;
 
 export type ThemeOutcome = 'none' | 'placed' | 'failed';
 
@@ -75,18 +81,23 @@ export async function placeThemePicture(
   if (!(await waitForNote(ctx, notePath, 'theme picture'))) {
     return 'failed';
   }
-  const el = await ctx.sdk.createPictureElement(path, rect, 0);
-  if (!el.ok) {
-    // The code only: a message could name the file.
-    ctx.log.warn(
-      TAG,
-      `theme picture: createPictureElement (${el.code ?? '-'})`,
-    );
-    return 'failed';
+  const layers = [];
+  for (let i = 0; i < THEME_LAYERS; i++) {
+    const el = await ctx.sdk.createPictureElement(path, rect, 0);
+    if (!el.ok) {
+      // The code only: a message could name the file.
+      ctx.log.warn(
+        TAG,
+        `theme picture: createPictureElement (${el.code ?? '-'})`,
+      );
+      return 'failed';
+    }
+    layers.push(el.value);
   }
-  const put = await ctx.sdk.insertPageElements([el.value], 0);
+  const put = await ctx.sdk.insertPageElements(layers, 0);
   ctx.log.info(TAG, 'theme picture', {
     placed: put.ok,
+    layers: layers.length,
     ...(put.ok ? {} : {code: put.code ?? '-'}),
     ms: ctx.now() - t0,
   });

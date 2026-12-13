@@ -12,6 +12,7 @@ import {
   HARD_MODE_TOO_LATE,
   NO_WORDLE_REVEAL,
   readRows,
+  startEarlierWordle,
   startTodaysWordle,
   wordleHardMode,
   clearKeyCache,
@@ -1325,5 +1326,51 @@ describe('Wordle: the word list', () => {
     expect(ctx.lines().join('\n')).toMatch(
       /row 1: not settled by the word list \{"inList":0,"calls":5\}/,
     );
+  });
+});
+
+describe('Another day: Wordle (owner, 2026-12-13)', () => {
+  const later = (ctx: {date: () => Date}) => {
+    ctx.date = () => new Date(2026, 11, 13, 9, 0, 0);
+  };
+
+  it("fetches that date's Wordle and makes its note in that date's folder", async () => {
+    const {ctx, sdk, files, fetched} = setup([], {}, {keep: false});
+    later(ctx);
+    const msg = await startEarlierWordle(ctx, DATE);
+    expect(msg).toMatch(/write a guess in the first row, then tap CHECK/);
+    // (Then the word list, over a week old by now.)
+    expect(fetched[0]).toBe(wordleUrl(DATE));
+    expect(files.written.has(wordleFeedFile(PRIVATE, DATE))).toBe(true);
+    const [[params]] = (sdk.createNote as jest.Mock).mock.calls;
+    expect(params.notePath).toBe(NOTE);
+    expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+    expect(ctx.lines().join('\n')).toMatch(
+      /earlier Wordle.*"date":"2026-11-27"/,
+    );
+  });
+
+  it("names the day when it can't be had, and refuses a day to come", async () => {
+    const {ctx, sdk} = setup(
+      [],
+      {},
+      {
+        keep: false,
+        fetch: async url => ({
+          status: 404,
+          contentType: 'text/html',
+          url,
+          text: async () => '',
+        }),
+      },
+    );
+    later(ctx);
+    expect(await startEarlierWordle(ctx, DATE)).toMatch(
+      /^Couldn't get the Wordle for Friday, November 27, 2026 \(/,
+    );
+    expect(await startEarlierWordle(ctx, '2026-12-14')).toBe(
+      "There's no Wordle for that day yet.",
+    );
+    expect(sdk.createNote).not.toHaveBeenCalled();
   });
 });

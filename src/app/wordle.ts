@@ -181,15 +181,38 @@ async function drawWordleTemplate(
 }
 
 /** Puzzles → Play → Today's Wordle. Returns the text for the dialog. */
-export async function startTodaysWordle(ctx: ProbeContext): Promise<string> {
-  const date = localDate(ctx.date());
+export function startTodaysWordle(ctx: ProbeContext): Promise<string> {
+  return startWordle(ctx, localDate(ctx.date()));
+}
+
+/**
+ * Puzzles → another day → Wordle (owner, 2026-12-13): that date's Wordle,
+ * kept or fetched by date, in that date's folder. Returns the text for the
+ * dialog.
+ */
+export function startEarlierWordle(
+  ctx: ProbeContext,
+  date: string,
+): Promise<string> {
+  const today = localDate(ctx.date());
+  ctx.log.info(TAG, 'earlier Wordle', {date, today});
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) {
+    return Promise.resolve("There's no Wordle for that day yet.");
+  }
+  return startWordle(ctx, date);
+}
+
+async function startWordle(ctx: ProbeContext, date: string): Promise<string> {
+  const isToday = date === localDate(ctx.date());
+  const name = isToday ? "today's Wordle" : `the Wordle for ${longDate(date)}`;
+  const Name = name.charAt(0).toUpperCase() + name.slice(1);
   let kept = await loadWordle(ctx, date);
   if (!kept) {
     const got = await fetchUrl(ctx, wordleUrl(date), `wordle ${date}`);
     if (got.json === null) {
       return got.status === null
         ? "Couldn't reach the NYT. Check Wi-Fi and try again."
-        : `Couldn't get today's Wordle (${got.summary}).`;
+        : `Couldn't get ${name} (${got.summary}).`;
     }
     try {
       const def = parseWordleFeed(got.json);
@@ -202,14 +225,14 @@ export async function startTodaysWordle(ctx: ProbeContext): Promise<string> {
         TAG,
         `feed not playable: ${e instanceof FeedError ? e.message : 'error'}`,
       );
-      return "Today's Wordle came in a shape this version doesn't know. Please send the log.";
+      return `${Name} came in a shape this version doesn't know. Please send the log.`;
     }
     if (!(await keepWordleFeed(ctx, date, got.json))) {
-      return "Couldn't keep today's Wordle in the plugin's folder, so no note was made.";
+      return `Couldn't keep ${name} in the plugin's folder, so no note was made.`;
     }
     kept = await loadWordle(ctx, date);
     if (!kept) {
-      return "Couldn't read today's Wordle back. Please send the log.";
+      return `Couldn't read ${name} back. Please send the log.`;
     }
   }
   // The guesses CHECK takes: downloaded now if there is none or it's over a

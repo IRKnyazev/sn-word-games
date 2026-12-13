@@ -5,11 +5,37 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-13 — Another day: a calendar; darker theme picture
+
+Evidence: build 1117 on the owner's Manta: the handbags showed ("they
+are just a little too transparent"); and "make the puzzle plugin
+dashboard more user friendly for choosing previous puzzles. maybe a
+calendar should pop up where the date is clicked from which crosswords
+and wordle can be played".
+
+- **Decision:** Earlier day's Day before / Day after become Another day:
+  the date as a button; tapping it lays a month calendar over the menu
+  (« Year, ‹ Month, Month ›, Year »; weeks from Sunday; days after today
+  can't be picked; back to August 2014, when the Mini began). Under the
+  date: Mini, Midi and Wordle. Wordle by date was already fetched for
+  recovery; it now also starts a note in that date's folder. Not the
+  Minute Cryptic: its archive needs an account. The calendar is a view
+  over the menu, not a native modal (untried on the Supernote).
+- **Found:** the NYT's bags are 45% opaque (the handles 70%), so over
+  white on e-ink they come out light grey. **Decision:** the picture
+  goes in twice, one over the other (about 70% opaque, grid lines still
+  showing). **Rejected:** recolouring the picture (needs a PNG decoder
+  on the device: more code than the gain).
+- **Next (owner, same message):** the NYT daily Crossword, as a grid page
+  and clue page(s), Sunday's 21×21 included (owner's choice of layout).
+  It comes by date with the Mini's header, no token.
+
 ## 2026-12-13 — Earlier day: play a past Mini or Midi
 
 - **Decision:** the menu gets an Earlier day section: Day before, Day
   after, the date, and Mini and Midi buttons. It starts at yesterday and
-  goes back up to 60 days. A button plays that date's puzzle the way
+  goes back up to 60 days. *(Replaced the same day by the calendar,
+  above.)* A button plays that date's puzzle the way
   Today's does: the copy kept on the Supernote, else the NYT's for that
   date (fetched by date, no token, as recovery already does). The note
   goes in that date's folder; a note already there is reopened as it is.

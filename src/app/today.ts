@@ -1,6 +1,6 @@
 /**
  * "Today's Mini" (M2.1) and "Today's Midi": get the NYT's current puzzle,
- * draw its page on the device, make the note and open it ("Earlier day":
+ * draw its page on the device, make the note and open it ("Another day":
  * a date's puzzle). CHECK and REVEAL then work as for the sample, finding
  * the puzzle through src/puzzles/repository.ts. The Midi is the same feed,
  * bigger; its page is laid out by planMidi (one page, owner's choice).
@@ -302,14 +302,8 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
 }
 
 /**
- * How far back Puzzles → Earlier day goes (owner, 2026-12-13: to play 11
- * December's Midi again for its theme picture). The NYT serves older ones
- * by date too; the limit only keeps the picker short.
- */
-export const EARLIER_DAYS = 60;
-
-/**
- * Puzzles → Earlier day → Mini or Midi: that date's puzzle, kept or fetched
+ * Puzzles → Another day → Mini or Midi (owner, 2026-12-13: to play 11
+ * December's Midi again for its theme picture): that date's puzzle, kept or fetched
  * by date (no token), in that date's note, made as Today's is. A note
  * already made for that date is reopened as it is. Returns the text for the
  * dialog.

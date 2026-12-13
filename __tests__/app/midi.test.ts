@@ -170,13 +170,21 @@ describe("Today's Midi", () => {
         ),
         expect.any(Number),
       );
-      const [[path, rect]] = (
-        sdk.createPictureElement as jest.Mock
-      ).mock.calls.filter(([p]) => /\/theme-/.test(p));
+      const calls = (sdk.createPictureElement as jest.Mock).mock.calls.filter(
+        ([p]) => /\/theme-/.test(p),
+      );
+      // Twice, one over the other (build 1117: "a little too transparent").
+      expect(calls).toHaveLength(2);
+      const [[path, rect], [path2, rect2]] = calls;
       expect(path).toMatch(/\/theme-[0-9a-f]{10}\.png$/);
+      expect([path2, rect2]).toEqual([path, rect]);
       const p = buildGridPuzzle(parseMiniFeed(themedFeed(), 'midi'));
       expect(rect).toEqual(themeRect(miniLayout(p), p));
-      expect(ctx.lines().join('\n')).toMatch(/theme picture.*"placed":true/);
+      const inserts = (sdk.insertPageElements as jest.Mock).mock.calls;
+      expect(inserts[inserts.length - 1][0]).toHaveLength(2);
+      expect(ctx.lines().join('\n')).toMatch(
+        /theme picture.*"placed":true,"layers":2/,
+      );
       const log = ctx.lines().join('\n');
       expect(log).not.toContain('sp-media');
       expect(log).not.toContain('0123456789abcdef');
@@ -244,7 +252,7 @@ describe("Today's Midi", () => {
           (sdk.createPictureElement as jest.Mock).mock.calls.filter(([p]) =>
             /\/theme-/.test(p),
           ),
-        ).toHaveLength(1);
+        ).toHaveLength(2);
         const log = ctx.lines().join('\n');
         expect(log).toMatch(/earlier Midi.*"date":"2026-11-29"/);
         expect(log).not.toContain('Invented Theme');
