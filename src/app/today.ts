@@ -1,9 +1,9 @@
 /**
  * "Today's Mini" (M2.1) and "Today's Midi": get the NYT's current puzzle,
- * draw its page on the device, make the note and open it. CHECK and REVEAL
- * then work as for the sample, finding the puzzle through
- * src/puzzles/repository.ts. The Midi is the same feed, bigger; its page is
- * laid out by planMidi (one page, owner's choice).
+ * draw its page on the device, make the note and open it ("Earlier day":
+ * a date's puzzle). CHECK and REVEAL then work as for the sample, finding
+ * the puzzle through src/puzzles/repository.ts. The Midi is the same feed,
+ * bigger; its page is laid out by planMidi (one page, owner's choice).
  *
  * Never logs clues or answers: only sizes, timings and statuses.
  */
@@ -52,8 +52,12 @@ const TAG = 'today';
 
 let glyphs: GlyphLibrary | null = null;
 
-export function feedErrorMessage(e: unknown, kind: GridKind = 'mini'): string {
-  const name = `Today's ${kindName(kind)}`;
+export function feedErrorMessage(
+  e: unknown,
+  kind: GridKind = 'mini',
+  which: "Today's" | 'This' = "Today's",
+): string {
+  const name = `${which} ${kindName(kind)}`;
   if (e instanceof FeedError) {
     switch (e.problem) {
       case 'rebus':
@@ -292,9 +296,96 @@ export function startTodaysMidi(ctx: ProbeContext): Promise<string> {
 
 async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
   const current = await currentPuzzle(ctx, kind);
-  if (typeof current === 'string') {
-    return current;
+  return typeof current === 'string'
+    ? current
+    : playPuzzle(ctx, kind, current, "Today's");
+}
+
+/**
+ * How far back Puzzles → Earlier day goes (owner, 2026-12-13: to play 11
+ * December's Midi again for its theme picture). The NYT serves older ones
+ * by date too; the limit only keeps the picker short.
+ */
+export const EARLIER_DAYS = 60;
+
+/**
+ * Puzzles → Earlier day → Mini or Midi: that date's puzzle, kept or fetched
+ * by date (no token), in that date's note, made as Today's is. A note
+ * already made for that date is reopened as it is. Returns the text for the
+ * dialog.
+ */
+export async function startEarlier(
+  ctx: ProbeContext,
+  kind: GridKind,
+  date: string,
+): Promise<string> {
+  const name = kindName(kind);
+  const today = localDate(ctx.date());
+  ctx.log.info(TAG, `earlier ${name}`, {date, today});
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) {
+    return `There's no ${name} for that day yet.`;
   }
+  const current = await puzzleOn(ctx, kind, date);
+  return typeof current === 'string'
+    ? current
+    : playPuzzle(ctx, kind, current, 'This');
+}
+
+/** A date's Mini or Midi: the kept copy, else the NYT's by date. */
+async function puzzleOn(
+  ctx: ProbeContext,
+  kind: GridKind,
+  date: string,
+): Promise<Current | string> {
+  const name = kindName(kind);
+  const id = nytId(date, kind);
+  const day = longDate(date);
+  const kept = await loadPuzzle(ctx, id);
+  if (kept) {
+    ctx.log.info(TAG, `${name} ${id} is kept`);
+    return {puzzle: kept};
+  }
+  const got = await fetchMiniFeed(ctx, date, kind);
+  if (!got.ok) {
+    return `${got.message}\nThe ${name} for ${day} isn't on this Supernote, so nothing was opened.`;
+  }
+  let fresh: GridPuzzle;
+  try {
+    fresh = buildGridPuzzle(parseMiniFeed(got.json, kind));
+  } catch (e) {
+    ctx.log.warn(
+      TAG,
+      `feed not playable: ${
+        e instanceof FeedError
+          ? `${e.problem} (${e.message})`
+          : e instanceof Error
+          ? e.name
+          : 'error'
+      }`,
+    );
+    return feedErrorMessage(e, kind, 'This');
+  }
+  if (fresh.id !== id) {
+    ctx.log.warn(TAG, `asked for ${id}, got ${fresh.id}`);
+    return `The NYT sent another day's ${name} instead of the one for ${day}, so nothing was opened.`;
+  }
+  if (!(await saveFeed(ctx, date, got.json, kind))) {
+    return `Couldn't keep the ${name} for ${day} in the plugin's folder, so no note was made.`;
+  }
+  ctx.log.info(TAG, `${name} ${id} fetched`, {
+    grid: `${fresh.width}×${fresh.height}`,
+    entries: fresh.entries.length,
+  });
+  return {puzzle: fresh};
+}
+
+/** Makes (or reopens) the note for a puzzle and opens it. */
+async function playPuzzle(
+  ctx: ProbeContext,
+  kind: GridKind,
+  current: Current,
+  which: "Today's" | 'This',
+): Promise<string> {
   const {puzzle, note} = current;
   const root = ctx.files.externalRoot;
   const key: GameNoteKey = {
@@ -309,7 +400,7 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
   } else {
     if (!miniCluesFit(puzzle)) {
       ctx.log.warn(TAG, 'clue lists too long for the page');
-      return `Today's ${kindName(
+      return `${which} ${kindName(
         kind,
       )} has more clue text than fits on the page; this version can't print it yet.`;
     }

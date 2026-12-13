@@ -9,7 +9,7 @@ import {
   switchClues,
   TAP_DOT_TRIES,
 } from '../../src/app/mini';
-import {startTodaysMidi} from '../../src/app/today';
+import {startEarlier, startTodaysMidi} from '../../src/app/today';
 import {clueStrikes, strikeZone} from '../../src/games/ticks';
 import {
   miniLayout,
@@ -211,6 +211,95 @@ describe("Today's Midi", () => {
           /\/theme-/.test(p),
         ),
       ).toEqual([]);
+    });
+
+    describe('Earlier day (owner, 2026-12-13: to play a themed Midi again)', () => {
+      // Two weeks after the invented puzzle's date.
+      const later = (ctx: {date: () => Date}) => {
+        ctx.date = () => new Date(2026, 11, 13, 9, 0, 0);
+      };
+
+      it("fetches that date's Midi by date and makes its note, picture and all", async () => {
+        const {ctx, sdk, files} = themed();
+        later(ctx);
+        const urls: string[] = [];
+        const fetch = ctx.fetch;
+        ctx.fetch = async (url: string, ms: number, headers?: any) => {
+          urls.push(url);
+          return fetch(url, ms, headers);
+        };
+        const msg = await startEarlier(ctx, 'midi', DATE);
+        expect(msg).toMatch(/write your answers, then tap CHECK\.$/);
+        expect(urls).toEqual([
+          expect.stringMatching(new RegExp(`/puzzle/midi/${DATE}\\.json$`)),
+        ]);
+        expect(files.written.has(`${PRIVATE}/nyt/midi-${DATE}.json`)).toBe(
+          true,
+        );
+        const [[params]] = (sdk.createNote as jest.Mock).mock.calls;
+        expect(params.notePath).toBe(NOTE);
+        expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+        expect(files.download).toHaveBeenCalledTimes(1);
+        expect(
+          (sdk.createPictureElement as jest.Mock).mock.calls.filter(([p]) =>
+            /\/theme-/.test(p),
+          ),
+        ).toHaveLength(1);
+        const log = ctx.lines().join('\n');
+        expect(log).toMatch(/earlier Midi.*"date":"2026-11-29"/);
+        expect(log).not.toContain('Invented Theme');
+      });
+
+      it('uses the copy kept on the Supernote without fetching', async () => {
+        const {ctx, sdk, urls, files} = setup();
+        later(ctx);
+        await startTodaysMidi(ctx);
+        files.written.delete(NOTE);
+        (sdk.createNote as jest.Mock).mockClear();
+        await startEarlier(ctx, 'midi', DATE);
+        expect(urls).toHaveLength(1);
+        expect(sdk.createNote).toHaveBeenCalledTimes(1);
+        expect(ctx.lines().join('\n')).toMatch(
+          new RegExp(`Midi ${ID} is kept`),
+        );
+      });
+
+      it("reopens that date's note as it is", async () => {
+        const {ctx, sdk, files} = themed();
+        later(ctx);
+        files.written.set(NOTE, '');
+        await startEarlier(ctx, 'midi', DATE);
+        expect(sdk.createNote).not.toHaveBeenCalled();
+        expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+        expect(files.download).not.toHaveBeenCalled();
+      });
+
+      it("refuses another day's feed and a day that hasn't come", async () => {
+        const {ctx, sdk} = setup();
+        later(ctx);
+        expect(await startEarlier(ctx, 'midi', '2026-11-28')).toBe(
+          "The NYT sent another day's Midi instead of the one for Saturday, November 28, 2026, so nothing was opened.",
+        );
+        expect(await startEarlier(ctx, 'midi', '2026-12-14')).toBe(
+          "There's no Midi for that day yet.",
+        );
+        expect(sdk.createNote).not.toHaveBeenCalled();
+      });
+
+      it("says why when it can't be fetched", async () => {
+        const {ctx, sdk} = setup();
+        later(ctx);
+        ctx.fetch = async () => ({
+          status: 404,
+          contentType: 'text/html',
+          url: 'https://www.nytimes.com/x',
+          text: async () => '',
+        });
+        expect(await startEarlier(ctx, 'midi', DATE)).toBe(
+          "The NYT answered 404. Try again later.\nThe Midi for Sunday, November 29, 2026 isn't on this Supernote, so nothing was opened.",
+        );
+        expect(sdk.createNote).not.toHaveBeenCalled();
+      });
     });
   });
 

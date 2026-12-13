@@ -5,6 +5,24 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-13 — Earlier day: play a past Mini or Midi
+
+- **Decision:** the menu gets an Earlier day section: Day before, Day
+  after, the date, and Mini and Midi buttons. It starts at yesterday and
+  goes back up to 60 days. A button plays that date's puzzle the way
+  Today's does: the copy kept on the Supernote, else the NYT's for that
+  date (fetched by date, no token, as recovery already does). The note
+  goes in that date's folder; a note already there is reopened as it is.
+  Why: the owner wanted to test the theme picture on 11 December's
+  handbags Midi ("yes let me test the handbag midi"), and the picture
+  goes only on a new note.
+- The log has the date and whether the puzzle was kept or fetched; a feed
+  for another day is refused.
+- **Rejected:** typing a date (the menu is finger-only and has no text
+  field); a calendar (more screen than a test needs); adding the picture
+  to a note that already exists (it can't tell a page that never had one
+  from one where the owner erased it).
+
 ## 2026-12-13 — Build 1115 test round: the fixes, HARD MODE, themes; packs dropped
 
 Evidence: the owner's run of FINAL-TEST-PLAN on build 1115 (six logs,

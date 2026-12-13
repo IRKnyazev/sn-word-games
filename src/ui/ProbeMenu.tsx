@@ -6,10 +6,18 @@
 import React, {useCallback, useMemo, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import type {ProbeContext} from '../probes/context';
-import {menuActions, runAction, type MenuAction} from '../probes/actions';
+import {shiftDate} from '../app/notes';
+import {EARLIER_DAYS} from '../app/today';
+import {longDate} from '../nyt/mini';
+import {
+  earlierActions,
+  menuActions,
+  runAction,
+  type MenuAction,
+} from '../probes/actions';
 import {ensureLogFile, writeLogSnapshot} from '../probes/runner';
 import {BUSY_STALE_MS} from '../probes/state';
-import {logFile} from '../sdk/paths';
+import {localDate, logFile} from '../sdk/paths';
 
 interface Props {
   ctx: ProbeContext | null;
@@ -27,6 +35,13 @@ export function ProbeMenu({ctx, header}: Props): React.JSX.Element {
     'Pick a game. Results also go to the log file.',
   );
   const [showLog, setShowLog] = useState(false);
+  // Earlier day: how many days back (1 = yesterday).
+  const [back, setBack] = useState(1);
+  const earlierDate = shiftDate(
+    localDate(ctx ? ctx.date() : new Date()),
+    -back,
+  );
+  const earlier = earlierActions(earlierDate);
 
   const onRun = useCallback(
     async (a: MenuAction) => {
@@ -150,6 +165,58 @@ export function ProbeMenu({ctx, header}: Props): React.JSX.Element {
           </View>
         ))}
         <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Earlier day</Text>
+          <View style={styles.row}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={back >= EARLIER_DAYS}
+              onPress={() => setBack(b => Math.min(EARLIER_DAYS, b + 1))}
+              style={styles.stepButton}>
+              <Text
+                style={[
+                  styles.buttonText,
+                  back >= EARLIER_DAYS ? styles.buttonTextOff : null,
+                ]}>
+                Day before
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={back <= 1}
+              onPress={() => setBack(b => Math.max(1, b - 1))}
+              style={styles.stepButton}>
+              <Text
+                style={[
+                  styles.buttonText,
+                  back <= 1 ? styles.buttonTextOff : null,
+                ]}>
+                Day after
+              </Text>
+            </Pressable>
+          </View>
+          <Text style={styles.dateText}>{longDate(earlierDate)}</Text>
+          <View style={styles.row}>
+            {earlier.map(a => (
+              <Pressable
+                key={a.id}
+                accessibilityRole="button"
+                onPress={() => onRun(a)}
+                style={[
+                  styles.button,
+                  running?.id === a.id ? styles.buttonActive : null,
+                ]}>
+                <Text
+                  style={[
+                    styles.buttonText,
+                    running?.id === a.id ? styles.buttonTextActive : null,
+                  ]}>
+                  {a.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+        <View style={styles.section}>
           <View style={styles.row}>
             <Pressable
               style={styles.button}
@@ -220,6 +287,18 @@ const styles = StyleSheet.create({
   buttonActive: {backgroundColor: '#000000'},
   buttonText: {fontSize: 20, color: '#000000', textAlign: 'center'},
   buttonTextActive: {color: '#ffffff'},
+  buttonTextOff: {color: '#999999'},
+  stepButton: {
+    borderWidth: 2,
+    borderColor: '#000000',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    marginRight: 12,
+    marginBottom: 8,
+    minWidth: 160,
+    backgroundColor: '#ffffff',
+  },
+  dateText: {fontSize: 22, color: '#000000', marginBottom: 10},
   resultBox: {
     marginTop: 12,
     borderWidth: 2,

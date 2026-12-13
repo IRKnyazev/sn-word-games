@@ -1,7 +1,7 @@
 /** The Puzzles menu: what each button does and the permissions it needs. */
 import {openPuzzlesFolder} from '../app/folder';
 import {startTodaysMinuteCryptic} from '../app/mc';
-import {startTodaysMidi, startTodaysMini} from '../app/today';
+import {startEarlier, startTodaysMidi, startTodaysMini} from '../app/today';
 import {forgetToken, importToken} from '../app/token';
 import {startTodaysWordle} from '../app/wordle';
 import {PERMISSION, type Permission} from '../sdk/types';
@@ -77,6 +77,21 @@ export function menuActions(): MenuAction[] {
       run: forgetToken,
     },
   ];
+}
+
+/**
+ * The Earlier day buttons for a date (owner, 2026-12-13): that day's Mini
+ * or Midi, made or reopened like Today's.
+ */
+export function earlierActions(date: string): MenuAction[] {
+  const play = [PERMISSION.read, PERMISSION.write, PERMISSION.internet];
+  return (['mini', 'midi'] as const).map(kind => ({
+    id: `earlier-${kind}`,
+    section: 'Earlier day',
+    label: kind === 'midi' ? 'Midi' : 'Mini',
+    needs: play,
+    run: (ctx: ProbeContext) => startEarlier(ctx, kind, date),
+  }));
 }
 
 /** Runs a menu action; closes the view first and reports by dialog if asked. */

@@ -1,4 +1,4 @@
-import {menuActions, runAction} from '../../src/probes/actions';
+import {earlierActions, menuActions, runAction} from '../../src/probes/actions';
 import {startupLine} from '../../src/probes/env';
 import {tokenDropPath} from '../../src/sdk/paths';
 import {fakeSdk, ok, testContext} from '../helpers/fakes';
@@ -21,6 +21,14 @@ describe('menu actions', () => {
       'Open puzzles folder',
       'Import NYT token (nyt-s.txt)',
       'Forget NYT token',
+    ]);
+  });
+
+  it("offers an earlier day's Mini and Midi (owner, 2026-12-13)", () => {
+    const earlier = earlierActions('2026-12-11');
+    expect(earlier.map(a => [a.id, a.section, a.label])).toEqual([
+      ['earlier-mini', 'Earlier day', 'Mini'],
+      ['earlier-midi', 'Earlier day', 'Midi'],
     ]);
   });
 
