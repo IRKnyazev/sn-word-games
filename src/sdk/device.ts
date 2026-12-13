@@ -294,6 +294,15 @@ export const deviceFiles: Files = {
       // Best-effort.
     }
   },
+  download: async (url, toPath, timeoutMs) => {
+    const r = await RNFS.downloadFile({
+      fromUrl: url,
+      toFile: toPath,
+      connectionTimeout: timeoutMs,
+      readTimeout: timeoutMs,
+    }).promise;
+    return {status: r.statusCode, bytes: r.bytesWritten};
+  },
 };
 
 // No cookie store, native timeout, final URL: see ./xhr.ts.

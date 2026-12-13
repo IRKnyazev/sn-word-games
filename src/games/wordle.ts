@@ -51,6 +51,43 @@ export interface WordleRow {
   scores?: LetterScore[];
   /** A word the game's word list doesn't have: not scored. */
   notInList?: boolean;
+  /** Hard mode: the rule this guess breaks (not scored). */
+  hardMode?: string;
+}
+
+const ORDINALS = ['1st', '2nd', '3rd', '4th', '5th'];
+
+/**
+ * Hard mode, as on the web game: a guess must use what the guess before it
+ * showed. A letter in the right place stays there ("2nd letter must be
+ * R"), and every letter shown in the word is used at least as many times
+ * ("Guess must contain E"). Letters not in the word may be used again.
+ * Returns the first rule broken (the web game's words), or null.
+ */
+export function hardModeProblem(
+  guess: string,
+  previous: string,
+  scores: readonly LetterScore[],
+): string | null {
+  const g = guess.toUpperCase();
+  const p = previous.toUpperCase();
+  for (let i = 0; i < p.length; i++) {
+    if (scores[i] === 'correct' && g[i] !== p[i]) {
+      return `${ORDINALS[i] ?? `${i + 1}th`} letter must be ${p[i]}`;
+    }
+  }
+  const need = new Map<string, number>();
+  for (let i = 0; i < p.length; i++) {
+    if (scores[i] === 'correct' || scores[i] === 'present') {
+      need.set(p[i], (need.get(p[i]) ?? 0) + 1);
+    }
+  }
+  for (const [letter, n] of need) {
+    if ([...g].filter(x => x === letter).length < n) {
+      return `Guess must contain ${letter}`;
+    }
+  }
+  return null;
 }
 
 /**
@@ -92,6 +129,11 @@ export interface JudgeOptions {
    * answer is always taken, as the web game does. Without it every word is.
    */
   accepts?: (word: string, row: number) => boolean;
+  /**
+   * Whether hard mode holds for a row: then a guess that doesn't use what
+   * the scored guess before it showed isn't scored (hardModeProblem).
+   */
+  hard?: (row: number) => boolean;
 }
 
 export interface WordleResult {
@@ -112,6 +154,15 @@ export function judgeWordle(
   const rows: WordleRow[] = [];
   const ignored: number[] = [];
   let solvedAt: number | null = null;
+  const hardProblem = (index: number, word: string): string | null => {
+    if (!opts.hard?.(index)) {
+      return null;
+    }
+    const before = [...rows].reverse().find(r => r.scores);
+    return before?.scores && before.reading.kind === 'word'
+      ? hardModeProblem(word, before.reading.word, before.scores)
+      : null;
+  };
   readings.forEach((reading, index) => {
     if (solvedAt !== null) {
       if (reading.kind !== 'empty') {
@@ -129,6 +180,12 @@ export function judgeWordle(
       // As the web game's "Not in word list": no guess used, nothing shaded.
       rows.push({index, reading, notInList: true});
     } else if (reading.kind === 'word') {
+      // Hard mode: as the web game's message, no guess used.
+      const problem = hardProblem(index, reading.word);
+      if (problem !== null) {
+        rows.push({index, reading, hardMode: problem});
+        return;
+      }
       const scores = scoreGuess(reading.word, answer);
       rows.push({index, reading, scores});
       if (scores.every(s => s === 'correct')) {
@@ -141,8 +198,17 @@ export function judgeWordle(
   return {at, rows, solvedAt, ignored};
 }
 
-/** The dialog after CHECK: what was read, never the answer. */
-export function wordleSummary(r: WordleResult): string {
+/**
+ * The dialog after CHECK: what was read. The answer only once the sixth
+ * guess missed it (owner, build 1115: no REVEAL; the word shows when the
+ * guesses run out). `waiting`: written rows left for later CHECKs (one
+ * guess per CHECK, owner, build 1115).
+ */
+export function wordleSummary(
+  r: WordleResult,
+  answer?: string,
+  waiting: readonly number[] = [],
+): string {
   const lines: string[] = [];
   if (r.solvedAt !== null) {
     const guesses = r.rows.filter(
@@ -160,6 +226,10 @@ export function wordleSummary(r: WordleResult): string {
       lines.push(
         `Row ${n} was read as ${row.reading.word}, which isn't in the NYT's word list, so it wasn't counted (no guess used). If you wrote another word, it was misread: erase it all and write it again, one clear capital in each square.`,
       );
+    } else if (row.hardMode && row.reading.kind === 'word') {
+      lines.push(
+        `Row ${n} (${row.reading.word}): hard mode. ${row.hardMode}. It wasn't counted (no guess used): erase it and write another.`,
+      );
     }
   }
   if (r.ignored.length > 0) {
@@ -172,8 +242,16 @@ export function wordleSummary(r: WordleResult): string {
   const scored = r.rows.filter(row => row.scores);
   if (r.solvedAt === null) {
     if (scored.length >= MAX_GUESSES) {
-      lines.push('Out of guesses. REVEAL shows the answer.');
-    } else if (scored.length === 0 && lines.length === 0) {
+      lines.push(
+        answer
+          ? `Out of guesses. The word was ${answer.toUpperCase()}.`
+          : 'Out of guesses.',
+      );
+    } else if (
+      scored.length === 0 &&
+      lines.length === 0 &&
+      waiting.length === 0
+    ) {
       lines.push(
         'Nothing written yet: write a five-letter guess in the first row.',
       );
@@ -182,6 +260,16 @@ export function wordleSummary(r: WordleResult): string {
       if (last?.reading.kind === 'word') {
         lines.unshift(`Read: ${last.reading.word}.`);
       }
+    }
+    if (waiting.length > 0 && scored.length < MAX_GUESSES) {
+      const rows = waiting.map(i => i + 1);
+      lines.push(
+        `One guess per CHECK: ${
+          rows.length === 1
+            ? `row ${rows[0]} waits`
+            : `rows ${rows.join(', ')} wait`
+        }. Tap CHECK again for the next.`,
+      );
     }
   }
   return lines.join('\n');

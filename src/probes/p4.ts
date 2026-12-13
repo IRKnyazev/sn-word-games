@@ -91,13 +91,23 @@ export function createMotionHandler(
    * (build 1073: a tap on that tab was let go).
    */
   let waiting: Tap | null = null;
+  /**
+   * The same for a dot-sized tap on a number or clue (owner, build 1115:
+   * quick clue taps were let go, and their dots stayed on the page). Only
+   * the latest; the next one run tidies the dots of those let go.
+   */
+  let waitingPage: Tap | null = null;
   function run(tap: Tap, extra: TapExtra): void {
     handleTap(ctx, tap, actions, extra)
       .catch(e => ctx.log.error(TAG, `tap handler: ${String(e)}`))
       .finally(() => {
         ctx.state.endTap();
-        const next = waiting;
-        waiting = null;
+        const next = waiting ?? waitingPage;
+        if (next === waiting) {
+          waiting = null;
+        } else {
+          waitingPage = null;
+        }
         const now = ctx.now();
         if (next && ctx.state.tryBeginTap(now)) {
           run(next, {waited: true});
@@ -130,8 +140,10 @@ export function createMotionHandler(
       if (TAB_IDS.has(tap.zone.id)) {
         // Kept (the latest only), and run when the running tap is done.
         waiting = tap;
-      } else if (tap.zone.id !== PAGE_ZONE.id) {
+      } else if (tap.zone.id === PAGE_ZONE.id) {
         // (A dot on the page may be the owner's writing: not logged.)
+        waitingPage = tap;
+      } else {
         logDropped(ctx, tap).catch(() => undefined);
       }
       return;

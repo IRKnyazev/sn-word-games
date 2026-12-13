@@ -7,7 +7,13 @@ import {
   type Rect,
   type Size,
 } from '../../src/layout/geometry';
-import {miniLayout, wrapText, type MiniLayout} from '../../src/layout/mini';
+import {
+  gridRect,
+  miniLayout,
+  themeRect,
+  wrapText,
+  type MiniLayout,
+} from '../../src/layout/mini';
 import {MANTA_PAGE} from '../../src/layout/page';
 import type {Shape} from '../../src/layout/types';
 import {cellKey, whiteCells} from '../../src/model/grid';
@@ -478,5 +484,41 @@ describe('circled and grey squares (owner, build 1112)', () => {
   it('draws nothing extra on a plain puzzle', () => {
     const plain = miniLayout(SAMPLE_MINI).page.shapes;
     expect(plain.some(sh => sh.kind === 'ring')).toBe(false);
+  });
+});
+
+describe('a theme (owner, build 1115)', () => {
+  const themedMini = {
+    ...SAMPLE_MINI,
+    theme: 'Invented Theme',
+    overlay: {
+      uri: 'https://static01.nyt.com/sp-media/0',
+      width: 281,
+      height: 281,
+    },
+  };
+
+  it('prints the theme with the byline', () => {
+    const texts = (puzzle: typeof SAMPLE_MINI) =>
+      miniLayout(puzzle).page.shapes.flatMap(sh =>
+        sh.kind === 'text' ? [sh.text] : [],
+      );
+    expect(texts(themedMini)).toContain(
+      `Theme: Invented Theme · by ${SAMPLE_MINI.byline}`,
+    );
+    expect(texts(SAMPLE_MINI)).toContain(`by ${SAMPLE_MINI.byline}`);
+  });
+
+  it("lays the picture's squares on the grid's", () => {
+    const l = miniLayout(themedMini);
+    const r = themeRect(l, themedMini)!;
+    const g = gridRect(l);
+    const k = (g.right - g.left) / 275;
+    // The NYT's squares start 3 in: so does the grid, scaled.
+    expect(Math.abs(r.left + 3 * k - g.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(r.top + 3 * k - g.top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(r.right - 3 * k - g.right)).toBeLessThanOrEqual(1);
+    expect(Math.abs(r.bottom - 3 * k - g.bottom)).toBeLessThanOrEqual(1);
+    expect(themeRect(miniLayout(SAMPLE_MINI), SAMPLE_MINI)).toBeNull();
   });
 });

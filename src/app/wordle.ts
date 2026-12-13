@@ -14,6 +14,13 @@
  *   unprinted and inked, and the dialog says so. The answer is always
  *   taken. Without a list (it couldn't be downloaded), guesses are taken
  *   and the question before CHECK says they weren't checked.
+ * - One guess per CHECK (owner, build 1115): rows written ahead wait, unread,
+ *   for the CHECKs after. No REVEAL: when the sixth guess misses, CHECK's
+ *   dialog shows the word.
+ * - HARD MODE (page version 3, owner, build 1115): the web game's rules
+ *   (src/games/wordle.ts). It is on while our picture covers the printed
+ *   button, so the page keeps the setting. It can be turned on only before
+ *   the first guess is printed, and off at any time.
  * - Logs never contain the answer or the guesses: only counts and timings.
  */
 import {GLYPH_SETS} from '../assets/glyphs.generated';
@@ -34,6 +41,7 @@ import {detectFrameFromMany, toPagePx} from '../ink/frame';
 import {containsRect, outset, type Rect, type Size} from '../layout/geometry';
 import {MANTA_PAGE} from '../layout/page';
 import {
+  hardModeImageLayout,
   keyImageLayout,
   TILE_GREY,
   WORDLE_LAYOUT_VERSION,
@@ -71,7 +79,6 @@ import {gameNoteOf, gameNotePath, localDate, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
 import type {PuzzleState} from '../state/store';
-import {setRoute} from '../ui/route';
 import {askToConfirm, stoppedMessage} from './confirm';
 import {
   createGeometry,
@@ -310,6 +317,13 @@ export interface RowsRead {
    * letter's state).
    */
   pictures: {ours: number; folder: string | null; keepsOurName: boolean};
+  /**
+   * With `oneNew`: rows written but not read, after the first new one. They
+   * read as empty, and wait for the CHECKs after.
+   */
+  waiting: number[];
+  /** HARD MODE is on: our picture covers the printed button. */
+  hard: boolean;
   strokes: number;
   calls: number;
   failures: Record<string, number>;
@@ -327,6 +341,11 @@ export interface ReadOptions {
    * again square by square, and the list chooses between the readings.
    */
   inList?: (word: string) => boolean;
+  /**
+   * Read only the first row written since the last print (one guess per
+   * CHECK): the written rows after it wait (RowsRead.waiting).
+   */
+  oneNew?: boolean;
 }
 
 export async function readRows(
@@ -409,6 +428,8 @@ export async function readRows(
     const readings: RowReading[] = [];
     const printed: boolean[] = [];
     const unknownPrinted: number[] = [];
+    const waiting: number[] = [];
+    let newRead = false;
     for (let r = 0; r < w.layout.cellRects.length; r++) {
       const keys = w.layout.cellRects[r].map((_, c) =>
         cellKey({row: r, col: c}),
@@ -432,6 +453,12 @@ export async function readRows(
         readings.push({kind: 'empty'});
         continue;
       }
+      if (opts.oneNew && newRead) {
+        readings.push({kind: 'empty'});
+        waiting.push(r);
+        continue;
+      }
+      newRead = true;
       const whole = await run(keys.flatMap(strokesOf));
       const mapped = whole.partial
         ? null
@@ -518,11 +545,21 @@ export async function readRows(
         unknown: unknownPrinted.length,
       });
     }
+    const hardRect = w.layout.hardRect;
     return {
       readings,
       printed,
       unknownPrinted,
       pictures: ourPictures(w, infos),
+      waiting,
+      hard:
+        hardRect !== undefined &&
+        infos.some(
+          i =>
+            isOurPicture(w, i) &&
+            i.bounds !== null &&
+            sameRect(hardRect, i.bounds),
+        ),
       strokes: strokeIdx.length,
       calls,
       failures,
@@ -544,8 +581,9 @@ const sameRect = (a: Rect, b: Rect) =>
  * Our pictures are found by where they sit, not by file. The note reports
  * another path than the one we gave (M3.1 device log: CHECK never found its
  * earlier tiles by path, so they piled up), but it reads a picture's rect
- * back exactly (M0 P6). So a picture exactly on a tile square or a key is
- * ours; the owner's own pictures won't sit on those to the pixel.
+ * back exactly (M0 P6). So a picture exactly on a tile square, a key or
+ * HARD MODE is ours; the owner's own pictures won't sit on those to the
+ * pixel.
  */
 export function isOurPicture(w: WordlePage, i: ElementInfo): boolean {
   const b = i.bounds;
@@ -555,7 +593,8 @@ export function isOurPicture(w: WordlePage, i: ElementInfo): boolean {
     (i.numInPage ?? 0) >= 1 &&
     (i.layer === undefined || i.layer === 0) &&
     (Object.values(w.layout.tileRects).some(r => sameRect(r, b)) ||
-      Object.values(w.layout.keyRects).some(r => sameRect(r, b)))
+      Object.values(w.layout.keyRects).some(r => sameRect(r, b)) ||
+      (w.layout.hardRect !== undefined && sameRect(w.layout.hardRect, b)))
   );
 }
 
@@ -583,7 +622,7 @@ export function ourPictures(
   return {
     ours: ours.length,
     folder: ours.length > 0 ? (cut >= 0 ? path.slice(0, cut) : '') : null,
-    keepsOurName: /^w(tile|key)-/.test(path.slice(cut + 1)),
+    keepsOurName: /^w(tile|key|hard)-/.test(path.slice(cut + 1)),
   };
 }
 
@@ -782,22 +821,45 @@ async function keyPng(
   return path;
 }
 
+let hardPath: string | null = null;
+
+/** HARD MODE on: its picture, drawn on the device once and kept. */
+async function hardModePng(ctx: ProbeContext, rect: Rect): Promise<string> {
+  if (hardPath && (await ctx.files.exists(hardPath))) {
+    return hardPath;
+  }
+  glyphs ??= new GlyphLibrary(GLYPH_SETS);
+  const size = {width: rect.right - rect.left, height: rect.bottom - rect.top};
+  const c = renderLayout(hardModeImageLayout(size), glyphs);
+  const png = encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+  const root = ctx.files.externalRoot;
+  const path = `${templateDir(root)}/whard-${contentId10(png)}.png`;
+  if (!(await ctx.files.exists(path))) {
+    await ctx.files.mkdir(templateDir(root));
+    await ctx.files.writeBase64(path, encodeBase64(png));
+  }
+  hardPath = path;
+  return path;
+}
+
 /** For tests: forget the key and letter pictures made so far. */
 export function clearKeyCache(): void {
   keyPaths.clear();
   tilePaths.clear();
+  hardPath = null;
 }
 
 /**
- * The new marks: letter tiles, shaded keys (version 2 pages) and the
- * hairline. All or nothing: a mark that can't be made would be lost from
- * the page.
+ * The new marks: letter tiles, shaded keys (version 2 pages on), HARD MODE
+ * on (`hard`, version 3) and the hairline. All or nothing: a mark that
+ * can't be made would be lost from the page.
  */
 async function createMarks(
   ctx: ProbeContext,
   w: WordlePage,
   tiles: readonly LetterTile[],
   keys: Record<string, KeyState>,
+  hard = false,
 ): Promise<ElementLike[]> {
   const created: ElementLike[] = [];
   const add = async (path: string, rect: Rect): Promise<boolean> => {
@@ -826,6 +888,13 @@ async function createMarks(
       }
       ctx.state.heartbeat(ctx.now());
       if (!(await add(await keyPng(ctx, letter, state, rect), rect))) {
+        ctx.sdk.recycle(created);
+        return [];
+      }
+    }
+    const hardRect = w.layout.hardRect;
+    if (hard && hardRect) {
+      if (!(await add(await hardModePng(ctx, hardRect), hardRect))) {
         ctx.sdk.recycle(created);
         return [];
       }
@@ -865,6 +934,7 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
   const list = await wordleWordList(ctx, 'if-missing');
   const read = await readRows(ctx, w, state.confirmed, {
     inList: list ? word => list.has(word) : undefined,
+    oneNew: true,
   });
   if (typeof read === 'string') {
     return read;
@@ -905,8 +975,10 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
       state.confirmed[`row${p.row}`] = p.word;
     }
   }
+  // Hard mode holds for new guesses (it can't be turned on after a print).
   const result = judgeWordle(read.readings, w.answer, ctx.date().getTime(), {
     accepts,
+    hard: r => read.hard && !read.printed[r],
   });
   const keys = keyStates(result);
   // Scored rows not printed yet are printed now; their ink goes in the
@@ -923,9 +995,13 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
           }`
         : row.notInList
         ? 'not in list'
+        : row.hardMode
+        ? 'hard mode'
         : row.reading.kind,
     ),
     solvedAt: result.solvedAt,
+    waiting: read.waiting.length,
+    hard: read.hard,
     // The list's size only (0: none could be had).
     wordList: list?.size ?? 0,
     keys: Object.keys(keys).length,
@@ -966,7 +1042,7 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     outcome = await writeMarks(
       ctx,
       target,
-      () => createMarks(ctx, w, letterTilesFor(result), keys),
+      () => createMarks(ctx, w, letterTilesFor(result), keys, read.hard),
       {verify: true, ...(ink ? {removeInkWhere: ink.where} : {})},
     );
     if (ink && (outcome === 'done' || outcome === 'unverified')) {
@@ -989,7 +1065,8 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     strokes: read.strokes,
     marked: outcome,
   });
-  const lines = [wordleSummary(result)];
+  // The word, once the sixth guess missed it (owner, build 1115).
+  const lines = [wordleSummary(result, w.answer, read.waiting)];
   for (const r of read.unknownPrinted) {
     lines.push(
       `Row ${
@@ -1013,79 +1090,82 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
   return lines.join('\n');
 }
 
+/** What the button where REVEAL was says on a page from before HARD MODE. */
+export const NO_WORDLE_REVEAL =
+  "Wordle has no REVEAL now: if your sixth guess isn't the word, CHECK's message shows it. (New Wordle pages have HARD MODE here.)";
+
+export const HARD_MODE_ON =
+  'Hard mode on: a letter shown in the right place must stay there, and a letter shown in the word must be used again, in every guess after.';
+
+export const HARD_MODE_TOO_LATE =
+  'Hard mode can only be turned on before your first guess is checked.';
+
 /**
- * After the answer screen closes: tidies the tap mark the REVEAL tap left.
- * Tiles and keys stay as they are. Does nothing unless `expectedPath` is
- * still the open note.
+ * The button where REVEAL was (owner, build 1115). On a version 3 page it
+ * is HARD MODE: on only while no guess is printed, off at any time, shown
+ * on by our picture over it. On older pages it says Wordle has no REVEAL
+ * now. Either way a pen tap's dot on it goes. Returns the text for the
+ * dialog ('' when hard mode went off: the page shows it).
  */
-export async function tidyWordleTapMarks(
-  ctx: ProbeContext,
-  expectedPath: string,
-): Promise<string> {
+export async function wordleHardMode(ctx: ProbeContext): Promise<string> {
   const w = await currentWordlePage(ctx);
   if (typeof w === 'string') {
     return w;
   }
-  if (w.path !== expectedPath) {
-    return 'A different note is open now; its page was left alone.';
-  }
+  const tidy = () =>
+    writeMarks(
+      ctx,
+      wordleTarget(w, {pictures: false}),
+      () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+      {onlyIfTapMarks: true},
+    );
+  const hardRect = w.layout.hardRect;
   if (!w.versionKnown) {
     return "Couldn't tell which page layout this is; the page was left alone.";
   }
-  const t = wordleTarget(w, {pictures: false});
-  const found = await scanMarks(ctx, t);
-  if (!found || found.dots === 0) {
-    return 'No tap marks to tidy.';
+  if (!hardRect) {
+    ctx.log.info(TAG, 'reveal tapped: Wordle has none now');
+    await tidy();
+    return NO_WORDLE_REVEAL;
   }
+  const found = await scanMarks(ctx, wordleTarget(w), {dots: false});
+  if (!found) {
+    return "Couldn't read the page, so HARD MODE wasn't changed. Tap it again.";
+  }
+  const on = found.ours.some(
+    i =>
+      i.type === ELEMENT_TYPE.picture &&
+      i.bounds !== null &&
+      sameRect(hardRect, i.bounds),
+  );
+  const guessed = found.ours.some(
+    i =>
+      i.type === ELEMENT_TYPE.picture &&
+      i.bounds !== null &&
+      Object.values(w.layout.tileRects).some(r => sameRect(r, i.bounds!)),
+  );
+  if (!on && guessed) {
+    ctx.log.info(TAG, 'hard mode: too late to turn on');
+    await tidy();
+    return HARD_MODE_TOO_LATE;
+  }
+  // Only the hairline and HARD MODE's picture: tiles and keys stay.
+  const base = wordleTarget(w, {pictures: false});
+  const target: MarksTarget = {
+    ...base,
+    isOurs: i =>
+      base.isOurs(i) ||
+      (isOurPicture(w, i) && i.bounds !== null && sameRect(hardRect, i.bounds)),
+  };
   const outcome = await writeMarks(
     ctx,
-    t,
-    () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
-    {onlyIfTapMarks: true, verify: true},
+    target,
+    () => createMarks(ctx, w, [], {}, !on),
+    {verify: true},
   );
-  return outcome === 'done' || outcome === 'unverified'
-    ? 'Tidied the tap marks.'
-    : outcome === 'no tap marks'
-    ? 'No tap marks to tidy.'
-    : "Couldn't tidy the tap marks.";
-}
-
-/** REVEAL on a Wordle page: the answer screen (finger only, with a confirm). */
-export async function openWordleReveal(ctx: ProbeContext): Promise<void> {
-  const w = await currentWordlePage(ctx);
-  if (typeof w === 'string') {
-    // Say why REVEAL did nothing (e.g. the puzzle couldn't be downloaded).
-    ctx.log.warn(TAG, 'reveal: no Wordle page');
-    await sayOverNote(ctx, w);
-    return;
+  ctx.log.info(TAG, 'hard mode', {now: on ? 'off' : 'on', outcome});
+  if (outcome !== 'done' && outcome !== 'unverified') {
+    return "Couldn't change HARD MODE on the page. Tap it again.";
   }
-  setRoute({
-    screen: 'wordle-reveal',
-    date: w.date,
-    notePath: w.path,
-    nonce: ctx.now(),
-  });
-  const shown = await ctx.sdk.showPluginView();
-  ctx.log.info(TAG, `reveal screen: showPluginView ${describe(shown)}`);
-}
-
-/** Records that the answer was shown (once confirmed). Returns the answer. */
-export async function revealWordle(
-  ctx: ProbeContext,
-  date: string,
-  notePath: string,
-): Promise<string | null> {
-  const def = await loadOrRecoverWordle(ctx, date);
-  if (typeof def === 'string') {
-    return null;
-  }
-  try {
-    const state = await ctx.store.load(def.id, notePath);
-    state.revealed = [...new Set([...state.revealed, 'answer'])];
-    await ctx.store.save(state);
-  } catch (e) {
-    ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
-  }
-  ctx.log.info(TAG, 'answer shown');
-  return def.answer;
+  return on ? '' : HARD_MODE_ON;
 }

@@ -211,7 +211,7 @@ describe('the outline on the page', () => {
       for (const e of p.entries) {
         const run = l.entryRects[e.id];
         const marks = outlineMarks(run);
-        expect(marks).toHaveLength(8);
+        expect(marks).toHaveLength(4);
         for (const g of marks) {
           expect(g.penColor).toBe(0x9d);
           const b = boundsOf(g);
@@ -219,7 +219,7 @@ describe('the outline on the page', () => {
           expect(b.right).toBeLessThanOrEqual(run.right - 3);
           expect(b.top).toBeGreaterThanOrEqual(run.top + 3);
           expect(b.bottom).toBeLessThanOrEqual(run.bottom - 3);
-          // A 4 px line's far edge stays outside where the number is printed
+          // A 3 px line's far edge stays outside where the number is printed
           // (7 px in on a Midi, 10 on a Mini; from 12 px down).
           const inner = Math.max(b.left - run.left, b.top - run.top);
           if (b.left === b.right) {
@@ -248,8 +248,8 @@ describe('the outline on the page', () => {
       undefined,
       ['7A'],
     );
-    expect(outlined).toHaveLength(plain.length + 8);
-    expect(outlined.slice(1, 9)).toEqual(outlineMarks(miniL.entryRects['7A']));
+    expect(outlined).toHaveLength(plain.length + 4);
+    expect(outlined.slice(1, 5)).toEqual(outlineMarks(miniL.entryRects['7A']));
   });
 
   it('reads back which entries are outlined, ends either way and a pixel or two off', () => {
@@ -263,14 +263,16 @@ describe('the outline on the page', () => {
         i % 2 === 0
           ? [...g.points].reverse()
           : g.points.map(q => ({x: q.x + 2, y: q.y - 1})),
-      // (A band's two lines are 3 px apart: never taken for each other.)
     }));
     expect(outlinedFrom(mini, miniL, asRead)).toEqual(['1A', '1D']);
-    // A line missing: not outlined (the next write draws it whole, or not).
-    const one = outlineMarks(miniL.entryRects['5A'])
-      .slice(1)
-      .map(g => ({penColor: g.penColor, markPoints: g.points}));
-    expect(outlinedFrom(mini, miniL, one)).toEqual([]);
+    // One side erased (owner, build 1115): still outlined, so the next
+    // write puts it back. Two sides gone: not outlined.
+    const sides = outlineMarks(miniL.entryRects['5A']).map(g => ({
+      penColor: g.penColor,
+      markPoints: g.points,
+    }));
+    expect(outlinedFrom(mini, miniL, sides.slice(1))).toEqual(['5A']);
+    expect(outlinedFrom(mini, miniL, sides.slice(2))).toEqual([]);
     expect(outlinedFrom(mini, miniL, [])).toEqual([]);
   });
 

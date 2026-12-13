@@ -39,6 +39,7 @@ import {renderLayout} from '../render/raster';
 import {localDate, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {resetState, switchClues} from './mini';
+import {placeThemePicture} from './theme';
 import {
   createGameNote,
   existingGameNote,
@@ -324,10 +325,12 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
   const opened = await ctx.sdk.openNote(notePath, 0);
   ctx.log.info(TAG, `openNote ${describe(opened)}`);
   let lead = note ? `${note}\n` : '';
-  if (opened.ok && puzzle.kind === 'midi') {
+  if (opened.ok && puzzle.kind === 'midi' && made) {
     // The Midi's panel is printed empty: lay the Across list into it (the
     // list on show is kept from then on). If the note isn't open yet, the
-    // ACROSS tab does it.
+    // ACROSS tab does it. A note reopened keeps its list: read right after
+    // opening, its page can show no marks yet, and laying the list in again
+    // doubled them (owner, build 1115: 22 of 11 marks, then 33).
     const shown = await switchClues(ctx, 'across', {
       fresh: made,
       expectedPath: notePath,
@@ -340,6 +343,10 @@ async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
         true,
       );
     }
+  }
+  if (opened.ok && made && puzzle.overlay) {
+    // The theme's picture over the grid, after the clues (best-effort).
+    await placeThemePicture(ctx, puzzle, notePath);
   }
   return opened.ok
     ? `${lead}${puzzle.title}: write your answers, then tap CHECK.`

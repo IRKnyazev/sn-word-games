@@ -13,16 +13,27 @@ You don't need to do it all in one sitting. Do a part, tap Puzzles →
 Words like *Check it* and *Fix it* are the dialog's buttons: *Check it* is
 the black one on the right.
 
+**Changed after the build 1115 round** (steps marked *changed* or *new*):
+the Mini takes clue ticks like the Midi (M1, M11); the crossword band is
+one thin line a side, comes back if erased, and goes when its entry is
+right (M8–M10, D9); quick clue taps queue up (M9); a reopened Midi no
+longer doubles its marks (P2); Play from a PDF opens a recent puzzle note
+first (P4); the Midi prints its theme and lays the NYT's theme picture
+over the grid (D10); Wordle takes one guess per CHECK, has HARD MODE
+instead of REVEAL, and shows the word when the guesses run out
+(W9–W10, W13); CHECK this puzzle is gone from the menu.
+
 ---
 
 ## S. Setup and the menu
 
 - **S1. Install.** Add Plugin with the new build, restart. Open a note,
   tap Puzzles.
-  *Expect:* it asks for file access and network access (an update resets
-  both). The menu shows Play (Today's Mini, Midi, Wordle, Minute Cryptic,
-  CHECK this puzzle, Open puzzles folder), Setup (Import NYT token, Forget
-  NYT token), Show log and Write log now.
+  *Expect:* it asks for file access and network access only if they're
+  missing (you found an update keeps them, and uninstalling resets
+  them). The menu shows Play (Today's Mini, Midi, Wordle, Minute Cryptic,
+  Open puzzles folder), Setup (Import NYT token, Forget NYT token), Show
+  log and Write log now (*changed:* no CHECK this puzzle).
 - **S2. Refuse a permission.** If you're willing: refuse network access,
   then tap Today's Wordle.
   *Expect:* "Permission refused: …" in the menu, no note made. Open
@@ -55,19 +66,23 @@ Do P1–P4 for each game the first time today, online.
   can take about 10 s; later ones are quick. Today's Wordle also
   downloads its word list once (under a second).
 - **P2. Again.** Tap the same game again.
-  *Expect:* the same note reopens, with your ink; no second note.
+  *Expect:* the same note reopens, with your ink; no second note. On the
+  Midi (*changed*), its list and marks are as you left them; the log's
+  marks counts don't double (build 1115 said "22 of 11").
 - **P3. The Midi's clues.** On a new Midi:
   *Expect:* the Across list is printed in the panel within a couple of
   seconds. If it isn't, a dialog says "Tap ACROSS or DOWN to show the
   clues." (before, this message was lost).
-- **P4. From a PDF.** In a PDF, tap Puzzles → a game you already opened
-  today.
-  *Expect:* its note opens. For a game **not** made yet today:
-  "Couldn't make the game from here: the Supernote makes new notes only
-  while a note is open. Open any note, then Puzzles → Play." (The
-  Supernote refuses to make notes from the document reader.)
+- **P4. From a PDF (changed).** In a PDF, tap Puzzles → a game you
+  already opened today.
+  *Expect:* its note opens. For a game **not** made yet today: your
+  newest puzzle note of the last two weeks opens for a moment, then the
+  new game's note opens. (The Supernote makes notes only while a note is
+  open.) With no puzzle note from the last two weeks: "Couldn't make the
+  game from here: … Open any note, then Puzzles → Play."
 - **P5. Two taps.** Tap two games quickly one after the other.
-  *Expect:* the second says "Busy with …. Try again in a moment."
+  *Expect:* the first game opens; the second tap is ignored (as you saw
+  on build 1115).
 - **P6. Offline, today's already downloaded.** Wi-Fi off, tap each game
   you opened in P1. Then again with Wi-Fi on but no internet (e.g. a
   phone hotspot with its data off), if you can.
@@ -75,7 +90,9 @@ Do P1–P4 for each game the first time today, online.
   the NYT before opening today's Mini or Midi.)
 - **P7. Offline, Mini or Midi not downloaded today** (do this tomorrow
   morning before opening it, or on a day you haven't opened it). Wi-Fi
-  off, tap Today's Mini.
+  off, tap Today's Mini. Deleting today's note doesn't set this up: the
+  downloaded puzzle stays on the device, so a new note is made from it
+  (as you found).
   *Expect (new):* a dialog: "Couldn't reach the NYT… Today's Mini (date)
   isn't on this Supernote yet. The newest Mini here is (date). Open it
   now? …" with **Open (weekday)'s** and **Not now**.
@@ -97,11 +114,13 @@ Do P1–P4 for each game the first time today, online.
 
 ## M. The Mini
 
-- **M1. Write and CHECK** a few right answers and one wrong letter.
+- **M1. Write and CHECK** a few right answers and one wrong letter. First
+  tick two clues' boxes with the pen, as on the Midi (*changed*).
   *Expect:* "Is this what you wrote?" with the grid as read, one line per
   row (■ for black squares), and "Read two ways:" for squares the Across
   and Down words read differently. *Fix it* changes nothing; *Check it*
-  puts a tick or a cross in each clue's box and a slash across the
+  takes your two pen ticks off and draws a grey line through those
+  clues, puts a tick or a cross in each clue's box and a slash across the
   corner of each wrong square.
 - **M2. CHECK again without changing anything.**
   *Expect:* no question, about a second.
@@ -118,29 +137,41 @@ Do P1–P4 for each game the first time today, online.
   ink in the grid is gone. CHECK again: nothing is read or asked.
 - **M6. Ink on the buttons.** Tap CHECK with the pen.
   *Expect:* the pen's dot on the button is tidied away.
-- **M7. Dialog closed without an answer.** Tap CHECK, then leave the
-  "Is this what you wrote?" question for over 2 minutes (or close it).
+- **M7. Dialog closed without an answer.** Tap CHECK, then close the "Is
+  this what you wrote?" question without answering (tap outside it).
   *Expect:* "The question closed without an answer, so nothing was
-  checked. Tap CHECK again."
+  checked. Tap CHECK again." (Left open, it simply stays open: fine.)
 - **M8. Tap a number in the grid (new).** Tap a square's printed number,
   once with the pen and once with a finger. Try a number that starts both
   an Across and a Down, and one that starts only one.
-  *Expect:* within a few seconds a grey band appears just inside the
-  border of that number's squares (both words, if it starts two), then a
+  *Expect:* within a few seconds a thin grey frame (one 3 px line a
+  side, *changed*) appears just inside the border of that number's
+  squares (both words, if it starts two), drawn whole (build 1115 once
+  showed half the old frame and half the new), then a
   dialog with each clue that starts there, e.g. "1 Across (5)" and the
   clue. OK closes it (a finger on OK leaves no dot). The pen's dot on the
   number is gone. Tap the same number again: the dialog again, the band
   stays.
-- **M9. Tap a clue in the list (new).** Tap a clue's words (not its box).
+- **M9. Tap a clue in the list.** Tap a clue's words (not its box).
   *Expect:* its squares get the grey band, no dialog; any other band
   goes. Tap the same clue again: the band goes. Tap another clue: the
-  band moves there.
+  band moves there. *Changed:* tap several clues quickly with the pen:
+  each tap that comes while another runs waits (the latest one), so the
+  band ends on the last clue tapped, and no pen dots stay on the numbers
+  or clues (build 1115 left ten).
 - **M10. The band and the rest (new).** With a band on, write in its
   squares, CHECK, REVEAL a square in it, tap CHECK with the pen.
   *Expect:* the band stays through all of these and doesn't change what
-  is read (the band isn't ink). When the grid is solved, the band goes.
+  is read (the band isn't ink). *Changed:* it goes at CHECK once its
+  entry is right (not only when the grid is solved).
   Writing a letter in a square never brings up a clue: only a dot-sized
   tap on the number does. If one does, say which letter and square.
+
+- **M11. Clue ticks (new).** Tick a clue's box, CHECK; then tick the
+  same box again, CHECK; then erase a grey line with the eraser, CHECK.
+  *Expect:* the first CHECK draws the grey line (as M1); ticking the box
+  again, or erasing the line, takes it off at the next CHECK. A pen tap's
+  dot in a box isn't a tick.
 
 ## D. The Midi
 
@@ -151,9 +182,12 @@ Do P1–P4 for each game the first time today, online.
   *Expect:* a grey line through that clue's number and text. Switch tabs
   and back: still there. Tick the box again, or erase the line: the line
   goes.
-- **D3. CHECK** with a mix of right and wrong answers.
+- **D3. CHECK** with a mix of right and wrong answers. Then tick two
+  more clues and CHECK again.
   *Expect:* as M1; CHECK's tick or cross sits in the box, and your grey
-  line through a clue stays.
+  line through a clue stays. If bits of your removed ticks stay on screen
+  (build 1115's photo), close the note and open it again: tell me whether
+  they're still there (a screen leftover, or real ink).
 - **D4. Speed.** Fill the whole grid at your normal pace, switching tabs
   as you like, then CHECK straight after the last letter.
   *Expect:* the pen never lags; a tab tap during this still switches
@@ -167,7 +201,18 @@ Do P1–P4 for each game the first time today, online.
   *Expect:* the dialog shows its clue anyway; the list on show doesn't
   change. A clue tap outlines the clue of the list on show. Switch lists:
   the band stays. Your grey lines through ticked clues are untouched.
-- **D7. Circles and grey squares (new).** On the first Mini or Midi made
+- **D9. The eraser on the band (new).** Erase one side of a band with
+  the eraser, then tap another clue and back, or CHECK.
+  *Expect:* the side comes back with the next write. (The eraser can
+  erase the plugin's lines; a band can't be protected, so it repairs
+  itself.)
+- **D10. The theme (new).** On a Midi made with this build:
+  *Expect:* under the title, "Theme: … · by …". On a day whose NYT grid
+  has a picture over it (like 11 December's handbags), the picture shows
+  over the grid in greys from the start, a second or two after the clues;
+  writing, CHECK and REVEAL work as usual and leave it alone. Only a new
+  note gets it.
+- **D7. Circles and grey squares.** On the first Mini or Midi made
   with this build whose NYT grid has circled or grey squares (the NYT
   app shows them):
   *Expect:* each circled square has a grey ring inside its frame, under
@@ -210,11 +255,25 @@ Do P1–P4 for each game the first time today, online.
 - **W8. Rows after solving.** Solve, then write in the next row, CHECK.
   *Expect:* "Solved in N!" and a line that rows after the solving row
   aren't scored.
-- **W9. Out of guesses** (on a day you don't mind losing).
-  *Expect:* "Out of guesses. REVEAL shows the answer."
-- **W10. REVEAL** (only when you're done).
-  *Expect:* a screen with the answer; Back returns to the page with its
-  letters as they were.
+- **W9. Guesses written ahead (changed).** Write guesses in three rows,
+  then CHECK three times.
+  *Expect:* each CHECK takes the next row only: it is asked about,
+  printed and shaded; the dialog ends "One guess per CHECK: rows 2, 3
+  wait. Tap CHECK again for the next." The waiting rows keep your ink.
+- **W10. Out of guesses (changed).** On a day you don't mind losing.
+  *Expect:* after the sixth guess misses: "Out of guesses. The word was
+  …". There is no REVEAL: on a Wordle page made before this build, its
+  REVEAL button says so.
+- **W13. HARD MODE (new).** On a Wordle made with this build (today's
+  note made before the update keeps REVEAL), tap HARD MODE before your
+  first guess.
+  *Expect:* the button turns dark with "ON", and a dialog says the rules.
+  Write a guess that ignores what the last guess showed, CHECK: "Row N
+  (WORD): hard mode. 2nd letter must be X. It wasn't counted…" or
+  "Guess must contain X." (the NYT's words); its ink stays. Tap HARD MODE
+  again: off, no dialog. After a guess is printed, tapping it while off
+  says "Hard mode can only be turned on before your first guess is
+  checked."
 - **W11. An older Wordle** from its note (e.g. 5 December's, in
   `Note/SupernotePuzzles/` or the Daily Puzzles folder), CHECK.
   *Expect:* it downloads that day's puzzle again if the update cleared
@@ -247,11 +306,9 @@ Do P1–P4 for each game the first time today, online.
 
 ## X. Across the games
 
-- **X1. CHECK this puzzle** from the menu on each game's note.
-  *Expect:* the same as tapping CHECK on the page.
-- **X2. On an ordinary note**, CHECK this puzzle.
-  *Expect:* "This page is not a puzzle." (or Wordle / Minute Cryptic).
-  Taps on an ordinary note's page do nothing and aren't logged.
+- **X2. On an ordinary note**, tap where CHECK would be.
+  *Expect:* nothing happens and nothing is logged. (X1, the menu's CHECK
+  this puzzle, is gone: the page's CHECK does it.)
 - **X3. A tap while CHECK runs.** Tap CHECK twice quickly.
   *Expect:* one CHECK; the second tap is ignored while the first runs
   (known: nothing says so on the page; the log has `busy` or
@@ -273,7 +330,8 @@ Do P1–P4 for each game the first time today, online.
 - **X6. Deleting a game note**, then Play that game.
   *Expect:* a new note, fresh (no marks).
 - **X7. After an update** (install a newer build mid-day): open Puzzles
-  (asks for access again), then CHECK on each of today's games.
+  (it asks for access only if it was reset), then CHECK on each of
+  today's games.
   *Expect:* each re-downloads its puzzle and checks. Hints and reveal
   counts start again (progress isn't kept across updates, as agreed).
 - **X8. The log.** After everything, Write log now and skim it.
@@ -295,6 +353,9 @@ Do P1–P4 for each game the first time today, online.
 - A dot-sized mark written on a clue's words or a grid number counts as
   a tap there (an i's dot, a full stop); a whole letter or word doesn't.
 - The band is a grey frame, not a fill, so it never covers your letters.
+  The eraser can take a side off; the next write puts it back.
+- Removing your pen ticks can leave a faint copy on screen until the
+  page is redrawn (closing and opening the note does it).
 - Circles and grey squares show on puzzles made with this build or later.
   A note made before keeps the page it was made with (today's Midi of 10
   December has no circles).

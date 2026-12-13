@@ -48,13 +48,122 @@ export async function existingGameNote(
 
 /** Said when the Supernote won't make a note from where the menu was opened. */
 export const MAKE_FROM_A_NOTE =
-  "Couldn't make the game from here: the Supernote makes new notes only while a note is open. Open any note, then Puzzles → Play.";
+  "Couldn't make the game from here: the Supernote makes new notes only while a note is open, and no puzzle note of the last two weeks could be opened first. Open any note, then Puzzles → Play.";
+
+/** How long a note just opened may take to be reported open. */
+export const NOTE_OPEN_WAIT_MS = 2000;
+
+/**
+ * Back-to-back reads of the open note's path (no timer: a JS timer doesn't
+ * run while the plugin's view is closed) until it is `path`, for up to
+ * NOTE_OPEN_WAIT_MS. `what` starts the log line.
+ */
+export async function waitForNote(
+  ctx: ProbeContext,
+  path: string,
+  what: string,
+): Promise<boolean> {
+  const t0 = ctx.now();
+  let reads = 0;
+  for (;;) {
+    reads++;
+    const r = await ctx.sdk.getCurrentFilePath();
+    if (r.ok && r.value === path) {
+      if (reads > 1) {
+        ctx.log.info(
+          TAG,
+          `${what}: the note was reported open after ${
+            ctx.now() - t0
+          } ms (${reads} reads)`,
+        );
+      }
+      return true;
+    }
+    if (ctx.now() - t0 >= NOTE_OPEN_WAIT_MS || reads >= 200) {
+      ctx.log.info(
+        TAG,
+        `${what}: the note wasn't reported open after ${
+          ctx.now() - t0
+        } ms (${reads} reads)`,
+      );
+      return false;
+    }
+  }
+}
+
+const GAMES: readonly GameNoteName[] = [
+  'Mini',
+  'Midi',
+  'Wordle',
+  'Minute Cryptic',
+];
+
+/** How many days back a game note to open first is looked for. */
+export const OPEN_FIRST_DAYS = 14;
+
+/** "YYYY-MM-DD", `days` later (earlier when negative). */
+export function shiftDate(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + days));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(
+    t.getUTCDate(),
+  )}`;
+}
+
+/** The newest game note of the last two weeks (to `date`), or null. */
+export async function recentGameNote(
+  ctx: ProbeContext,
+  date: string,
+): Promise<{path: string; game: GameNoteName; daysBack: number} | null> {
+  const root = ctx.files.externalRoot;
+  for (let back = 0; back <= OPEN_FIRST_DAYS; back++) {
+    const day = shiftDate(date, -back);
+    for (const game of GAMES) {
+      for (const path of [
+        gameNotePath(game, day, root),
+        dayGameNotePath(game, day, root),
+      ]) {
+        if (await ctx.files.exists(path)) {
+          return {path, game, daysBack: back};
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Started from a PDF or the file manager, the Supernote makes no note (102:
+ * none is open). So a recent game note is opened first (owner, build 1115:
+ * "so that everything works from anywhere"). True once it is reported
+ * open. The log names its game and how many days back, never a path.
+ */
+async function openGameNoteFirst(
+  ctx: ProbeContext,
+  date: string,
+): Promise<boolean> {
+  const found = await recentGameNote(ctx, date);
+  if (!found) {
+    ctx.log.info(TAG, 'no game note of the last two weeks to open first');
+    return false;
+  }
+  await ctx.sdk.closePluginView();
+  const opened = await ctx.sdk.openNote(found.path, 0);
+  ctx.log.info(TAG, `opening a game note first: openNote ${describe(opened)}`, {
+    game: found.game,
+    daysBack: found.daysBack,
+  });
+  return opened.ok && (await waitForNote(ctx, found.path, 'open first'));
+}
 
 /**
  * Makes the game's note in its day's folder with `template` as its page.
- * If that fails, it is made in the old notes folder instead, and the log
- * says why (a 102 there too means "not from here": no note is open).
- * Returns the note's path, or the text for the dialog.
+ * Refused because no note is open (102: started from a PDF), it opens a
+ * recent game note first and tries again. If that fails, it is made in the
+ * old notes folder instead, and the log says why (a 102 there too means
+ * "not from here": no note is open). Returns the note's path, or the text
+ * for the dialog.
  */
 export async function createGameNote(
   ctx: ProbeContext,
@@ -73,13 +182,22 @@ export async function createGameNote(
     ctx.log.warn(TAG, `day folder: ${e instanceof Error ? e.name : 'error'}`);
   }
   if (folderMade) {
-    const created = await make(path);
+    let created = await make(path);
     ctx.log.info(TAG, `createNote ${describe(created)}`, {
       where: shownFolder(path, root),
       game: k.game,
     });
     if (created.ok) {
       return {path};
+    }
+    if (created.code === 102 && (await openGameNoteFirst(ctx, k.date))) {
+      created = await make(path);
+      ctx.log.info(TAG, `createNote again ${describe(created)}`, {
+        game: k.game,
+      });
+      if (created.ok) {
+        return {path};
+      }
     }
   }
   const old = oldGameNotePath(k.game, k.oldKey, root);

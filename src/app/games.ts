@@ -1,6 +1,6 @@
 /**
  * Which game a note is, so the printed CHECK and REVEAL buttons (the same
- * spots on every game page) and the menu's CHECK reach the right one.
+ * spots on every game page) reach the right one.
  */
 import type {ProbeContext} from '../probes/context';
 import {runProbe, type RunResult} from '../probes/runner';
@@ -17,8 +17,8 @@ import {
 import {
   checkWordle,
   isWordleNotePath,
-  openWordleReveal,
   wordleDateFromTemplate,
+  wordleHardMode,
 } from './wordle';
 
 export type Game = 'mini' | 'wordle' | 'mc';
@@ -99,16 +99,6 @@ async function isMidiOpen(ctx: ProbeContext): Promise<boolean> {
   return path.ok && isMidiNotePath(path.value);
 }
 
-/** CHECK on whichever game is open (the Mini's message if none is). */
-export async function checkGame(ctx: ProbeContext): Promise<string> {
-  const game = await currentGame(ctx);
-  return game === 'wordle'
-    ? checkWordle(ctx)
-    : game === 'mc'
-    ? checkMc(ctx)
-    : checkPuzzle(ctx);
-}
-
 /**
  * The printed CHECK button. A Wordle or Minute Cryptic dialog shows what was
  * read (and Minute Cryptic's the hints used): not logged.
@@ -139,7 +129,8 @@ export async function runCheck(ctx: ProbeContext): Promise<RunResult> {
 
 /**
  * The printed REVEAL button. Minute Cryptic's runs on the page (a question,
- * then the letter printed), busy like CHECK, its dialog not logged.
+ * then the letter printed), busy like CHECK, its dialog not logged. On a
+ * Wordle the spot is HARD MODE.
  */
 export async function openGameReveal(ctx: ProbeContext): Promise<void> {
   const game = await currentGame(ctx);
@@ -157,7 +148,22 @@ export async function openGameReveal(ctx: ProbeContext): Promise<void> {
     }
     return;
   }
-  return game === 'wordle' ? openWordleReveal(ctx) : openReveal(ctx);
+  if (game === 'wordle') {
+    // HARD MODE where REVEAL was (Wordle has no REVEAL now).
+    const r = await runProbe(
+      ctx,
+      'Wordle HARD MODE',
+      [PERMISSION.read],
+      () => wordleHardMode(ctx),
+      {ask: false},
+    );
+    // Quiet when hard mode went off: the page shows it.
+    if (!r.ok || r.summary) {
+      await sayOverNote(ctx, r.summary, r.ok);
+    }
+    return;
+  }
+  return openReveal(ctx);
 }
 
 /**

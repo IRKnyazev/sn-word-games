@@ -7,8 +7,13 @@
  *                      // type 1 plain, 2 circled, 3 grey
  *               clues: [ {cells: [k...], direction: "Across"|"Down",
  *                         label: "1", text: [{plain}|{formatted}], list?} ],
- *               clueLists: [ {name, clues: [i...]} ], board, SVG } ],
- *     publicationDate: "YYYY-MM-DD", constructors: [..], id, ... }
+ *               clueLists: [ {name, clues: [i...]} ], board, SVG,
+ *               overlays?: {beforeStart?: n, afterSolve?: n} } ],
+ *     publicationDate: "YYYY-MM-DD", constructors: [..], id,
+ *     title?: the Midi's theme, assets?: [ {uri} ], ... }
+ *
+ * `board` is the grid as SVG (viewBox "0 0 W H"); an overlay numbers an
+ * asset from 1 (measured on the 11 Dec 2026 Midi, owner, build 1115).
  *
  * Every check throws a FeedError whose message never contains clue text or
  * answers, so errors can be logged.
@@ -18,6 +23,7 @@ import {
   type GridKind,
   type GridPuzzle,
   type GridPuzzleDef,
+  type ThemePicture,
 } from '../model/grid';
 
 /** Largest grid side each kind may have (the Midi measured 10×9). */
@@ -278,6 +284,16 @@ export function parseMiniFeed(
     }
   }
 
+  // One plain line: control characters out, at most 60 characters.
+  const theme =
+    typeof json.title === 'string'
+      ? [...json.title]
+          .filter(ch => ch >= ' ' && ch !== '\u007f')
+          .join('')
+          .trim()
+          .slice(0, 60)
+      : '';
+  const overlay = themePicture(json, body, width, height);
   const constructors = Array.isArray(json.constructors)
     ? json.constructors.filter((x): x is string => typeof x === 'string')
     : [];
@@ -292,5 +308,51 @@ export function parseMiniFeed(
     down,
     ...(circled.length > 0 ? {circled} : {}),
     ...(shaded.length > 0 ? {shaded} : {}),
+    ...(theme ? {theme} : {}),
+    ...(overlay ? {overlay} : {}),
   };
+}
+
+/** Where a theme picture may come from: the NYT's own media host. */
+const THEME_URI =
+  /^https:\/\/static01\.nyt\.com\/sp-media\/[A-Za-z0-9._-]{1,200}$/;
+
+/**
+ * The picture laid over the grid from the start, if the feed has one: the
+ * asset `overlays.beforeStart` names, from the NYT's media host, with the
+ * board's viewBox (its squares must fit it). `afterSolve` is a picture for
+ * after solving (it would give the answers away) and is left out.
+ */
+export function themePicture(
+  json: Record<string, unknown>,
+  body: Record<string, unknown>,
+  columns: number,
+  rows: number,
+): ThemePicture | null {
+  const overlays = body.overlays;
+  const n = isObject(overlays) ? overlays.beforeStart : undefined;
+  const assets = Array.isArray(json.assets) ? json.assets : [];
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1) {
+    return null;
+  }
+  const asset = assets[n - 1];
+  const uri = isObject(asset) ? asset.uri : undefined;
+  if (typeof uri !== 'string' || !THEME_URI.test(uri)) {
+    return null;
+  }
+  const m =
+    typeof body.board === 'string'
+      ? /viewBox="0 0 (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)"/.exec(body.board)
+      : null;
+  if (!m) {
+    return null;
+  }
+  const width = Number(m[1]);
+  const height = Number(m[2]);
+  const cellW = (width - 6) / columns;
+  const cellH = (height - 6) / rows;
+  if (!(cellW > 0) || Math.abs(cellW - cellH) > 0.5) {
+    return null;
+  }
+  return {uri, width, height};
 }

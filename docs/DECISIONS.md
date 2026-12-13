@@ -5,6 +5,76 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-13 — Build 1115 test round: the fixes, HARD MODE, themes; packs dropped
+
+Evidence: the owner's run of FINAL-TEST-PLAN on build 1115 (six logs,
+photos) and their notes.
+
+- **Packs: dropped.** The owner bought the Midi packs and will play them on
+  the phone ("Let's forget about packs. I just want to close out this
+  project soon."). They are paid content outside the subscription, listed
+  from a catalog on a1.nyt.com; nothing was built for them.
+- **Found (S1):** an update kept the permissions; uninstalling reset them.
+  The code asks whenever one is missing, so nothing changes; SDK-NOTES and
+  the guide say both have been seen.
+- **Decision (the band):** one 3 px grey line a side, just inside the
+  squares (was two 4 px lines: "too thick"). The eraser can erase the
+  plugin's lines and a layer can't be set (813), so the band repairs
+  itself: an entry counts as outlined while 3 of its 4 lines are there,
+  and the next write draws it whole. It goes at CHECK once its entry is
+  right ("the band stays even if the answer is correct"). A write that
+  moves it is followed by one that removes nothing, so the whole screen
+  redraws (build 1115 showed half the old frame and half the new).
+  **Rejected:** the band as a picture (whether the eraser spares
+  pictures is untested).
+- **Decision (quick clue taps):** a number or clue tap that comes while
+  another runs waits (the latest only), as the Midi's tab taps do; each
+  outline write also takes off the dots of taps let go on numbers and
+  clues (build 1115 left ten).
+- **Decision (Mini clue ticks):** the Mini takes pen ticks in clue boxes
+  as the Midi does ("make the mini behave more like the midi"): at CHECK
+  the tick goes and a grey line runs through the clue, remembered by the
+  white hairlines in the margin; ticking again or erasing the line
+  unticks it. The first Midi pages (every clue printed) get the same. A
+  pen tap's dot alone in a box is not a tick.
+- **Decision (Midi reopen):** a reopened Midi keeps its list; it isn't
+  laid in again. Read right after opening, the page showed no marks, and
+  laying the list in again doubled them ("22 of 11", then "33").
+- **Decision (Play from a PDF):** when the Supernote won't make a note
+  (102: none is open), the newest game note of the last two weeks is
+  opened first, then the new note is made ("so that everything works from
+  anywhere"). The log names its game and how many days back. With none,
+  the dialog says to open a note.
+- **Decision (Wordle):** one guess per CHECK: the first row written since
+  the last print is read; rows written ahead wait, unread, and the dialog
+  says so ("only the first one should be submitted"). No REVEAL ("the
+  answer should be revealed either when guesses ran out or when the
+  correct word is guessed"): after a sixth miss the dialog shows the word
+  (never logged). New pages (version 3) print HARD MODE where REVEAL was:
+  the web game's rules against the guess before (a letter in the right
+  place stays; every letter shown in the word is used as often), its
+  messages ("2nd letter must be R", "Guess must contain E"); a guess
+  that breaks them isn't counted. It can be turned on only before the
+  first guess is printed, off at any time. It is on while our picture
+  (dark, "ON") covers the button, so the page keeps it across updates.
+  On older pages REVEAL says Wordle has none now.
+- **Decision (menu):** CHECK this puzzle is gone ("redundant"); the page's
+  CHECK does it.
+- **Decision (themes):** a Midi's theme name (the feed's `title`) prints
+  under the title: "Theme: … · by …". The picture the NYT lays over the
+  grid from the start (`overlays.beforeStart`, an asset numbered from 1,
+  e.g. 11 December's handbags) is downloaded once and placed over a new
+  note's grid as a picture, the board's viewBox laid square on square.
+  Pictures keep their transparency and ink draws above them; no write
+  takes it for one of its marks. Only https://static01.nyt.com/sp-media/
+  is fetched, and the address is never logged; the file is named by a
+  hash of it. `afterSolve` pictures are left out (they show the answers).
+  **Rejected:** decoding the PNG on the device and drawing it into the
+  page (no inflate on the device, and a 1596 px picture would be slow).
+- **Known (D3):** removing the owner's tick strokes can leave a faint copy
+  on screen until the page is redrawn (SDK-NOTES); asked the owner
+  whether reopening the note clears it.
+
 ## 2026-12-10 — Crossword helpers: a number's clue, the chosen clue outlined, the folder
 
 Asked for by the owner after build 1112 ("if i click on a number on the

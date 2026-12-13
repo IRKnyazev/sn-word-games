@@ -195,6 +195,15 @@ export interface Files {
   scan?(path: string): Promise<void>;
   /** The names (not paths) of the files in a folder. */
   list?(dir: string): Promise<string[]>;
+  /**
+   * Saves what a public URL serves to a file (a picture: binary). No
+   * headers, no cookies. `status` is the HTTP status.
+   */
+  download?(
+    url: string,
+    toPath: string,
+    timeoutMs: number,
+  ): Promise<{status: number; bytes: number}>;
 }
 
 export interface HttpResponse {

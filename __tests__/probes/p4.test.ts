@@ -670,15 +670,37 @@ describe('a dot on a crossword page: numbers and clues (owner, build 1112)', () 
     expect(a2.select).not.toHaveBeenCalled();
   });
 
-  it('a dot while a button tap is handled is let go, unlogged', async () => {
+  it('a dot while another tap is handled waits for it (the latest only), unlogged', async () => {
+    // Owner, build 1115: quick clue taps were let go and left their dots.
     const sdk = fakeSdk(onGame);
     const ctx = testContext(sdk);
-    const actions = withSelect();
+    const finish: (() => void)[] = [];
+    const actions = {
+      ...withSelect(),
+      check: jest.fn(
+        () =>
+          new Promise<{ok: boolean; summary: string}>(resolve => {
+            finish.push(() => resolve({ok: true, summary: 'checked'}));
+          }),
+      ),
+    };
     const handler = createMotionHandler(ctx, actions);
-    ctx.state.tryBeginTap(ctx.now());
+    tapAt(handler, centreOf('CHECK'), 2);
+    for (let i = 0; i < 4; i++) {
+      await flush();
+    }
+    expect(actions.check).toHaveBeenCalledTimes(1);
+    const later = {x: at.x + 100, y: at.y};
     tapAt(handler, at, 2);
+    tapAt(handler, later, 2);
     await flush();
     expect(actions.select).not.toHaveBeenCalled();
-    expect(ctx.lines()).toHaveLength(0);
+    finish[0]();
+    for (let i = 0; i < 6; i++) {
+      await flush();
+    }
+    expect(actions.select).toHaveBeenCalledTimes(1);
+    expect(actions.select).toHaveBeenCalledWith(later, later);
+    expect(ctx.lines().join('\n')).not.toMatch(/dropped/);
   });
 });

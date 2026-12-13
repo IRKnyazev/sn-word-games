@@ -44,6 +44,23 @@ export interface GridPuzzle {
   circled?: string[];
   /** White squares printed grey (NYT cell type 3), by cell key. */
   shaded?: string[];
+  /** The theme's name (every Midi has one), printed under the title. */
+  theme?: string;
+  /** The theme's picture over the grid from the start (see ThemePicture). */
+  overlay?: ThemePicture;
+}
+
+/**
+ * A picture the NYT lays over the grid from the start (owner, build 1115:
+ * the 11 Dec Midi's "handbags"). It covers the NYT board's viewBox, whose
+ * squares start at (3, 3), each (width − 6) / columns wide.
+ */
+export interface ThemePicture {
+  /** https://static01.nyt.com/sp-media/… (never logged). */
+  uri: string;
+  /** The board's viewBox. */
+  width: number;
+  height: number;
 }
 
 export interface GridPuzzleDef {
@@ -60,6 +77,8 @@ export interface GridPuzzleDef {
   circled?: string[];
   /** Grey squares, by cell key. */
   shaded?: string[];
+  theme?: string;
+  overlay?: ThemePicture;
 }
 
 export function cellKey(c: CellRef): string {
@@ -158,6 +177,8 @@ export function buildGridPuzzle(def: GridPuzzleDef): GridPuzzle {
     entries,
     ...(circled.length > 0 ? {circled} : {}),
     ...(shaded.length > 0 ? {shaded} : {}),
+    ...(def.theme ? {theme: def.theme} : {}),
+    ...(def.overlay ? {overlay: def.overlay} : {}),
   };
 }
 

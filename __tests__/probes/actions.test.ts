@@ -18,33 +18,17 @@ describe('menu actions', () => {
       "Today's Midi",
       "Today's Wordle",
       "Today's Minute Cryptic",
-      'CHECK this puzzle',
       'Open puzzles folder',
       'Import NYT token (nyt-s.txt)',
       'Forget NYT token',
     ]);
   });
 
-  it('keeps the menu CHECK dialog out of the log', () => {
-    expect(actions.find(a => a.id === 'minicheck')!.logSummary).toBe(false);
-  });
-
-  it('closes the view first and reports by dialog for CHECK', async () => {
-    const sdk = fakeSdk();
-    const ctx = testContext(sdk);
-    const check = actions.find(a => a.id === 'minicheck')!;
-    const r = await runAction(ctx, check);
-    expect(sdk.closePluginView.mock.invocationCallOrder[0]).toBeLessThan(
-      sdk.showDialog.mock.invocationCallOrder[0],
-    );
-    expect(sdk.showDialog).toHaveBeenCalledWith(r.summary, r.ok);
-  });
-
   it("doesn't close the view when another action is running", async () => {
     const sdk = fakeSdk();
     const ctx = testContext(sdk);
     ctx.state.tryBegin("Today's Mini", ctx.now());
-    const r = await runAction(ctx, actions.find(a => a.id === 'minicheck')!);
+    const r = await runAction(ctx, actions.find(a => a.id === 'folder')!);
     expect(r.ok).toBe(false);
     expect(r.summary).toMatch(/Busy with Today's Mini/);
     expect(sdk.closePluginView).not.toHaveBeenCalled();

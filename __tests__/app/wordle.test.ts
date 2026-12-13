@@ -8,10 +8,12 @@ import {
   checkWordle,
   currentWordlePage,
   isWordleNotePath,
+  HARD_MODE_ON,
+  HARD_MODE_TOO_LATE,
+  NO_WORDLE_REVEAL,
   readRows,
-  revealWordle,
   startTodaysWordle,
-  tidyWordleTapMarks,
+  wordleHardMode,
   clearKeyCache,
   inkInRows,
   isOurPicture,
@@ -377,7 +379,7 @@ describe("Today's Wordle", () => {
     expect(params.notePath).toBe(NOTE);
     expect(params.template).toMatch(
       new RegExp(
-        `/MyStyle/SupernotePuzzles/wordle2-${DATE}-[0-9a-f]{10}\\.png$`,
+        `/MyStyle/SupernotePuzzles/wordle3-${DATE}-[0-9a-f]{10}\\.png$`,
       ),
     );
     const name = `user_${params.template
@@ -554,6 +556,8 @@ describe('Wordle CHECK', () => {
 
   it('solves on the row that matches and remembers when', async () => {
     const {ctx, sdk} = setup([...row(0, 'PLANT'), ...row(1, 'GLYPH')]);
+    await checkWordle(ctx);
+    (sdk.createPictureElement as jest.Mock).mockClear();
     const msg = await checkWordle(ctx);
     expect(msg).toMatch(/^Solved in 2!/);
     expect(msg).not.toContain(ANSWER);
@@ -788,54 +792,163 @@ describe('Wordle CHECK', () => {
   });
 });
 
-describe('Wordle REVEAL', () => {
-  it('opens the answer screen for this note', async () => {
-    const {ctx, sdk} = setup();
+describe('one guess per CHECK (owner, build 1115)', () => {
+  it('reads and prints only the first new row; the rows after wait, inked', async () => {
+    const later = row(2, 'PLONT');
+    const {ctx, sdk} = setup([
+      ...row(0, 'PLANT'),
+      ...row(1, 'PLONT'),
+      ...later,
+    ]);
+    const msg = await checkWordle(ctx);
+    expect(msg).toMatch(/^Read: PLANT\./);
+    expect(msg).toMatch(/One guess per CHECK: rows 2, 3 wait\./);
+    expect(sdk.recognize).toHaveBeenCalledTimes(1);
+    expect(tilesMade(sdk).filter(t => /^\d-\d/.test(t))).toHaveLength(5);
+    expect((sdk.confirm as jest.Mock).mock.calls[0][0]).not.toMatch(/Row 2/);
+    // The next CHECK takes row 2, then row 3.
+    (sdk.recognize as jest.Mock).mockClear();
+    expect(await checkWordle(ctx)).toMatch(/row 3 waits/);
+    expect(sdk.recognize).toHaveBeenCalledTimes(1);
+    expect(await checkWordle(ctx)).not.toMatch(/wait/);
+    const elements = (await sdk.getElements(0, NOTE)).value as ElementLike[];
+    expect(elements.filter(e => e.type === 0)).toEqual([]);
+    expect(ctx.lines().join('\n')).toMatch(/"waiting":2/);
+  });
+
+  it('shows the word when the sixth guess misses it (there is no REVEAL)', async () => {
+    const {ctx, sdk} = setup(row(0, 'PLANT'));
+    for (let r = 1; r < 6; r++) {
+      await checkWordle(ctx);
+      await sdk.insertPageElements(row(r, r % 2 ? 'PLONT' : 'PLANT'), 0);
+    }
+    const msg = await checkWordle(ctx);
+    expect(msg).toMatch(`Out of guesses. The word was ${ANSWER}.`);
+    // Only in the dialog, never the log.
+    expectQuietLog(ctx.lines(), ['PLANT', 'PLONT']);
+  });
+});
+
+describe('HARD MODE where REVEAL was (owner, build 1115)', () => {
+  const V3 = `user_wordle3-${DATE}-0123456789`;
+  const hardRect = layout.hardRect!;
+  const dotOn = (r: typeof hardRect) =>
+    strokeIn({
+      left: r.left + 100,
+      top: r.top + 40,
+      right: r.left + 104,
+      bottom: r.top + 44,
+    });
+  const v3 = (els: ElementLike[] = [], opts: {words?: string[] | null} = {}) =>
+    setup(
+      els,
+      {getNotePageTemplate: async () => ok({name: V3, md5: 'x'})},
+      opts,
+    );
+  /** HARD MODE's picture on the page (ours by its rect). */
+  const hardOn = (els: ElementLike[]) =>
+    els.filter(
+      e =>
+        e.type === 200 &&
+        JSON.stringify(e.picture!.rect) === JSON.stringify(hardRect),
+    ).length;
+  const hardEl = (numInPage: number): ElementLike => ({
+    uuid: `h${numInPage}`,
+    type: 200,
+    layerNum: 0,
+    numInPage,
+    picture: {picturePath: `/note/cache/img${numInPage}.png`, rect: hardRect},
+  });
+
+  it('turns on before the first guess, shown by a picture over the button; again turns it off, quietly', async () => {
+    const dot = dotOn(hardRect);
+    const {ctx, sdk} = v3([dot]);
     await openGameReveal(ctx);
-    expect(getRoute()).toEqual({
-      screen: 'wordle-reveal',
-      date: DATE,
-      notePath: NOTE,
-      nonce: expect.any(Number),
-    });
-    expect(sdk.showPluginView).toHaveBeenCalled();
-  });
-
-  it('shows the answer once confirmed and remembers it, without logging it', async () => {
-    const {ctx} = setup();
-    expect(await revealWordle(ctx, DATE, NOTE)).toBe(ANSWER);
-    expect((await ctx.store.load(`wordle-${DATE}`, NOTE)).revealed).toContain(
-      'answer',
+    expect(sdk.showPluginView).not.toHaveBeenCalled();
+    expect((sdk.showDialog as jest.Mock).mock.calls[0][0]).toBe(HARD_MODE_ON);
+    let els = (await sdk.getElements(0, NOTE)).value as ElementLike[];
+    expect(hardOn(els)).toBe(1);
+    expect(els).not.toContainEqual(expect.objectContaining({uuid: dot.uuid}));
+    expect((sdk.createPictureElement as jest.Mock).mock.calls[0][0]).toMatch(
+      /\/whard-[0-9a-f]{10}\.png$/,
     );
-    expect(ctx.lines().join('\n')).toMatch(/answer shown/);
-    expectQuietLog(ctx.lines(), []);
+    (sdk.showDialog as jest.Mock).mockClear();
+    await openGameReveal(ctx);
+    els = (await sdk.getElements(0, NOTE)).value as ElementLike[];
+    expect(hardOn(els)).toBe(0);
+    expect(sdk.showDialog).not.toHaveBeenCalled();
   });
 
-  it('tidies the REVEAL tap mark and leaves the tiles and keys alone', async () => {
-    const reveal = layout.page.zones.find(z => z.id === 'REVEAL')!.rect;
-    const dot = strokeIn({
-      left: reveal.left + 100,
-      top: reveal.top + 40,
-      right: reveal.left + 120,
-      bottom: reveal.top + 60,
-    });
-    const {ctx, sdk} = setup([dot, tileEl('0-1', 50), tileEl('0-0', 52)]);
-    expect(await tidyWordleTapMarks(ctx, NOTE)).toBe('Tidied the tap marks.');
+  it("can't be turned on once a guess is printed", async () => {
+    const {ctx, sdk} = v3([...printedRow(0, 60), dotOn(hardRect)]);
+    expect(await wordleHardMode(ctx)).toBe(HARD_MODE_TOO_LATE);
+    const els = (await sdk.getElements(0, NOTE)).value as ElementLike[];
+    expect(hardOn(els)).toBe(0);
+    expect(els.filter(e => e.type === 0)).toEqual([]);
     expect(sdk.createPictureElement).not.toHaveBeenCalled();
-    const [[nums, created]] = (sdk.batchUpdatePageElements as jest.Mock).mock
-      .calls;
-    expect(nums).toEqual([dot.numInPage]);
-    expect(created).toHaveLength(1); // the hairline
   });
 
-  it('leaves the page alone with no tap mark, or when another note is open', async () => {
-    const {ctx, sdk} = setup([tileEl('0-1', 50)]);
-    expect(await tidyWordleTapMarks(ctx, NOTE)).toBe('No tap marks to tidy.');
-    expect(await tidyWordleTapMarks(ctx, `${ROOT}/Note/Other.note`)).toMatch(
-      /different note/,
+  it('can be turned off at any time', async () => {
+    const {ctx, sdk} = v3([...printedRow(0, 60), hardEl(70)]);
+    expect(await wordleHardMode(ctx)).toBe('');
+    const els = (await sdk.getElements(0, NOTE)).value as ElementLike[];
+    expect(hardOn(els)).toBe(0);
+    // The printed guess stays.
+    expect(els.filter(e => e.type === 200)).toHaveLength(5);
+  });
+
+  it("doesn't count a guess that breaks its rules, says which, and keeps the picture through CHECK", async () => {
+    // PLANT against GLYPH: L in place, P elsewhere.
+    const words = ['plant', 'brick', 'climb', 'blimp'];
+    const {ctx, sdk} = v3([hardEl(70), ...row(0, 'PLANT')], {words});
+    await checkWordle(ctx);
+    await sdk.insertPageElements(row(1, 'BRICK'), 0);
+    let msg = await checkWordle(ctx);
+    expect(msg).toMatch(
+      /Row 2 \(BRICK\): hard mode\. 2nd letter must be L\. It wasn't counted/,
     );
-    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
-    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    let els = (await sdk.getElements(0, NOTE)).value as Tagged[];
+    expect(els.filter(e => e.type === 0)).toHaveLength(5);
+    expect(hardOn(els)).toBe(1);
+    // Rewritten: CLIMB keeps L but drops P.
+    for (const e of els.filter(x => x.type === 0)) {
+      els.splice(els.indexOf(e), 1);
+    }
+    const page = sdk.getElements as jest.Mock;
+    const live = [...els, ...row(1, 'CLIMB')];
+    page.mockImplementation(async () => ok([...live]));
+    msg = await checkWordle(ctx);
+    expect(msg).toMatch(/Guess must contain P\./);
+    expect(ctx.lines().join('\n')).toMatch(/hard mode/);
+    expectQuietLog(ctx.lines(), ['PLANT', 'BRICK', 'CLIMB']);
+  });
+
+  it('a guess that keeps to the rules is scored as usual', async () => {
+    const words = ['plant', 'blimp'];
+    const {ctx, sdk} = v3([hardEl(70), ...row(0, 'PLANT')], {words});
+    await checkWordle(ctx);
+    await sdk.insertPageElements(row(1, 'BLIMP'), 0);
+    expect(await checkWordle(ctx)).toMatch(/^Read: BLIMP\./);
+    const els = (await sdk.getElements(0, NOTE)).value as ElementLike[];
+    expect(hardOn(els)).toBe(1);
+  });
+
+  it('on a page from before HARD MODE, says Wordle has no REVEAL now and tidies the dot', async () => {
+    const reveal = wordleLayout(DATE, 'x', undefined, 2).page.zones.find(
+      z => z.id === 'REVEAL',
+    )!.rect;
+    const dot = dotOn(reveal);
+    const {ctx, sdk} = setup([dot, tileEl('0-1', 50)]);
+    await openGameReveal(ctx);
+    expect(sdk.showPluginView).not.toHaveBeenCalled();
+    expect(getRoute()).toEqual({screen: 'menu'});
+    expect((sdk.showDialog as jest.Mock).mock.calls[0][0]).toBe(
+      NO_WORDLE_REVEAL,
+    );
+    const els = (await sdk.getElements(0, NOTE)).value as ElementLike[];
+    expect(els.filter(e => e.type === 0)).toEqual([]);
+    expect(els.filter(e => e.type === 200)).toHaveLength(1);
+    expect(sdk.createPictureElement).not.toHaveBeenCalled();
   });
 });
 
@@ -998,7 +1111,7 @@ describe('Wordle: when things are unknown or fail', () => {
     expect(sdk.insertPageElements).not.toHaveBeenCalled();
   });
 
-  it('says why REVEAL did nothing', async () => {
+  it('says why HARD MODE did nothing', async () => {
     clearPuzzleCache();
     const {ctx, sdk} = setup(
       [],
@@ -1037,25 +1150,28 @@ describe('Wordle: the word list', () => {
     expectQuietLog(ctx.lines(), ['CRANE']);
   });
 
-  it('scores the rows it takes and says which it left', async () => {
+  it('scores the rows it takes and says which it left; the rows after wait for it', async () => {
     const left = row(1, 'CRANE');
-    const {ctx, sdk} = setup([...row(0, 'PLANT'), ...left, ...row(2, 'GLYPH')]);
+    const after = row(2, 'GLYPH');
+    const {ctx, sdk} = setup([...row(0, 'PLANT'), ...left, ...after]);
+    expect(await checkWordle(ctx)).toMatch(/^Read: PLANT\./);
     const msg = await checkWordle(ctx);
     expect(msg).toBe(
-      "Solved in 2!\nRow 2 was read as CRANE, which isn't in the NYT's word list, so it wasn't counted (no guess used). If you wrote another word, it was misread: erase it all and write it again, one clear capital in each square.",
+      "Read: PLANT.\nRow 2 was read as CRANE, which isn't in the NYT's word list, so it wasn't counted (no guess used). If you wrote another word, it was misread: erase it all and write it again, one clear capital in each square.\nOne guess per CHECK: row 3 waits. Tap CHECK again for the next.",
     );
+    // Asked about row 1 only; row 2 isn't asked about, row 3 wasn't read.
     const [[question]] = (sdk.confirm as jest.Mock).mock.calls;
-    expect(question).toMatch(/Row 1: PLANT\nRow 3: GLYPH/);
-    expect(question).not.toMatch(/Row 2/);
+    expect(question).toMatch(/Row 1: PLANT/);
+    expect(question).not.toMatch(/Row [23]/);
     expect(
       tilesMade(sdk)
         .filter(t => /^\d-\d/.test(t))
         .map(t => t[0]),
-    ).toEqual(['0', '0', '0', '0', '0', '2', '2', '2', '2', '2']);
-    // Only the refused row's ink is left.
+    ).toEqual(Array(10).fill('0'));
+    // The refused row's ink is left, and the waiting row's.
     const elements = (await sdk.getElements(0, NOTE)).value as ElementLike[];
     expect(elements.filter(e => e.type === 0).map(e => e.numInPage)).toEqual(
-      left.map(e => e.numInPage),
+      [...left, ...after].map(e => e.numInPage),
     );
   });
 

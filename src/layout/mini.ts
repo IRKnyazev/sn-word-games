@@ -38,6 +38,12 @@ export interface MiniLayout {
   /** Whether the clue lists end above the buttons at the size chosen. */
   cluesFit: boolean;
   /**
+   * Each clue's printed lines (number and text), by entry id, where the
+   * page prints every clue (the Mini, the first Midi pages): where the line
+   * through a clue the owner ticked goes. A clue panel has its own.
+   */
+  clueLines?: Record<string, ClueLine[]>;
+  /**
    * The Midi's switchable clue panel (layout version 2): the page prints
    * the Across list and the ACROSS tab as chosen; showing Down lays two
    * pictures over it (the panel, and the tabs with DOWN chosen).
@@ -130,6 +136,27 @@ export function revealedLetterRect(cell: Rect): Rect {
 }
 
 /** The grid's outer edge (its squares, blocks included). */
+/**
+ * Where a theme picture goes: the NYT board's viewBox laid over our grid,
+ * square on square (its squares start at (3, 3)).
+ */
+export function themeRect(layout: MiniLayout, p: GridPuzzle): Rect | null {
+  const o = p.overlay;
+  const grid = gridRect(layout);
+  if (!o || grid.right <= grid.left) {
+    return null;
+  }
+  const k = (grid.right - grid.left) / (o.width - 6);
+  const left = Math.round(grid.left - 3 * k);
+  const top = Math.round(grid.top - 3 * k);
+  return {
+    left,
+    top,
+    right: Math.round(left + o.width * k),
+    bottom: Math.round(top + o.height * k),
+  };
+}
+
 export function gridRect(layout: MiniLayout): Rect {
   const rows = layout.cellRects;
   const any = rows.flat().find((r): r is Rect => r !== null);
@@ -474,7 +501,14 @@ export function miniLayout(
 
   // Header.
   text(120, 150, p.title, 52, {weight: 700});
-  text(120, 200, `by ${p.byline}`, 28, {grey: TEXT_GREY});
+  // The theme, where there is one (owner, build 1115: every Midi has one).
+  text(
+    120,
+    200,
+    p.theme ? `Theme: ${p.theme} · by ${p.byline}` : `by ${p.byline}`,
+    28,
+    {grey: TEXT_GREY},
+  );
 
   // Grid, centred. Writing stays well above 85% of the page height. The
   // Midi's squares are sized with its clues (planMidi).
@@ -581,6 +615,8 @@ export function miniLayout(
 
   const clueBoxes: Record<string, Rect> = {};
   const clueLines: Record<string, ClueLine[]> = {};
+  /** Where the page itself prints every clue (no panel): their lines. */
+  const printedLines: Record<string, ClueLine[]> = {};
   const clueRects: Record<string, Rect> = {};
   /**
    * A clue's tap area: from just past its box to the end of its longest
@@ -792,6 +828,16 @@ export function miniLayout(
           it.lines.forEach((line, i) =>
             text(x + b + 62, y + st.size + i * st.line, line, st.size),
           );
+          printedLines[it.entry.id] = clueLinesAt(
+            u,
+            x + b + 14,
+            x + b + 62,
+            y + st.size,
+            st.line,
+            String(it.entry.number),
+            it.lines,
+            st.size,
+          );
         }
         y += it.height;
       }
@@ -839,6 +885,16 @@ export function miniLayout(
         clueBoxes[e.id] = b;
         text(x + 70, y, String(e.number), fit.size, {weight: 700});
         const lines = wrapText(e.clue, fit.size, width - 130);
+        printedLines[e.id] = clueLinesAt(
+          u,
+          x + 70,
+          x + 120,
+          y,
+          fit.line,
+          String(e.number),
+          lines,
+          fit.size,
+        );
         // Items tile: half the gap above and below each.
         clueRects[e.id] = clueTap(
           x + 120,
@@ -900,8 +956,30 @@ export function miniLayout(
     revealZones,
     anchorZone: R(24, 1600, 40, 40),
     cluesFit,
-    ...(cluePanel ? {cluePanel} : {}),
+    ...(cluePanel ? {cluePanel} : {clueLines: printedLines}),
   };
+}
+
+/** A printed clue's lines: its number on the first, then its words. */
+function clueLinesAt(
+  u: (n: number) => number,
+  numberX: number,
+  textX: number,
+  baseline: number,
+  step: number,
+  num: string,
+  lines: readonly string[],
+  size: number,
+): ClueLine[] {
+  return lines.map((line, i) => ({
+    baseline: u(baseline + i * step),
+    runs: [
+      ...(i === 0
+        ? [{x: u(numberX), text: num, size: u(size), weight: 700 as const}]
+        : []),
+      {x: u(textX), text: line, size: u(size), weight: 400 as const},
+    ],
+  }));
 }
 
 /**

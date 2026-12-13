@@ -1,6 +1,7 @@
 /**
  * The owner's own ticks on a Midi with one list at a time (owner's choice,
- * 2026-12-07). The owner ticks clue boxes with the pen. A placed picture
+ * 2026-12-07), and on the Mini (owner, build 1115: "make the mini behave
+ * more like the midi"). The owner ticks clue boxes with the pen. A placed picture
  * can't cover ink, so when the list changes the ticks are taken off the
  * page: when the list is switched or CHECK runs, a small stroke in a box of
  * the list on show is a tick. The plugin removes it, remembers it, and draws
@@ -16,7 +17,7 @@
  */
 import {GLYPH_SETS} from '../assets/glyphs.generated';
 import {containsRect, outset, type Point, type Rect} from '../layout/geometry';
-import type {CluePanel} from '../layout/mini';
+import type {ClueLine} from '../layout/mini';
 import type {Direction, Entry, GridPuzzle} from '../model/grid';
 import {GlyphLibrary} from '../render/glyphs';
 import type {GeometrySpec} from '../sdk/types';
@@ -41,6 +42,11 @@ export const TICK_MEMORY_ZONE: Rect = {
 
 /** A stroke larger than this either way isn't a tick. */
 export const TICK_MAX_PX = 120;
+/**
+ * Strokes in a box smaller than this both ways are a pen tap's dot, not a
+ * tick: they tick only with a larger stroke (a tick's short leg).
+ */
+export const TICK_MIN_PX = 16;
 /** How far from its box a tick's centre may be (ticks overshoot). */
 export const TICK_REACH_PX = 28;
 
@@ -101,7 +107,10 @@ export function ticksFromMemory(
 }
 
 let glyphs: GlyphLibrary | null = null;
-const strikesOf = new WeakMap<CluePanel, Record<string, Rect[]>>();
+const strikesOf = new WeakMap<
+  Readonly<Record<string, readonly ClueLine[]>>,
+  Record<string, Rect[]>
+>();
 
 /** How far above the baseline the line through a clue goes, by text size. */
 const STRIKE_RISE = 0.34;
@@ -111,15 +120,17 @@ const STRIKE_RISE = 0.34;
  * printed line, from the clue number to the end of the text, measured with
  * the glyphs the list is drawn with.
  */
-export function clueStrikes(cp: CluePanel): Record<string, Rect[]> {
-  const kept = strikesOf.get(cp);
+export function clueStrikes(
+  clueLines: Readonly<Record<string, readonly ClueLine[]>>,
+): Record<string, Rect[]> {
+  const kept = strikesOf.get(clueLines);
   if (kept) {
     return kept;
   }
   glyphs ??= new GlyphLibrary(GLYPH_SETS);
   const lib = glyphs;
   const out: Record<string, Rect[]> = {};
-  for (const [id, lines] of Object.entries(cp.clueLines)) {
+  for (const [id, lines] of Object.entries(clueLines)) {
     out[id] = lines
       .filter(l => l.runs.length > 0)
       .map(l => {
@@ -136,7 +147,7 @@ export function clueStrikes(cp: CluePanel): Record<string, Rect[]> {
         };
       });
   }
-  strikesOf.set(cp, out);
+  strikesOf.set(clueLines, out);
   return out;
 }
 
@@ -199,6 +210,14 @@ export function inkTicks(
     }
     if (best !== null) {
       out.set(best, [...(out.get(best) ?? []), s]);
+    }
+  }
+  const dotSized = (s: InkStroke) =>
+    s.bounds.right - s.bounds.left < TICK_MIN_PX &&
+    s.bounds.bottom - s.bounds.top < TICK_MIN_PX;
+  for (const [id, strokes] of out) {
+    if (strokes.every(dotSized)) {
+      out.delete(id);
     }
   }
   return out;

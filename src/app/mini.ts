@@ -19,15 +19,18 @@ import {
   sameStroke,
   ticksFromMemory,
   TICK_MEMORY_ZONE,
+  TICK_REACH_PX,
   type InkStroke,
 } from '../games/ticks';
 import {
   anchorMark,
   checkSummary,
+  clueOnShow,
   inMarkZone,
   judgePuzzle,
   marksFor,
   outlinedFrom,
+  tickLinesOf,
   type CheckResult,
 } from '../games/mini';
 import {
@@ -57,7 +60,6 @@ import {
   REVEALED_LETTER_GREY,
   REVEALED_LETTER_INSET,
   revealedLetterRect,
-  type CluePanel,
   type MidiFixed,
   type MiniLayout,
 } from '../layout/mini';
@@ -75,7 +77,7 @@ import {
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
 import {setRoute} from '../ui/route';
 import {askToConfirm, stoppedMessage} from './confirm';
-import {sayOverNote} from './notes';
+import {sayOverNote, waitForNote} from './notes';
 import {
   isLetter,
   acrossDecides,
@@ -1028,13 +1030,28 @@ async function createPageMarks(
   return [...pics, ...(await createGeometry(ctx, w.page, marks))];
 }
 
-/** A Midi page with one list at a time: the owner's ticks follow the list. */
-const hasTicks = (w: PuzzlePage) => w.layout.cluePanel?.version === 3;
+/**
+ * A page where the owner's ticks become lines through the clues: a Midi with
+ * one list at a time, the Mini and the first Midi pages (tickLinesOf).
+ */
+const hasTicks = (w: PuzzlePage) => tickLinesOf(w.layout) !== null;
 
-/** miniTarget, plus the clue panel as the ink zone on such a Midi. */
+/**
+ * miniTarget, plus where the owner's ticks are read as ink: a Midi's clue
+ * panel, or around the clue boxes where the page prints every clue.
+ */
 export function tickTarget(w: PuzzlePage): MarksTarget {
   const cp = w.layout.cluePanel;
-  return cp?.version === 3 ? {...miniTarget(w), ink: cp.rect} : miniTarget(w);
+  if (cp) {
+    return cp.version === 3 ? {...miniTarget(w), ink: cp.rect} : miniTarget(w);
+  }
+  const boxes = Object.values(w.layout.clueBoxes);
+  return w.layout.clueLines && boxes.length > 0
+    ? {
+        ...miniTarget(w),
+        ink: outset(boxes.reduce(union), TICK_REACH_PX),
+      }
+    : miniTarget(w);
 }
 
 export interface Ticks {
@@ -1067,12 +1084,12 @@ export function ticksOnPage(
   );
   const boxes = new Map(
     w.puzzle.entries
-      .filter(e => e.direction === shown && w.layout.clueBoxes[e.id])
+      .filter(e => clueOnShow(w.layout, e, shown) && w.layout.clueBoxes[e.id])
       .map(e => [e.id, w.layout.clueBoxes[e.id]] as const),
   );
   // A clue still shows the owner's tick while its grey line is there (or,
   // on a page from before build 1106, a grey tick in its box).
-  const strikes = clueStrikes(w.layout.cluePanel as CluePanel);
+  const strikes = clueStrikes(tickLinesOf(w.layout) ?? {});
   const holds = (zone: Rect, grey: boolean) =>
     found.ours.some(
       i =>
@@ -1132,7 +1149,10 @@ export async function switchClues(
   } = {},
 ): Promise<string> {
   const notYet = 'Tap ACROSS or DOWN to show the clues.';
-  if (opts.expectedPath && !(await waitForNote(ctx, opts.expectedPath))) {
+  if (
+    opts.expectedPath &&
+    !(await waitForNote(ctx, opts.expectedPath, 'switch'))
+  ) {
     return notYet;
   }
   const w = await currentPuzzlePage(ctx);
@@ -1203,43 +1223,6 @@ export async function switchClues(
 }
 
 const written = (o: MarksOutcome) => o === 'done' || o === 'unverified';
-
-/** How long a note just opened may take to be reported open. */
-export const NOTE_OPEN_WAIT_MS = 2000;
-
-/**
- * Back-to-back reads of the open note's path (no timer: a JS timer doesn't
- * run while the plugin's view is closed) until it is `path`, for up to
- * NOTE_OPEN_WAIT_MS.
- */
-async function waitForNote(ctx: ProbeContext, path: string): Promise<boolean> {
-  const t0 = ctx.now();
-  let reads = 0;
-  for (;;) {
-    reads++;
-    const r = await ctx.sdk.getCurrentFilePath();
-    if (r.ok && r.value === path) {
-      if (reads > 1) {
-        ctx.log.info(
-          TAG,
-          `switch: the note was reported open after ${
-            ctx.now() - t0
-          } ms (${reads} reads)`,
-        );
-      }
-      return true;
-    }
-    if (ctx.now() - t0 >= NOTE_OPEN_WAIT_MS || reads >= 200) {
-      ctx.log.info(
-        TAG,
-        `switch: the note wasn't reported open after ${
-          ctx.now() - t0
-        } ms (${reads} reads)`,
-      );
-      return false;
-    }
-  }
-}
 
 type Shown =
   | {kind: 'written'; outcome: MarksOutcome; ticked?: number}
@@ -1492,7 +1475,7 @@ export async function chooseEntry(
   const dotSeen = penAt
     ? await waitForTapDot(ctx, w, penAt, TAP_DOT_TRIES, 'outline')
     : false;
-  const found = await scanMarks(ctx, miniTarget(w), {dots: false});
+  const found = await scanMarks(ctx, strayTarget(w), {dots: true});
   const state = found ? await loadStateOrNull(ctx, w) : null;
   if (!found || !state) {
     // Writing without them would drop the page's marks.
@@ -1507,7 +1490,10 @@ export async function chooseEntry(
     before,
     w.layout.cluePanel ? shown : undefined,
   );
-  let dotOut = penAt && dotSeen ? await removeTapDot(ctx, w, penAt) : false;
+  // The pen's dot goes, with the dots of taps let go while another ran
+  // (owner, build 1115: ten were left on a Mini after quick clue taps).
+  const strays = found.dots > 0 || (penAt !== undefined && dotSeen);
+  let dotOut = strays ? await removeTapDot(ctx, w, penAt) : false;
   let outcome: MarksOutcome | 'unchanged' = 'unchanged';
   if (!sameEntries(before, after)) {
     const revealed = new Set([
@@ -1534,6 +1520,12 @@ export async function chooseEntry(
         ),
       {keepDots: true, keepSame: true},
     );
+    if (outcome === 'done' && before.length > 0) {
+      // Taking the old frame off redrew only part of the screen (owner,
+      // build 1115: half of each frame showed): a write that removes
+      // nothing redraws it all.
+      await redrawPage(ctx, w);
+    }
   } else if (dotOut) {
     outcome = await redrawPage(ctx, w);
   }
@@ -1560,19 +1552,40 @@ function lineTarget(w: PuzzlePage): MarksTarget {
   return {...miniTarget(w), isOurs: i => isOurMark(w, i)};
 }
 
-/** Takes a pen tap's dot by a number or clue off the page (our hairline rewritten). */
+/**
+ * Where a tap's dot may be left: on a square's number or a clue's words.
+ * A dot-sized mark there counts as a tap (FINAL-TEST-PLAN), so one left
+ * behind is tidied with the next tap's.
+ */
+function tapSpots(w: PuzzlePage, at?: Point): Rect[] {
+  const r = SELECT_DOT_PX;
+  return [
+    ...(at
+      ? [{left: at.x - r, top: at.y - r, right: at.x + r, bottom: at.y + r}]
+      : []),
+    ...Object.values(w.layout.numberRects),
+    ...Object.values(w.layout.clueRects),
+  ];
+}
+
+/** Our line marks, and the tap dots on numbers and clues (not the buttons'). */
+function strayTarget(w: PuzzlePage): MarksTarget {
+  return {...miniTarget(w), buttons: tapSpots(w), dotPx: SELECT_DOT_PX};
+}
+
+/**
+ * Takes a pen tap's dot by a number or clue off the page, with any dot
+ * left on another number or clue (our hairline rewritten).
+ */
 async function removeTapDot(
   ctx: ProbeContext,
   w: PuzzlePage,
-  at: Point,
+  at?: Point,
 ): Promise<boolean> {
-  const r = SELECT_DOT_PX;
   const target: MarksTarget = {
     ...hairlineTarget(w),
-    buttons: [
-      {left: at.x - r, top: at.y - r, right: at.x + r, bottom: at.y + r},
-    ],
-    dotPx: r,
+    buttons: tapSpots(w, at),
+    dotPx: SELECT_DOT_PX,
   };
   const outcome = await writeMarks(
     ctx,
@@ -2305,7 +2318,8 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
   // Solved: the answer is printed and the ink goes (owner, 2026-12-09),
   // unless it's printed already.
   const toPrint = result.solved && read.printed < whiteCells(w.puzzle).length;
-  // The entry outlined stays until the grid is solved.
+  // The entry outlined stays until it is right (owner, build 1115: "the
+  // band stays even if the answer is correct").
   const marks = marksFor(
     w.puzzle,
     w.layout,
@@ -2313,7 +2327,9 @@ export async function checkPuzzle(ctx: ProbeContext): Promise<string> {
     revealed,
     onShow,
     ticks?.ticked,
-    result.solved ? [] : outlinedFrom(w.puzzle, w.layout, onPage?.ours ?? []),
+    outlinedFrom(w.puzzle, w.layout, onPage?.ours ?? []).filter(
+      id => result.entries[id] !== 'right',
+    ),
   );
   // Without a read of the page, writing would forget the owner's ticks.
   let printed: MarksOutcome | 'not tried' | null = null;

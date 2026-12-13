@@ -3,6 +3,8 @@ import {
   existingGameNote,
   MAKE_FROM_A_NOTE,
   openItYourself,
+  recentGameNote,
+  shiftDate,
   type GameNoteKey,
 } from '../../src/app/notes';
 import {fail, fakeSdk, ok, testContext} from '../helpers/fakes';
@@ -102,6 +104,75 @@ describe('createGameNote', () => {
     expect(r).toEqual({
       message: expect.stringMatching(/^Couldn't create the note/),
     });
+  });
+});
+
+describe('from a PDF: a recent game note opened first (owner, build 1115)', () => {
+  /** createNote answers 102 until a note is reported open. */
+  function fromPdf(notes: string[]) {
+    let open = '/storage/emulated/0/Document/manual.pdf';
+    const createNote = jest.fn(async (_p: {notePath: string}) =>
+      open.endsWith('.note') ? ok(undefined) : fail(102, 'not allowed'),
+    );
+    const sdk = fakeSdk({
+      createNote,
+      getCurrentFilePath: async () => ok(open),
+      openNote: jest.fn(async (path: string) => {
+        open = path;
+        return ok(undefined);
+      }),
+    });
+    const ctx = testContext(sdk);
+    for (const n of notes) {
+      (ctx.files as any).written.set(n, '');
+    }
+    return {ctx, sdk, createNote};
+  }
+  const wordleDaysAgo = (n: number) =>
+    `${ROOT}/Document/Games/Daily Puzzles/${shiftDate(
+      '2026-12-08',
+      -n,
+    )}/Wordle.note`;
+
+  it('opens the newest game note of the last two weeks, then makes the new one', async () => {
+    const {ctx, sdk, createNote} = fromPdf([
+      wordleDaysAgo(9),
+      wordleDaysAgo(3),
+    ]);
+    expect(await createGameNote(ctx, KEY, TEMPLATE)).toEqual({path: DAY});
+    expect(sdk.closePluginView).toHaveBeenCalled();
+    expect(sdk.openNote).toHaveBeenCalledWith(wordleDaysAgo(3), 0);
+    expect(createNote.mock.calls.map(c => c[0].notePath)).toEqual([DAY, DAY]);
+    const log = ctx.lines().join('\n');
+    expect(log).toMatch(
+      /opening a game note first.*"game":"Wordle","daysBack":3/,
+    );
+    expect(log).not.toContain('manual');
+    expect(log).not.toContain(wordleDaysAgo(3));
+  });
+
+  it('finds notes made in the day folders of builds 1099–1105 too', async () => {
+    const {ctx, sdk} = fromPdf([`${ROOT}/Document/Games/2026-12-01/Mini.note`]);
+    expect(await createGameNote(ctx, KEY, TEMPLATE)).toEqual({path: DAY});
+    expect(sdk.openNote).toHaveBeenCalledWith(
+      `${ROOT}/Document/Games/2026-12-01/Mini.note`,
+      0,
+    );
+  });
+
+  it('says to open a note first when there is none from the last two weeks', async () => {
+    const {ctx, sdk} = fromPdf([wordleDaysAgo(15)]);
+    expect(await createGameNote(ctx, KEY, TEMPLATE)).toEqual({
+      message: MAKE_FROM_A_NOTE,
+    });
+    expect(sdk.openNote).not.toHaveBeenCalled();
+    expect(await recentGameNote(ctx, '2026-12-08')).toBeNull();
+  });
+
+  it('counts dates across months', () => {
+    expect(shiftDate('2026-12-01', -1)).toBe('2026-11-30');
+    expect(shiftDate('2026-03-01', -1)).toBe('2026-02-28');
+    expect(shiftDate('2026-01-01', -1)).toBe('2025-12-31');
   });
 });
 

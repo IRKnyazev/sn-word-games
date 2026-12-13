@@ -150,7 +150,7 @@ leave out, next to what the Manta does.
 | `canHandwrite` | "Whether the current view supports EMR handwriting." | `false` while the plugin menu is up; error 118 in the file manager's New Folder screen; still `true` when the tap is on the floating toolbar. Treat anything but `true` as "not on the page". |
 | `createNote` | Four parameters. | Exactly those four keys. Only works while a note is open in the editor: 102 from the document reader and from Settings. 1202 if the note exists. Works in `Document/` folders. |
 | Template names | Nothing. | `getNotePageTemplate` gives `user_<file name>` for a custom PNG template. |
-| `hasPermission` | "0 = not granted, 1 = granted." | Treat 1 and 2 as granted. On the first install it answered 1 with no prompt; after an update permissions were reset. |
+| `hasPermission` | "0 = not granted, 1 = granted." | Treat 1 and 2 as granted. On the first install it answered 1 with no prompt. One update reset permissions (M3.3); a later one kept them (build 1115). Uninstalling resets them. |
 | `requestPermission` | Returns -1/0/1/2. | Right. The prompt only shows with the plugin view open: from a page button it waited 2.5 minutes. |
 | `registerButton(type, appTypes, button)` | `appTypes` 'NOTE' or 'DOC'. | 'DOC' is the document reader (PDF, EPUB). Our `PluginConfig.json` lists only `NOTE` in `supportTypes`, and the button still shows in documents. |
 | `showRattaDialog(tip, leftBtnTxt, rightBtnTxt, isSuccess)` | Resolves a boolean. | Right button = `true` (black, highlighted), left = `false`. `('OK', '')` gives one OK button. It stays up until tapped. Unicode bold letters show; a combining underline came out uneven; the font isn't fixed-width. |
@@ -682,7 +682,9 @@ redraw: it drops unsaved ink.
   opens (we ask for file and network access on every toolbar press, if
   missing). From a page button, don't ask: say "open the plugin" in a dialog.
 - One prompt at a time: share a pending request between callers.
-- **An update resets permissions**, network included.
+- **An update may reset permissions**, network included: one did (M3.3), a
+  later one didn't (owner, build 1115). Uninstalling resets them. Check
+  before each use either way.
 
 **Folders:**
 

@@ -15,6 +15,7 @@ import {
   miniLayout,
   planMidiPanel,
   revealedLetterRect,
+  themeRect,
 } from '../../src/layout/mini';
 import {buildGridPuzzle} from '../../src/model/grid';
 import {FeedError, parseMiniFeed} from '../../src/nyt/mini';
@@ -103,6 +104,114 @@ describe("Today's Midi", () => {
     });
     expect(puzzleIdFromPath(NOTE)).toBe(ID);
     expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+  });
+
+  it('reopens its note without laying the list in again (owner, build 1115: the marks doubled)', async () => {
+    const {ctx, sdk, files} = setup({
+      getCurrentFilePath: async () => ok(NOTE),
+    });
+    files.written.set(NOTE, '');
+    const msg = await startTodaysMidi(ctx);
+    expect(sdk.createNote).not.toHaveBeenCalled();
+    expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+    expect(msg).toBe(
+      'The Midi · Sunday, November 29, 2026: write your answers, then tap CHECK.',
+    );
+    expect(sdk.getElements).not.toHaveBeenCalled();
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+  });
+
+  describe("the theme's picture (owner, build 1115; invented)", () => {
+    const PIC = 'https://static01.nyt.com/sp-media/0123456789abcdef';
+    const w = MIDI_DEF.rows[0].length;
+    const h = MIDI_DEF.rows.length;
+    const themedFeed = () => {
+      const f = feedFrom(MIDI_DEF, DATE);
+      f.title = 'Invented Theme';
+      f.assets = [{uri: PIC}];
+      f.body[0].board = `<svg viewBox="0 0 ${w * 50 + 6} ${h * 50 + 6}"></svg>`;
+      f.body[0].overlays = {beforeStart: 1};
+      return f;
+    };
+    function themed(status = 200) {
+      let open = '/storage/emulated/0/Note/Other.note';
+      const fetch: Fetcher = async url => ({
+        status: 200,
+        contentType: 'application/json',
+        url,
+        text: async () => JSON.stringify(themedFeed()),
+      });
+      const sdk = fakeSdk({
+        getPluginDirPath: async () => ok(PRIVATE),
+        getCurrentFilePath: async () => ok(open),
+        openNote: jest.fn(async (path: string) => {
+          open = path;
+          return ok(undefined);
+        }),
+      });
+      const ctx = testContext(sdk, {fetch});
+      const files = ctx.files as any;
+      files.download = jest.fn(async (_u: string, to: string) => {
+        files.written.set(to, 'png');
+        return {status, bytes: status === 200 ? 40_000 : 0};
+      });
+      return {ctx, sdk, files};
+    }
+
+    it('downloads it once and lays it over the grid of a new note, keeping its address out of the log', async () => {
+      const {ctx, sdk, files} = themed();
+      const msg = await startTodaysMidi(ctx);
+      expect(msg).toMatch(/write your answers, then tap CHECK\.$/);
+      expect(files.download).toHaveBeenCalledWith(
+        PIC,
+        expect.stringMatching(
+          /\/MyStyle\/SupernotePuzzles\/theme-[0-9a-f]{10}\.png\.part$/,
+        ),
+        expect.any(Number),
+      );
+      const [[path, rect]] = (
+        sdk.createPictureElement as jest.Mock
+      ).mock.calls.filter(([p]) => /\/theme-/.test(p));
+      expect(path).toMatch(/\/theme-[0-9a-f]{10}\.png$/);
+      const p = buildGridPuzzle(parseMiniFeed(themedFeed(), 'midi'));
+      expect(rect).toEqual(themeRect(miniLayout(p), p));
+      expect(ctx.lines().join('\n')).toMatch(/theme picture.*"placed":true/);
+      const log = ctx.lines().join('\n');
+      expect(log).not.toContain('sp-media');
+      expect(log).not.toContain('0123456789abcdef');
+      expect(log).not.toContain('Invented Theme');
+    });
+
+    it("prints the theme's name under the title", async () => {
+      const p = buildGridPuzzle(parseMiniFeed(themedFeed(), 'midi'));
+      expect(
+        miniLayout(p).page.shapes.some(
+          sh =>
+            sh.kind === 'text' && sh.text.startsWith('Theme: Invented Theme ·'),
+        ),
+      ).toBe(true);
+    });
+
+    it("makes the game all the same when the picture can't be had, and doesn't place it on a reopen", async () => {
+      const {ctx, sdk, files} = themed(404);
+      expect(await startTodaysMidi(ctx)).toMatch(/tap CHECK\.$/);
+      expect(ctx.lines().join('\n')).toMatch(
+        /theme picture: not downloaded.*404/,
+      );
+      expect(
+        [...files.written.keys()].some((k: string) => /theme-/.test(k)),
+      ).toBe(false);
+      (files.download as jest.Mock).mockClear();
+      files.written.set(NOTE, '');
+      await startTodaysMidi(ctx);
+      expect(files.download).not.toHaveBeenCalled();
+      expect(
+        (sdk.createPictureElement as jest.Mock).mock.calls.filter(([p]) =>
+          /\/theme-/.test(p),
+        ),
+      ).toEqual([]);
+    });
   });
 
   it('never logs clue text or answers', async () => {
@@ -557,7 +666,8 @@ describe('switching the Midi clue list (one list at a time)', () => {
           ),
       ).length;
     };
-    const linesOf = (id: string) => clueStrikes(layout.cluePanel!)[id];
+    const linesOf = (id: string) =>
+      clueStrikes(layout.cluePanel!.clueLines)[id];
     /** The grey lines through a clue: one per printed line when ticked. */
     const struck = (els: ElementLike[], id: string) =>
       els.filter(

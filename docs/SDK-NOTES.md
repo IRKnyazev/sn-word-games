@@ -233,6 +233,10 @@ From the M0 probe (`docs/M0-RESULTS.md`):
 - Also requested at runtime: `PluginManager.hasPermission(p)` → 0 no, 1 once,
   2 always; `requestPermission(p, desc?)` → -1 dismissed, 0 refused, 1 once,
   2 always. Treat 1 and 2 as granted. INTERNET too, before the first socket.
+- Kept or reset on update: an update in M3.3 reset them; the update to
+  build 1115 (Chauvet 3.31.45) kept them, and uninstalling then installing
+  reset them (owner's test S1, 2026-12-13). The code asks whenever one is
+  missing, so either is handled.
 - Gated folders: `Document`, `EXPORT`, `INBOX`, `MyStyle`, `Note`,
   `SCREENSHOT`. The plugin's own folder (`getPluginDirPath()`) isn't.
 - No text-file write in the SDK (`FileUtils` can copy, rename, delete, list).

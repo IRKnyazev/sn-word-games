@@ -1,6 +1,5 @@
 /** The Puzzles menu: what each button does and the permissions it needs. */
 import {openPuzzlesFolder} from '../app/folder';
-import {checkGame} from '../app/games';
 import {startTodaysMinuteCryptic} from '../app/mc';
 import {startTodaysMidi, startTodaysMini} from '../app/today';
 import {forgetToken, importToken} from '../app/token';
@@ -13,8 +12,6 @@ export interface MenuAction {
   id: string;
   section: string;
   label: string;
-  /** Close the plugin view before running (the page must be visible / like the real flow). */
-  closesView?: boolean;
   needs: Permission[];
   run: (ctx: ProbeContext) => Promise<string>;
   /** Log the returned text (default true; see RunOptions). */
@@ -23,7 +20,8 @@ export interface MenuAction {
 
 /**
  * Play and Setup only (owner, 2026-12-08: the P1–P11 test screens and the
- * sample Mini are gone). "Write log now" and "Show log" sit under the list.
+ * sample Mini are gone; build 1115: CHECK this puzzle too, the page's own
+ * CHECK does it). "Write log now" and "Show log" sit under the list.
  */
 export function menuActions(): MenuAction[] {
   const R = PERMISSION.read;
@@ -56,15 +54,6 @@ export function menuActions(): MenuAction[] {
       label: "Today's Minute Cryptic",
       needs: play,
       run: startTodaysMinuteCryptic,
-    },
-    {
-      id: 'minicheck',
-      section: 'Play',
-      label: 'CHECK this puzzle',
-      closesView: true,
-      needs: [R],
-      run: checkGame,
-      logSummary: false,
     },
     {
       id: 'folder',
@@ -101,18 +90,11 @@ export async function runAction(
       summary: `Busy with ${ctx.state.busy?.name}. Try again in a moment.`,
     };
   }
-  if (action.closesView) {
-    await ctx.sdk.closePluginView();
-  }
-  const result = await runProbe(
+  return runProbe(
     ctx,
     `${action.section}: ${action.label}`,
     action.needs,
     () => action.run(ctx),
     {logSummary: action.logSummary},
   );
-  if (action.closesView) {
-    await ctx.sdk.showDialog(result.summary, result.ok);
-  }
-  return result;
 }
