@@ -25,6 +25,8 @@ export interface GlyphSetSpec {
 export const GLYPH_SETS: GlyphSetSpec[] = [
   ...[24, 26, 28, 32, 48].map(size => ({weight: 400 as const, size})),
   ...[24, 28, 32, 38, 44, 52].map(size => ({weight: 700 as const, size})),
+  // The daily Crossword's square numbers in Sunday's smaller squares.
+  {weight: 700, size: 20, chars: '0123456789'},
   {weight: 600, size: 128, chars: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'},
 ];
 

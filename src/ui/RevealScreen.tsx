@@ -10,7 +10,8 @@ import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {recordReveal, revealSquares, tidyTapMarks} from '../app/mini';
 import type {ProbeContext} from '../probes/context';
 import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
-import {loadPuzzle} from '../puzzles/repository';
+import {kindName} from '../nyt/mini';
+import {loadPuzzle, parseNytId} from '../puzzles/repository';
 import {PUZZLES} from '../puzzles/sample';
 import {runProbe} from '../probes/runner';
 import {setRoute} from './route';
@@ -139,7 +140,7 @@ export function RevealScreen({
     [puzzle],
   );
 
-  const label = puzzleId.startsWith('nyt-midi-') ? 'Midi' : 'Mini';
+  const label = kindName(parseNytId(puzzleId)?.kind ?? 'mini');
   const close = async (drawMarks: boolean) => {
     if (!ctx) {
       setRoute({screen: 'menu'});

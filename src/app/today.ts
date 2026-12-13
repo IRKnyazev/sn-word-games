@@ -8,6 +8,7 @@
  * Never logs clues or answers: only sizes, timings and statuses.
  */
 import {GLYPH_SETS} from '../assets/glyphs.generated';
+import {cluePageLayouts} from '../layout/clues';
 import {
   MIDI_LAYOUT_VERSION,
   miniCluesFit,
@@ -37,8 +38,8 @@ import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
 import {localDate, templateDir} from '../sdk/paths';
-import {describe} from '../sdk/result';
-import {resetState, switchClues} from './mini';
+import {describe, insertSucceeded} from '../sdk/result';
+import {puzzleIdFromTemplate, resetState, switchClues} from './mini';
 import {placeThemePicture} from './theme';
 import {
   createGameNote,
@@ -112,6 +113,97 @@ async function drawTemplate(
     grid: `${puzzle.width}×${puzzle.height}`,
   });
   return path;
+}
+
+/**
+ * A Crossword's clue pages, drawn and saved as templates, in order. Named
+ * by date and page ("xwclues-<date>-p1-<sha>"), so no page of them is taken
+ * for the puzzle's own.
+ */
+async function drawCluePages(
+  ctx: ProbeContext,
+  puzzle: GridPuzzle,
+): Promise<string[]> {
+  const t0 = ctx.now();
+  glyphs ??= new GlyphLibrary(GLYPH_SETS);
+  const root = ctx.files.externalRoot;
+  const date = puzzleDate(puzzle.id) ?? 'x';
+  const paths: string[] = [];
+  const pages = cluePageLayouts(puzzle);
+  for (let k = 0; k < pages.length; k++) {
+    const canvas = renderLayout(pages[k], glyphs);
+    ctx.state.heartbeat(ctx.now());
+    const png = encodeGreyAsRgbPng(
+      canvas.pixels,
+      canvas.width,
+      canvas.height,
+      canvas.changed,
+    );
+    ctx.state.heartbeat(ctx.now());
+    const path = `${templateDir(root)}/xwclues-${date}-p${k + 1}-${contentId10(
+      png,
+    )}.png`;
+    if (!(await ctx.files.exists(path))) {
+      await ctx.files.writeBase64(path, encodeBase64(png));
+    }
+    paths.push(path);
+  }
+  ctx.log.info(TAG, 'clue pages drawn', {
+    pages: paths.length,
+    ms: ctx.now() - t0,
+  });
+  return paths;
+}
+
+/**
+ * Adds the clue pages after the grid page of a note just made (before it
+ * is opened). Returns how many went in.
+ */
+async function addCluePages(
+  ctx: ProbeContext,
+  notePath: string,
+  paths: readonly string[],
+): Promise<number> {
+  for (let k = 0; k < paths.length; k++) {
+    const r = await ctx.sdk.insertNotePage({
+      notePath,
+      page: k + 1,
+      template: paths[k],
+    });
+    if (!insertSucceeded(r)) {
+      // The code only: a message could name the note.
+      ctx.log.warn(TAG, 'clue page not added', {
+        page: k + 1,
+        code: r.ok ? String(r.value) : r.code ?? '-',
+      });
+      return k;
+    }
+  }
+  ctx.log.info(TAG, 'clue pages added', {pages: paths.length});
+  return paths.length;
+}
+
+/**
+ * Which page of a Crossword's note is its grid: found by its template, as
+ * where an added page goes isn't documented. The first page if unknown.
+ */
+async function gridPageOf(
+  ctx: ProbeContext,
+  notePath: string,
+  id: string,
+): Promise<number> {
+  const total = await ctx.sdk.getNoteTotalPageNum(notePath);
+  const n = total.ok ? Math.min(Number(total.value) || 0, 8) : 0;
+  for (let i = 0; i < n; i++) {
+    const t = await ctx.sdk.getNotePageTemplate(notePath, i);
+    const name = t.ok ? (t.value as {name?: unknown} | null)?.name : null;
+    if (puzzleIdFromTemplate(name) === id) {
+      ctx.log.info(TAG, 'grid page', {page: i, pages: n});
+      return i;
+    }
+  }
+  ctx.log.info(TAG, 'grid page not found by template', {pages: n});
+  return 0;
 }
 
 interface Current {
@@ -200,7 +292,8 @@ async function currentPuzzle(
       );
       return feedErrorMessage(e, kind);
     }
-    const date = fresh.id.replace(/^nyt-(midi-)?/, '');
+    // The NYT's date for it ("nyt-daily-2026-12-13" → 2026-12-13).
+    const date = puzzleDate(fresh.id) ?? fresh.id.slice(-10);
     const today = localDate(ctx.date());
     let note: string | undefined;
     if (date < today) {
@@ -292,6 +385,15 @@ export function startTodaysMini(ctx: ProbeContext): Promise<string> {
 /** Puzzles → Play → Today's Midi. Returns the text for the dialog. */
 export function startTodaysMidi(ctx: ProbeContext): Promise<string> {
   return startToday(ctx, 'midi');
+}
+
+/**
+ * Puzzles → Play → Today's Crossword (owner, 2026-12-13): the NYT's daily
+ * crossword, a grid page and its clue pages. Returns the text for the
+ * dialog.
+ */
+export function startTodaysCrossword(ctx: ProbeContext): Promise<string> {
+  return startToday(ctx, 'daily');
 }
 
 async function startToday(ctx: ProbeContext, kind: GridKind): Promise<string> {
@@ -389,6 +491,8 @@ async function playPuzzle(
   };
   let notePath = await existingGameNote(ctx, key);
   const made = notePath === null;
+  /** Clue pages that couldn't be added (the Crossword). */
+  let cluesMissing = false;
   if (notePath !== null) {
     ctx.log.info(TAG, 'note exists, reopening');
   } else {
@@ -405,9 +509,15 @@ async function playPuzzle(
     }
     notePath = created.path;
     await resetState(ctx, puzzle.id, notePath);
+    if (puzzle.kind === 'daily') {
+      const pages = await drawCluePages(ctx, puzzle);
+      cluesMissing = (await addCluePages(ctx, notePath, pages)) < pages.length;
+    }
   }
+  const gridPage =
+    puzzle.kind === 'daily' ? await gridPageOf(ctx, notePath, puzzle.id) : 0;
   await ctx.sdk.closePluginView();
-  const opened = await ctx.sdk.openNote(notePath, 0);
+  const opened = await ctx.sdk.openNote(notePath, gridPage);
   ctx.log.info(TAG, `openNote ${describe(opened)}`);
   let lead = note ? `${note}\n` : '';
   if (opened.ok && puzzle.kind === 'midi' && made) {
@@ -431,9 +541,15 @@ async function playPuzzle(
   }
   if (opened.ok && made && puzzle.overlay) {
     // The theme's picture over the grid, after the clues (best-effort).
-    await placeThemePicture(ctx, puzzle, notePath);
+    await placeThemePicture(ctx, puzzle, notePath, gridPage);
   }
+  const clues =
+    puzzle.kind !== 'daily'
+      ? ''
+      : cluesMissing
+      ? " The clue pages couldn't be added: tap a square's number to see its clues."
+      : ' The clues are on the next page.';
   return opened.ok
-    ? `${lead}${puzzle.title}: write your answers, then tap CHECK.`
+    ? `${lead}${puzzle.title}: write your answers, then tap CHECK.${clues}`
     : await sayOverNote(ctx, openItYourself(notePath, root));
 }

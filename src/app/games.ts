@@ -94,9 +94,13 @@ export function isMidiNotePath(path: string): boolean {
   return gameNoteOf(path)?.game === 'Midi';
 }
 
-async function isMidiOpen(ctx: ProbeContext): Promise<boolean> {
+/** Which crossword is open, by its note's name (for the log). */
+async function crosswordOpen(
+  ctx: ProbeContext,
+): Promise<'Mini' | 'Midi' | 'Crossword'> {
   const path = await ctx.sdk.getCurrentFilePath();
-  return path.ok && isMidiNotePath(path.value);
+  const game = path.ok ? gameNoteOf(path.value)?.game : null;
+  return game === 'Midi' || game === 'Crossword' ? game : 'Mini';
 }
 
 /**
@@ -120,7 +124,7 @@ export async function runCheck(ctx: ProbeContext): Promise<RunResult> {
       )
     : runProbe(
         ctx,
-        `${(await isMidiOpen(ctx)) ? 'Midi' : 'Mini'} CHECK`,
+        `${await crosswordOpen(ctx)} CHECK`,
         [PERMISSION.read],
         () => checkPuzzle(ctx),
         {ask: false},

@@ -24,7 +24,8 @@ instead of REVEAL, and shows the word when the guesses run out
 (W9–W10, W13); CHECK this puzzle is gone from the menu. *New since
 build 1117:* Another day in the menu: tap the date for a calendar, then
 play that day's Mini, Midi or Wordle (S7); the theme picture is darker
-(D10).
+(D10). *New since build 1118:* the NYT daily Crossword (K1–K9), also
+under Another day.
 
 ---
 
@@ -34,8 +35,8 @@ play that day's Mini, Midi or Wordle (S7); the theme picture is darker
   tap Puzzles.
   *Expect:* it asks for file access and network access only if they're
   missing (you found an update keeps them, and uninstalling resets
-  them). The menu shows Play (Today's Mini, Midi, Wordle, Minute Cryptic,
-  Open puzzles folder), Setup (Import NYT token, Forget NYT token), Show
+  them). The menu shows Play (Today's Mini, Midi, Crossword, Wordle,
+  Minute Cryptic, Open puzzles folder), Setup (Import NYT token, Forget NYT token), Show
   log and Write log now (*changed:* no CHECK this puzzle; *new:* Another
   day, under Setup).
 - **S2. Refuse a permission.** If you're willing: refuse network access,
@@ -58,7 +59,7 @@ play that day's Mini, Midi or Wordle (S7); the theme picture is darker
   it couldn't, Write log now (the `folder` line says what the device
   answered).
 - **S7. Another day (new).** Under Setup: the date (yesterday at first)
-  and Mini, Midi and Wordle buttons. Tap the date.
+  and Mini, Midi, Crossword and Wordle buttons. Tap the date.
   *Expect:* a calendar over the menu: the month, « Year, ‹ Month,
   Month ›, Year », the days in weeks from Sunday, today outlined, the
   date chosen in black, days after today greyed and not tappable.
@@ -240,6 +241,51 @@ Do P1–P4 for each game the first time today, online.
   its number; each grey square a light grey fill. Writing and CHECK work
   in them as in any square. The log's "today's Midi is …" line counts
   them (`circled`, `shaded`).
+
+## K. The Crossword (new)
+
+The NYT's daily crossword: 15×15 on weekdays, 21×21 on Sundays. A grid
+page, then one clue page (Sunday: one or two). Puzzles with a square of
+more than one letter (some Thursdays) aren't playable yet.
+
+- **K1. Today's Crossword.** Tap it (a Sunday is the bigger test).
+  *Expect:* within a few seconds the note opens on the grid page, in
+  `Document/Games/Daily Puzzles/<today>/Crossword.note`: the title, the
+  grid as wide as the page (weekday squares about 10 mm, Sunday's about
+  7 mm with smaller numbers), "The clues are on the next page…", REVEAL
+  and CHECK. The dialog ends "The clues are on the next page." This is
+  the first use of adding pages to a note: if the dialog says the clue
+  pages couldn't be added, or the note opens on a clue page, Write log
+  now (`clue page not added` has the device's code; `grid page` says
+  where the grid was).
+- **K2. The clue page.** Swipe or tap to the next page.
+  *Expect:* "Across" then "Down" in three columns, a box before each
+  clue, the title at the top and "Clues" (Sunday: "Clues 1 of 2") at the
+  right. Text fits its column, nothing cut off at the bottom. Tick boxes
+  with the pen: they stay as ink (no grey lines on this page). Dots or
+  taps here do nothing.
+- **K3. Numbers.** On the grid, tap a square's number.
+  *Expect:* as M8: the band, then a dialog with its clue(s). On Sunday's
+  small squares, say whether the number is easy to hit and whether
+  writing a letter ever brings up a clue by mistake.
+- **K4. Writing room.** Write a few answers, Sunday too.
+  *Expect:* letters fit the squares under the numbers. Tell me if the
+  squares feel too small.
+- **K5. CHECK** with a few right and one wrong.
+  *Expect:* as M1 ("Is this what you wrote?" a 15- or 21-wide grid),
+  then crosses and slashes. Say how long it takes on Sunday (the log's
+  CHECK line has the time).
+- **K6. Reading ahead.** Fill a good part of the grid at your pace, then
+  CHECK.
+  *Expect:* the pen never lags; CHECK takes seconds.
+- **K7. REVEAL** a square and an entry.
+  *Expect:* as M4; the REVEAL screen says Crossword and lists every clue.
+- **K8. Again, and another day.** Tap Today's Crossword again; then
+  Another day → a weekday → Crossword.
+  *Expect:* the same note reopens (no second clue page); the other day's
+  note is made in its own folder.
+- **K9. From a PDF**, tap Today's Crossword when it isn't made yet.
+  *Expect:* as P4.
 
 ## W. Wordle
 

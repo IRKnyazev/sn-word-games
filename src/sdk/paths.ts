@@ -14,11 +14,17 @@ export function noteDir(root = EXTERNAL_ROOT): string {
 }
 
 /** The games a note can be (and its file name in a day's folder). */
-export type GameNoteName = 'Mini' | 'Midi' | 'Wordle' | 'Minute Cryptic';
+export type GameNoteName =
+  | 'Mini'
+  | 'Midi'
+  | 'Crossword'
+  | 'Wordle'
+  | 'Minute Cryptic';
 
 const GAME_NAMES: readonly GameNoteName[] = [
   'Mini',
   'Midi',
+  'Crossword',
   'Wordle',
   'Minute Cryptic',
 ];
@@ -89,7 +95,7 @@ export function gameNoteOf(
 ): {game: GameNoteName; key: string; old: boolean} | null {
   const p = path ?? '';
   const day =
-    /\/Document\/Games\/(?:Daily Puzzles\/)?(\d{4}-\d{2}-\d{2})\/(Mini|Midi|Wordle|Minute Cryptic)\.note$/i.exec(
+    /\/Document\/Games\/(?:Daily Puzzles\/)?(\d{4}-\d{2}-\d{2})\/(Mini|Midi|Crossword|Wordle|Minute Cryptic)\.note$/i.exec(
       p,
     );
   if (day) {
@@ -97,7 +103,7 @@ export function gameNoteOf(
     return game ? {game, key: day[1], old: false} : null;
   }
   const old =
-    /\/Note\/SupernotePuzzles\/(Mini|Midi|Wordle|Minute Cryptic) - ([A-Za-z0-9_-]+)\.note$/i.exec(
+    /\/Note\/SupernotePuzzles\/(Mini|Midi|Crossword|Wordle|Minute Cryptic) - ([A-Za-z0-9_-]+)\.note$/i.exec(
       p,
     );
   const game = old ? canonicalGame(old[1]) : null;

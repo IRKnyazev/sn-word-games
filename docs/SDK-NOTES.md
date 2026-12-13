@@ -131,7 +131,11 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   8-bit RGB). 1202 if the note exists. Only works with a note open in the
   editor (102 from Settings).
 - `insertNotePage({notePath, page, template})` — Ink2Task passes the same
-  absolute PNG path.
+  absolute PNG path. Used from build 1119 for the Crossword's clue pages
+  (`page: 1`, `2` on a note just made, before it is opened); whether the
+  index is where the page lands, and whether it works on a note that
+  isn't open, is checked on the device (the log's `clue pages added` and
+  `grid page`).
 - A template is not an element: a blank page has no elements, and the
   background can't be changed after creation.
 - `getNotePageTemplate(path, page)` → `{name, md5}`.

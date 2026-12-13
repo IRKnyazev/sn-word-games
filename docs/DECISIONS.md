@@ -5,6 +5,37 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-13 — The NYT daily Crossword: a grid page and clue pages
+
+Evidence: the owner asked ("AND the crossword puzzle needs to be
+implemented!!!") and chose the layout and Sunday when asked. The daily
+feed comes by date with the Mini's header, no token: the same v6 shape
+(15×15 with about 70 clues; Sunday 21×21 with 140).
+
+- **Decision:** a third grid kind, `daily`, played by the Mini's engine
+  (feed, CHECK, REVEAL, number taps, band, printed answers). Its note,
+  `Crossword.note` in the day's folder, has a grid page and clue pages.
+  - Grid page: the grid as wide as fits (1720 px: 114 px squares for
+    15×15, 81 px for 21×21; numbers 24 px, 20 px in squares under
+    100 px), REVEAL and CHECK, a line saying where the clues are.
+  - Clue pages: Across then Down through three columns, a box before
+    each clue; the largest of three sizes that fits one page (two for a
+    grid over 300 squares).
+  - The clue pages go in with `insertNotePage` before the note is
+    opened. As where an added page lands isn't documented, the grid page
+    is found by its template and opened.
+  - A clue page's template is named by date (`xwclues-<date>-p1-…`), so
+    it is never taken for the puzzle's page: CHECK's and REVEAL's spots
+    and taps there do nothing.
+- **Not yet:** ticks on the clue pages stay as ink (the Midi's grey lines
+  would need CHECK to read another page); squares with more than one
+  letter (some Thursdays) are refused as on the Mini.
+- **Found by a test:** today's-puzzle code took the date from the id by
+  stripping "nyt-" and "midi-", which gave "daily-2026-…" for the
+  Crossword. It now uses `puzzleDate`.
+- **Rejected:** a one-page Midi-style panel (the owner chose the clue
+  page); weekdays first.
+
 ## 2026-12-13 — Another day: a calendar; darker theme picture
 
 Evidence: build 1117 on the owner's Manta: the handbags showed ("they

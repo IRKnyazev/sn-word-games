@@ -26,16 +26,19 @@ import {
   type ThemePicture,
 } from '../model/grid';
 
-/** Largest grid side each kind may have (the Midi measured 10×9). */
-const MAX_SIDE: Record<GridKind, number> = {mini: 9, midi: 15};
+/**
+ * Largest grid side each kind may have (the Midi measured 10×9; the daily
+ * Crossword is 15×15, 21×21 on Sundays, a few days a year 22 or 23 wide).
+ */
+const MAX_SIDE: Record<GridKind, number> = {mini: 9, midi: 15, daily: 25};
 
 /** "nyt-YYYY-MM-DD" for a Mini, "nyt-midi-YYYY-MM-DD" for a Midi. */
 export function nytPuzzleId(date: string, kind: GridKind = 'mini'): string {
   return kind === 'mini' ? `nyt-${date}` : `nyt-${kind}-${date}`;
 }
 
-export function kindName(kind: GridKind): 'Mini' | 'Midi' {
-  return kind === 'midi' ? 'Midi' : 'Mini';
+export function kindName(kind: GridKind): 'Mini' | 'Midi' | 'Crossword' {
+  return kind === 'midi' ? 'Midi' : kind === 'daily' ? 'Crossword' : 'Mini';
 }
 
 /** The date an NYT puzzle id names ("nyt-midi-2026-12-08" → 2026-12-08). */

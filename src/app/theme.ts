@@ -37,11 +37,12 @@ export function themeFile(root: string, uri: string): string {
   return `${templateDir(root)}/theme-${contentId10(bytes)}.png`;
 }
 
-/** Places the theme picture on the first page of `notePath`, once it is open. */
+/** Places the theme picture on the grid page of `notePath`, once it is open. */
 export async function placeThemePicture(
   ctx: ProbeContext,
   p: GridPuzzle,
   notePath: string,
+  page = 0,
 ): Promise<ThemeOutcome> {
   const o = p.overlay;
   if (!o) {
@@ -94,7 +95,7 @@ export async function placeThemePicture(
     }
     layers.push(el.value);
   }
-  const put = await ctx.sdk.insertPageElements(layers, 0);
+  const put = await ctx.sdk.insertPageElements(layers, page);
   ctx.log.info(TAG, 'theme picture', {
     placed: put.ok,
     layers: layers.length,

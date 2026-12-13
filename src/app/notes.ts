@@ -94,6 +94,7 @@ export async function waitForNote(
 const GAMES: readonly GameNoteName[] = [
   'Mini',
   'Midi',
+  'Crossword',
   'Wordle',
   'Minute Cryptic',
 ];

@@ -11,7 +11,7 @@ import type {ProbeContext} from '../probes/context';
 import {PUZZLES} from './sample';
 import {clearWordListCache} from './wordlist';
 
-const NYT_ID = /^nyt-(?:(midi)-)?(\d{4}-\d{2}-\d{2})$/;
+const NYT_ID = /^nyt-(?:(midi|daily)-)?(\d{4}-\d{2}-\d{2})$/;
 
 export function nytId(date: string, kind: GridKind = 'mini'): string {
   return nytPuzzleId(date, kind);
@@ -20,7 +20,9 @@ export function nytId(date: string, kind: GridKind = 'mini'): string {
 /** The date and kind an NYT puzzle id names, or null. */
 export function parseNytId(id: string): {date: string; kind: GridKind} | null {
   const m = NYT_ID.exec(id);
-  return m ? {date: m[2], kind: m[1] === 'midi' ? 'midi' : 'mini'} : null;
+  return m
+    ? {date: m[2], kind: m[1] === 'midi' || m[1] === 'daily' ? m[1] : 'mini'}
+    : null;
 }
 
 export function feedFile(

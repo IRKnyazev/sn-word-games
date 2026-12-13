@@ -1,9 +1,15 @@
 /** The Puzzles menu: what each button does and the permissions it needs. */
 import {openPuzzlesFolder} from '../app/folder';
 import {startTodaysMinuteCryptic} from '../app/mc';
-import {startEarlier, startTodaysMidi, startTodaysMini} from '../app/today';
+import {
+  startEarlier,
+  startTodaysCrossword,
+  startTodaysMidi,
+  startTodaysMini,
+} from '../app/today';
 import {forgetToken, importToken} from '../app/token';
 import {startEarlierWordle, startTodaysWordle} from '../app/wordle';
+import {kindName} from '../nyt/mini';
 import {PERMISSION, type Permission} from '../sdk/types';
 import type {ProbeContext} from './context';
 import {runProbe, type RunResult} from './runner';
@@ -40,6 +46,13 @@ export function menuActions(): MenuAction[] {
       label: "Today's Midi",
       needs: play,
       run: startTodaysMidi,
+    },
+    {
+      id: 'crossword',
+      section: 'Play',
+      label: "Today's Crossword",
+      needs: play,
+      run: startTodaysCrossword,
     },
     {
       id: 'wordle',
@@ -88,10 +101,10 @@ export function earlierActions(date: string): MenuAction[] {
   const play = [PERMISSION.read, PERMISSION.write, PERMISSION.internet];
   const section = 'Another day';
   return [
-    ...(['mini', 'midi'] as const).map(kind => ({
-      id: `earlier-${kind}`,
+    ...(['mini', 'midi', 'daily'] as const).map(kind => ({
+      id: `earlier-${kind === 'daily' ? 'crossword' : kind}`,
       section,
-      label: kind === 'midi' ? 'Midi' : 'Mini',
+      label: kindName(kind),
       needs: play,
       run: (ctx: ProbeContext) => startEarlier(ctx, kind, date),
     })),

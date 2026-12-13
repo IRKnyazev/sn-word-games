@@ -21,8 +21,11 @@ export interface Entry {
   answer: string;
 }
 
-/** Which NYT crossword a grid puzzle is (the Midi gets its own page layout). */
-export type GridKind = 'mini' | 'midi';
+/**
+ * Which NYT crossword a grid puzzle is (the Midi gets its own page layout;
+ * the daily Crossword a grid page and clue pages).
+ */
+export type GridKind = 'mini' | 'midi' | 'daily';
 
 export interface GridPuzzle {
   id: string;

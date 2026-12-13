@@ -128,22 +128,33 @@ export function puzzleIdFromPath(
   path: string | null | undefined,
 ): string | null {
   const n = gameNoteOf(path);
-  if (!n || (n.game !== 'Mini' && n.game !== 'Midi')) {
+  if (
+    !n ||
+    (n.game !== 'Mini' && n.game !== 'Midi' && n.game !== 'Crossword')
+  ) {
     return null;
   }
   return n.old
     ? n.key
-    : nytPuzzleId(n.key, n.game === 'Midi' ? 'midi' : 'mini');
+    : nytPuzzleId(
+        n.key,
+        n.game === 'Midi' ? 'midi' : n.game === 'Crossword' ? 'daily' : 'mini',
+      );
 }
 
-/** The puzzle a page template name belongs to ("user_mini-sample-1-<sha>"). */
+/**
+ * The puzzle a page template name belongs to ("user_mini-sample-1-<sha>",
+ * "user_daily-nyt-daily-<date>-<sha>"). A Crossword's clue pages
+ * ("user_xwclues-<date>-p1-<sha>") aren't the puzzle's page.
+ */
 export function puzzleIdFromTemplate(name: unknown): string | null {
-  if (typeof name !== 'string') {
+  if (typeof name !== 'string' || name.includes('xwclues-')) {
     return null;
   }
-  const m = /mi[nd]i-(?:L\d+c\d+s\d-)?([A-Za-z0-9_-]+?)-[0-9a-f]{10}$/.exec(
-    name,
-  );
+  const m =
+    /(?:mi[nd]i|daily)-(?:L\d+c\d+s\d-)?([A-Za-z0-9_-]+?)-[0-9a-f]{10}$/.exec(
+      name,
+    );
   return m ? m[1] : null;
 }
 

@@ -16,6 +16,7 @@ describe('menu actions', () => {
     expect(actions.map(a => a.label)).toEqual([
       "Today's Mini",
       "Today's Midi",
+      "Today's Crossword",
       "Today's Wordle",
       "Today's Minute Cryptic",
       'Open puzzles folder',
@@ -24,11 +25,12 @@ describe('menu actions', () => {
     ]);
   });
 
-  it("offers another day's Mini, Midi and Wordle (owner, 2026-12-13)", () => {
+  it("offers another day's Mini, Midi, Crossword and Wordle (owner, 2026-12-13)", () => {
     const earlier = earlierActions('2026-12-11');
     expect(earlier.map(a => [a.id, a.section, a.label])).toEqual([
       ['earlier-mini', 'Another day', 'Mini'],
       ['earlier-midi', 'Another day', 'Midi'],
+      ['earlier-crossword', 'Another day', 'Crossword'],
       ['earlier-wordle', 'Another day', 'Wordle'],
     ]);
   });

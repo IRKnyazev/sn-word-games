@@ -516,10 +516,15 @@ export function miniLayout(
     p.kind === 'midi' ? midiFixed?.version ?? MIDI_LAYOUT_VERSION : 0;
   const panel = midiVersion >= 2 ? planMidiPanel(p, midiFixed) : null;
   const midi = midiVersion === 1 ? planMidi(p, midiFixed) : null;
+  // The daily Crossword: the grid as big as fits; its clues on their own
+  // pages (owner's choice, 2026-12-13; see layout/clues.ts).
+  const daily = p.kind === 'daily';
   const cell = panel
     ? panel.cell
     : midi
     ? midi.cell
+    : daily
+    ? dailyCell(p)
     : Math.floor(1300 / Math.max(p.width, p.height));
   const gridW = cell * p.width;
   const gridH = cell * p.height;
@@ -566,17 +571,26 @@ export function miniLayout(
       if (p.numbers[r][c] > 0) {
         const digits = String(p.numbers[r][c]).length;
         // The number and a margin for the pen, within the square's corner.
-        const [nw, nh] =
-          midi || panel
-            ? [Math.max(44, 18 + digits * 15), 44]
-            : [Math.max(56, 24 + digits * 21), 60];
+        const numSize = daily ? dailyNumberSize(cell) : 24;
+        const [nw, nh] = daily
+          ? [
+              Math.max(36, 12 + digits * Math.round(numSize * 0.62)),
+              numSize + 16,
+            ]
+          : midi || panel
+          ? [Math.max(44, 18 + digits * 15), 44]
+          : [Math.max(56, 24 + digits * 21), 60];
         numberRects[key] = R(
           left,
           top,
           Math.min(nw, cell / 2),
           Math.min(nh, cell / 2),
         );
-        if (midi || panel) {
+        if (daily) {
+          text(left + 6, top + numSize + 3, String(p.numbers[r][c]), numSize, {
+            weight: 700,
+          });
+        } else if (midi || panel) {
           text(left + 7, top + 29, String(p.numbers[r][c]), 24, {weight: 700});
         } else {
           text(left + 10, top + 38, String(p.numbers[r][c]), 32, {
@@ -843,6 +857,16 @@ export function miniLayout(
       }
     });
     cluesFit = midi.fits;
+  } else if (daily) {
+    // The clues are on the pages after this one.
+    text(
+      960,
+      gridTop + gridH + 80,
+      "The clues are on the next page. Tap a square's number to see its clues here.",
+      26,
+      {anchor: 'middle', grey: TEXT_GREY},
+    );
+    cluesFit = true;
   } else {
     // Clues: Across on the left, Down on the right, each with a mark box.
     const clueTop = gridTop + gridH + 90;
@@ -956,8 +980,22 @@ export function miniLayout(
     revealZones,
     anchorZone: R(24, 1600, 40, 40),
     cluesFit,
-    ...(cluePanel ? {cluePanel} : {clueLines: printedLines}),
+    // The Crossword's grid page prints no clues (no lines to tick).
+    ...(cluePanel ? {cluePanel} : daily ? {} : {clueLines: printedLines}),
   };
+}
+
+/** The widest a Crossword's grid may be (writing stays above 2176 px). */
+export const DAILY_GRID = 1720;
+
+/** A Crossword's square size: 114 px for 15×15, 81 px for Sunday's 21×21. */
+export function dailyCell(p: GridPuzzle): number {
+  return Math.min(130, Math.floor(DAILY_GRID / Math.max(p.width, p.height)));
+}
+
+/** Its square numbers: 24 px, 20 px in squares under 100 px. */
+export function dailyNumberSize(cell: number): 20 | 24 {
+  return cell < 100 ? 20 : 24;
 }
 
 /** A printed clue's lines: its number on the first, then its words. */
