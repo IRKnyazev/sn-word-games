@@ -1,0 +1,68 @@
+name: Bug report
+description: Something didn't work. Please attach the plugin's log.txt.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **A bug report needs the plugin's log**: without it, a problem on someone else's Supernote is almost impossible to find.
+
+        **How to get it:**
+        1. Make the problem happen, then open **Puzzles** and tap **Write log now** (at the bottom of the menu).
+        2. Copy `Document/SupernotePuzzles/log.txt` from your Supernote to your computer (over USB, or with Supernote Partner, Browse & Access or Supernote Cloud). Also copy the newest `log-session-….txt` if there is one.
+        3. Drag the file(s) into the **Log** box below.
+
+        Issues are public. The log never holds puzzle answers, clue text or the names of your notes, but it does hold the letters read from your handwriting. Skim it before posting.
+  - type: dropdown
+    id: game
+    attributes:
+      label: Game
+      options:
+        - Mini
+        - Midi
+        - Crossword
+        - Wordle
+        - Minute Cryptic
+        - The Puzzles menu / Another day calendar
+        - Installing or updating
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, step by step; what you expected; what happened instead. Quote any message exactly.
+      placeholder: |
+        1. Tapped Today's Midi
+        2. Wrote the answers and tapped CHECK
+        3. Expected … but saw …
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Drag `log.txt` (and the newest `log-session-….txt`, if any) here. If Write log now couldn't write it, attach a photo of Show log instead.
+      placeholder: Drop log.txt here
+    validations:
+      required: true
+  - type: textarea
+    id: photo
+    attributes:
+      label: Photo or screenshot (optional)
+      description: A photo of the page helps whenever it looks wrong.
+  - type: input
+    id: version
+    attributes:
+      label: Plugin version
+      description: The top of the Puzzles menu shows it, e.g. "v1.0.0 (1123)".
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Supernote model and firmware
+      description: Settings → About. For example "Manta, Chauvet 3.31.45".
+    validations:
+      required: true

@@ -7,7 +7,6 @@ import {
   startTodaysMidi,
   startTodaysMini,
 } from '../app/today';
-import {forgetToken, importToken} from '../app/token';
 import {startEarlierWordle, startTodaysWordle} from '../app/wordle';
 import {kindName} from '../nyt/mini';
 import {PERMISSION, type Permission} from '../sdk/types';
@@ -25,7 +24,7 @@ export interface MenuAction {
 }
 
 /**
- * Play and Setup only (owner, 2026-12-08: the P1–P11 test screens and the
+ * Play only (owner, 2026-12-08: the P1–P11 test screens and the
  * sample Mini are gone; build 1115: CHECK this puzzle too, the page's own
  * CHECK does it). "Write log now" and "Show log" sit under the list.
  */
@@ -74,20 +73,6 @@ export function menuActions(): MenuAction[] {
       label: 'Open puzzles folder',
       needs: [R],
       run: openPuzzlesFolder,
-    },
-    {
-      id: 'nytimport',
-      section: 'Setup',
-      label: 'Import NYT token (nyt-s.txt)',
-      needs: [R, PERMISSION.write],
-      run: importToken,
-    },
-    {
-      id: 'nytforget',
-      section: 'Setup',
-      label: 'Forget NYT token',
-      needs: [],
-      run: forgetToken,
     },
   ];
 }

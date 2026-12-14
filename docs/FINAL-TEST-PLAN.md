@@ -1,8 +1,8 @@
 # Final test plan: every game, and the cases that could confuse
 
-Use the newest green build from the `documents` branch. This plan covers
-everything built so far, and the moments where it could be unclear why
-something didn't work. Each step says what you should see. Anything else,
+The manual on-device test plan. Use the newest release (or the newest
+green CI build). This plan covers everything the plugin does, and the
+moments where it could be unclear why something didn't work. Each step says what you should see. Anything else,
 or anything that leaves you wondering what happened, is a finding, even
 if the game still works.
 
@@ -36,9 +36,8 @@ under Another day.
   *Expect:* it asks for file access and network access only if they're
   missing (you found an update keeps them, and uninstalling resets
   them). The menu shows Play (Today's Mini, Midi, Crossword, Wordle,
-  Minute Cryptic, Open puzzles folder), Setup (Import NYT token, Forget NYT token), Show
-  log and Write log now (*changed:* no CHECK this puzzle; *new:* Another
-  day, under Setup).
+  Minute Cryptic, Open puzzles folder), Another day, Show log and Write
+  log now (*changed:* no CHECK this puzzle, no Setup section).
 - **S2. Refuse a permission.** If you're willing: refuse network access,
   then tap Today's Wordle.
   *Expect:* "Permission refused: …" in the menu, no note made. Open
@@ -49,16 +48,15 @@ under Another day.
   *Expect:* the log on screen; then "This session's whole log (N lines,
   last at HH:MM:SS): …/log-session-….txt". The last time matches the last
   line of the copy you upload.
-- **S5. Forget NYT token** (none stored).
-  *Expect:* "There was no NYT token stored." (The games don't need a token
-  today.)
+- **S5. (Removed in v1.0.0:** the NYT token import and Forget NYT token
+  are gone; no game needs a login.)
 - **S6. Open puzzles folder (new).** From a note, and once from a PDF.
   *Expect:* the menu closes and the file manager shows
   Document/Games/Daily Puzzles with a folder per day. This uses a call
   we haven't tried on a folder before: if nothing opens, or a dialog says
   it couldn't, Write log now (the `folder` line says what the device
   answered).
-- **S7. Another day (new).** Under Setup: the date (yesterday at first)
+- **S7. Another day (new).** Under Play: the date (yesterday at first)
   and Mini, Midi, Crossword and Wordle buttons. Tap the date.
   *Expect:* a calendar over the menu: the month, « Year, ‹ Month,
   Month ›, Year », the days in weeks from Sunday, today outlined, the
@@ -118,8 +116,8 @@ Do P1–P4 for each game the first time today, online.
   *Expect:* the menu says "Couldn't reach the NYT. Check Wi-Fi and try
   again." (Minute Cryptic: "Couldn't reach Minute Cryptic. …"). No note
   is made.
-- **P9. Before the crosswords come out** (in Manila, before 11:00; before
-  07:00 on a Sunday). Online, tap Today's Mini.
+- **P9. Before the crosswords come out** (east of New York, in your morning:
+  in UTC+8, before 11:00; before 07:00 on a Sunday). Online, tap Today's Mini.
   *Expect:* "Today's Mini (date) isn't out yet. The NYT puts it out at
   HH:MM your time… Open (weekday)'s Mini instead?" **Not now** makes
   nothing and says to try again then; **Open** opens yesterday's.
@@ -307,7 +305,7 @@ more than one letter (some Thursdays) aren't playable yet.
   square is read again and, if exactly one way of taking the readings is
   in the NYT's list, that is the reading. If the question shows a word
   you didn't write, tap *Fix it* and rewrite it.
-- **W4. CRESS** (5 December's answer) or any word you know the NYT
+- **W4. CRESS** or any word you know the NYT
   takes.
   *Expect:* taken. If it is refused, note exactly what the message says
   it was read as.

@@ -1,6 +1,6 @@
 # Wordle: guesses must be in the NYT's word list (about 10 minutes)
 
-Superseded by [FINAL-TEST-PLAN.md](FINAL-TEST-PLAN.md) (part W).
+Superseded by [FINAL-TEST-PLAN.md](../FINAL-TEST-PLAN.md) (part W).
 
 Use the newest build; it also has everything in
 [PRINT-DEVICE-CHECKLIST.md](PRINT-DEVICE-CHECKLIST.md) (REVEAL in grey,

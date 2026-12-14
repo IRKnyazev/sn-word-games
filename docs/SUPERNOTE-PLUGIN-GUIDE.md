@@ -18,7 +18,7 @@ the **Top 25** first. The rest is reference.
 - **Evidence:** every claim here comes from a device log, a photo or a
   probe. The details, with build numbers, are in [DECISIONS.md](DECISIONS.md)
   (newest first), [SDK-NOTES.md](SDK-NOTES.md) and
-  [M0-RESULTS.md](M0-RESULTS.md).
+  [M0-RESULTS.md](history/M0-RESULTS.md).
 
 ## Contents
 
@@ -824,7 +824,7 @@ device. The owner is the only one who can. What worked for us:
 2. **A short checklist per build**: numbered steps, what they should see, and
    what to send back (the log file from "Write log now", a photo or a
    screenshot of the page). Keep it in the repo
-   ([example](PRINT-DEVICE-CHECKLIST.md)).
+   ([example](history/PRINT-DEVICE-CHECKLIST.md)).
 3. **Read the log before anything else.** Timings and counts in the log
    settle most questions; the photo shows what the screen did (which the log
    can't: see [§12](#12-what-the-screen-redraws-and-what-it-doesnt)).

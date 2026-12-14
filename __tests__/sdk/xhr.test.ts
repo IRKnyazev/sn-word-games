@@ -39,11 +39,11 @@ const fetcher = xhrFetcher(() => new FakeXhr());
 describe('xhrFetcher', () => {
   it('turns the cookie store off, sets a native timeout and our headers', async () => {
     const p = fetcher('https://www.nytimes.com/x.json', 20000, {
-      Cookie: 'NYT-S=t',
+      'X-Test': 't',
     });
     const x = FakeXhr.last;
     expect(x.sentWith).toEqual({withCredentials: false, timeout: 20000});
-    expect(x.headers).toEqual({Accept: 'application/json', Cookie: 'NYT-S=t'});
+    expect(x.headers).toEqual({Accept: 'application/json', 'X-Test': 't'});
     x.status = 200;
     x.responseText = '{"a":1}';
     x.responseURL = 'https://www.nytimes.com/x.json';
@@ -70,11 +70,11 @@ describe('xhrFetcher', () => {
     '%s rejects with %s and no header values',
     async (event, name) => {
       const p = fetcher('https://www.nytimes.com/a', 1000, {
-        'nyt-s': 'SECRET-TOKEN',
+        'x-secret': 'SECRET-VALUE',
       });
       FakeXhr.last[event]!();
       await expect(p).rejects.toMatchObject({name});
-      await expect(p).rejects.not.toThrow(/SECRET-TOKEN/);
+      await expect(p).rejects.not.toThrow(/SECRET-VALUE/);
     },
   );
 });

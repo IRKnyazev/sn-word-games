@@ -67,4 +67,4 @@ Owner decisions so far:
 
 ## Device checklist
 
-`docs/M2.0-DEVICE-CHECKLIST.md` once P8 and P9 are built.
+`docs/history/M2.0-DEVICE-CHECKLIST.md` once P8 and P9 are built.

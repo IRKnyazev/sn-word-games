@@ -140,7 +140,7 @@ describe('writeLogSnapshot', () => {
     const files = ctx.files as any;
     files.written.set(`${DIR}/log-latest.txt`, 'old');
     files.written.set(`${DIR}/log.txt`, 'appended');
-    files.written.set(`${DIR}/nyt-s.txt`, 'kept');
+    files.written.set(`${DIR}/other.txt`, 'kept');
     ctx.log.info('t', 'first line');
     ctx.log.info('t', 'second line');
     const first = await writeLogSnapshot(ctx);
@@ -153,7 +153,7 @@ describe('writeLogSnapshot', () => {
     expect(text).toMatch(/first line[\s\S]*second line\n$/);
     expect(files.written.has(`${DIR}/log-latest.txt`)).toBe(false);
     expect(files.written.has(`${DIR}/log.txt`)).toBe(true);
-    expect(files.written.has(`${DIR}/nyt-s.txt`)).toBe(true);
+    expect(files.written.has(`${DIR}/other.txt`)).toBe(true);
 
     t += 65_000;
     ctx.log.info('t', 'third line');

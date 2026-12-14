@@ -1,9 +1,9 @@
 {
   "name": "Puzzles",
-  "desc": "Play NYT puzzles and Minute Cryptic with the pen on a real note page. M0: device probe build.",
+  "desc": "Play the NYT Mini, Midi, Crossword, Wordle and Minute Cryptic with the pen on a note page. Unofficial.",
   "author": "IRKnyazev",
   "iconPath": "assets/icon.png",
-  "versionName": "0.0.1",
+  "versionName": "1.0.0",
   "versionCode": "1",
   "pluginID": "sd55lh4jnwwoilc0",
   "pluginKey": "SupernotePuzzles",

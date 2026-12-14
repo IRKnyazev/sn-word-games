@@ -43,7 +43,7 @@ wrong, **REVEAL** gives letters. Source and shape: `docs/DECISIONS.md`
 2. Decide with the owner how the hint prompt marks the clue's
    highlighted parts.
 
-P11 does both (`docs/MC.0-DEVICE-CHECKLIST.md`):
+P11 does both (`docs/history/MC.0-DEVICE-CHECKLIST.md`):
 
 - **Fetch** asks for today three ways: with the zone the device names
   (Intl), with the clock's offset as an `Etc/GMT±N` zone, and with no zone.

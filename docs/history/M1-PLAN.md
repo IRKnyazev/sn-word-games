@@ -2,7 +2,7 @@
 
 Approved by the owner on 2026-11-27 together with two decisions (batch
 removal of marks; REVEAL behind a confirmation). Builds on the M0 results
-(`docs/M0-RESULTS.md`).
+(`docs/history/M0-RESULTS.md`).
 
 ## What you get on the device
 

@@ -10,7 +10,7 @@ anything here.
 
 ## Measured on our Manta (Chauvet 3.31.45, SDK 0.2.3) — wins over the rest
 
-From the M0 probe (`docs/M0-RESULTS.md`):
+From the M0 probe (`docs/history/M0-RESULTS.md`):
 
 - `getElements` points: page px. `event_pen_up` points: **EMR** (convert).
   Lasso strokes at pen-up: penType 4. Ink pen strokes: penType 16.
@@ -38,7 +38,7 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   `withCredentials = false` and `timeout` (native) — `src/sdk/xhr.ts`.
   OkHttp still follows redirects (to other hosts and to http) and re-sends
   custom headers and a Cookie header; only `Authorization` is dropped. So
-  no secret is sent through it (the NYT token stays unsent; M2.1 review).
+  no secret is sent through it (the plugin has none: it never logs in).
 - `ElementDataAccessor.setRange(start, end, values)` on a stroke's `points`
   takes an **inclusive** `end` (learnt on scratch strokes, P7). Moving the
   sample points of private copies changes what `recognizeElements` reads;

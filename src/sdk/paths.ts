@@ -170,8 +170,3 @@ function pad(n: number): string {
 export function localDate(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
-
-/** Where the owner drops the NYT token file (shared storage, deleted on import). */
-export function tokenDropPath(root = EXTERNAL_ROOT): string {
-  return `${templateDir(root)}/nyt-s.txt`;
-}

@@ -1,18 +1,14 @@
 import {earlierActions, menuActions, runAction} from '../../src/probes/actions';
 import {startupLine} from '../../src/probes/env';
-import {tokenDropPath} from '../../src/sdk/paths';
-import {fakeSdk, ok, testContext} from '../helpers/fakes';
+import {fakeSdk, testContext} from '../helpers/fakes';
 
 describe('menu actions', () => {
   const actions = menuActions();
 
-  it('offers Play and Setup only: no test screens, no sample Mini', () => {
+  it('offers Play only: no test screens, no sample Mini, no token setup', () => {
     const ids = actions.map(a => a.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect([...new Set(actions.map(a => a.section))]).toEqual([
-      'Play',
-      'Setup',
-    ]);
+    expect([...new Set(actions.map(a => a.section))]).toEqual(['Play']);
     expect(actions.map(a => a.label)).toEqual([
       "Today's Mini",
       "Today's Midi",
@@ -20,8 +16,6 @@ describe('menu actions', () => {
       "Today's Wordle",
       "Today's Minute Cryptic",
       'Open puzzles folder',
-      'Import NYT token (nyt-s.txt)',
-      'Forget NYT token',
     ]);
   });
 
@@ -44,38 +38,6 @@ describe('menu actions', () => {
     expect(r.summary).toMatch(/Busy with Today's Mini/);
     expect(sdk.closePluginView).not.toHaveBeenCalled();
   });
-
-  it('keeps the view open for the token actions', async () => {
-    const sdk = fakeSdk();
-    await runAction(testContext(sdk), actions.find(a => a.id === 'nytforget')!);
-    expect(sdk.closePluginView).not.toHaveBeenCalled();
-    expect(sdk.showDialog).not.toHaveBeenCalled();
-  });
-});
-
-describe('the NYT token', () => {
-  // Invented token; not a real one.
-  const TOKEN = 'inventedTokenValue0123456789^abc.def';
-  const PRIVATE = '/data/user/0/host/files/plugins/x';
-
-  it('imports from the drop file and forgets it, never logging it', async () => {
-    const sdk = fakeSdk({getPluginDirPath: async () => ok(PRIVATE)});
-    const ctx = testContext(sdk);
-    (ctx.files as any).written.set(
-      tokenDropPath(ctx.files.externalRoot),
-      `NYT-S=${TOKEN}`,
-    );
-    const imp = actions('nytimport');
-    const forget = actions('nytforget');
-    expect(await imp.run(ctx)).toMatch(/imported/);
-    expect(await forget.run(ctx)).toBe('NYT token deleted.');
-    expect(await forget.run(ctx)).toMatch(/no NYT token/);
-    expect(ctx.lines().join('\n')).not.toContain(TOKEN);
-  });
-
-  function actions(id: string) {
-    return menuActions().find(a => a.id === id)!;
-  }
 });
 
 describe('startupLine', () => {

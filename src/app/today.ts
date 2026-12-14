@@ -214,7 +214,7 @@ interface Current {
 
 /**
  * The NYT's newest is from before the owner's today: today's isn't out yet
- * (owner, in the Philippines, build 1088: in the morning the crosswords
+ * (owner, east of New York, build 1088: in the morning the crosswords
  * were yesterday's, without a word; see nyt/release.ts). Says when it comes
  * out and asks whether to open the newest instead: `go` with a line for
  * the dialog, or not, with the text for it.

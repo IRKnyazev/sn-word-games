@@ -1,17 +1,13 @@
 /**
- * Getting the NYT Mini feed (M2). Facts from P8 on the owner's Manta
- * (2026-11-29): `…/v6/puzzle/mini.json` and `…/mini/YYYY-MM-DD.json`
- * answer 200 with `X-Games-Auth-Bypass: true` without a token.
- *
- * The token is never sent (M2.1 review): React Native's HTTP stack follows
- * redirects, including to other hosts and to http, and re-sends a Cookie
- * header, so the token could leak before we could refuse the answer. It
- * stays imported for a later native request that refuses redirects.
- * Logs carry statuses and sizes only.
+ * Getting the NYT crossword feeds (Mini, Midi, the daily Crossword) and
+ * Wordle's. `…/v6/puzzle/<kind>.json` and `…/<kind>/YYYY-MM-DD.json` answer
+ * 200 to a plain GET: no login, no cookie, no special header (checked
+ * 2026-12-14: the same JSON with or without the header earlier versions
+ * sent). Nothing secret is ever sent, and an answer that was redirected to
+ * another host is never used. Logs carry statuses and sizes only.
  */
 import type {GridKind} from '../model/grid';
 import type {ProbeContext} from '../probes/context';
-import {fileTokenStore, type TokenStore} from './token';
 
 export const NYT_HOST = 'www.nytimes.com';
 export const MINI_BASE = `https://${NYT_HOST}/svc/crosswords/v6/puzzle`;
@@ -33,18 +29,9 @@ export function crosswordUrl(kind: GridKind, date?: string): string {
     : `${MINI_BASE}/${kind}.json`;
 }
 
-export const BASE_HEADERS: Readonly<Record<string, string>> = {
-  'X-Games-Auth-Bypass': 'true',
-};
-
 export async function privateDir(ctx: ProbeContext): Promise<string | null> {
   const r = await ctx.sdk.getPluginDirPath();
   return r.ok ? r.value ?? null : null;
-}
-
-/** The token store, in the plugin's private folder. */
-export function tokenStore(ctx: ProbeContext): TokenStore {
-  return fileTokenStore(ctx.files, () => privateDir(ctx));
 }
 
 export type FeedResult =
@@ -68,7 +55,7 @@ export function wordleUrl(date: string): string {
   return `https://${NYT_HOST}/svc/wordle/v2/${date}.json`;
 }
 
-/** GETs the Mini feed without the token. Never accepts an off-site answer. */
+/** GETs a crossword feed. Never accepts an off-site answer. */
 export async function fetchJson(
   ctx: ProbeContext,
   date: string | undefined,
@@ -82,14 +69,14 @@ export async function fetchJson(
 }
 
 export interface FetchOptions {
-  /** Default: the NYT's BASE_HEADERS. */
+  /** Default: none. */
   headers?: Readonly<Record<string, string>>;
   /** The log tag (default 'nyt'). */
   tag?: string;
 }
 
 /**
- * GETs a feed URL without the token. Never accepts an off-site answer.
+ * GETs a feed URL. Never accepts an off-site answer.
  * Logs the label, never the URL (it can carry a time zone).
  */
 export async function fetchUrl(
@@ -102,7 +89,7 @@ export async function fetchUrl(
   const tag = opts.tag ?? TAG;
   const t0 = ctx.now();
   try {
-    const res = await ctx.fetch(url, 20000, opts.headers ?? BASE_HEADERS);
+    const res = await ctx.fetch(url, 20000, opts.headers ?? {});
     const offSite = res.url !== undefined && hostOf(res.url) !== hostOf(url);
     const body = await res.text();
     let json: unknown = null;
@@ -141,7 +128,7 @@ export interface FetchedText {
 }
 
 /**
- * GETs a page or script as text (no token, no NYT headers). Never accepts
+ * GETs a page or script as text (no extra headers). Never accepts
  * an answer from another host. Logs the label, never the URL.
  */
 export async function fetchText(
@@ -169,7 +156,7 @@ export async function fetchText(
   }
 }
 
-/** The Mini feed (today's, or a date's), without the token. */
+/** A crossword feed (today's, or a date's). */
 export async function fetchMiniFeed(
   ctx: ProbeContext,
   date?: string,
@@ -196,7 +183,7 @@ export async function fetchMiniFeed(
     return {
       ok: false,
       message:
-        "The NYT now asks for your subscription token. This version can't send it safely yet, so the puzzle couldn't be fetched.",
+        "The NYT refused the request (it may now need a subscription login, which this plugin doesn't do), so the puzzle couldn't be fetched.",
     };
   }
   return {

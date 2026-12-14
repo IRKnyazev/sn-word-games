@@ -39,7 +39,6 @@ const OLD_NOTE =
 function setup(
   opts: {
     respond?: (h: Record<string, string>) => {status: number; body: string};
-    token?: boolean;
     offline?: boolean;
     extra?: Record<string, (...a: any[]) => unknown>;
   } = {},
@@ -67,12 +66,6 @@ function setup(
     ...opts.extra,
   });
   const ctx = testContext(sdk, {fetch});
-  if (opts.token) {
-    (ctx.files as any).written.set(
-      `${PRIVATE}/secrets/nyt-s`,
-      'inventedTokenValue0123456789abc',
-    );
-  }
   return {ctx, sdk, calls, files: ctx.files as any};
 }
 
@@ -210,12 +203,14 @@ describe("Today's Mini", () => {
     );
   });
 
-  it('never sends the token, even if one is stored and the NYT refuses', async () => {
+  it('sends a plain GET and says so when the NYT refuses it', async () => {
     const respond = () => ({status: 403, body: 'no'});
-    const {ctx, calls} = setup({respond, token: true});
-    expect(await startTodaysMini(ctx)).toMatch(/can't send it safely yet/);
+    const {ctx, calls} = setup({respond});
+    expect(await startTodaysMini(ctx)).toMatch(
+      /refused the request .*subscription login/,
+    );
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toEqual({'X-Games-Auth-Bypass': 'true'});
+    expect(calls[0]).toEqual({});
   });
 
   it('keeps the first feed for a date: a later, changed feed never replaces it', async () => {

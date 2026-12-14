@@ -2,8 +2,8 @@ import {fetchJson, miniUrl} from '../../src/nyt/feed';
 import type {Fetcher} from '../../src/sdk/types';
 import {fakeSdk, ok, testContext} from '../helpers/fakes';
 
-// Invented token and puzzle; not real NYT data.
-const TOKEN = 'inventedTokenValue0123456789^abc.def';
+// Invented puzzle; not real NYT data.
+const SECRET = 'inventedSecretInAnErrorMessage';
 const PRIVATE = '/data/user/0/host/files/plugins/x';
 const PUZZLE = {
   body: [
@@ -28,27 +28,22 @@ function setup(respond?: () => {status: number; body: string; url?: string}) {
   };
   const sdk = fakeSdk({getPluginDirPath: async () => ok(PRIVATE)});
   const ctx = testContext(sdk, {fetch});
-  // A stored token must still never be sent.
-  (ctx.files as any).written.set(`${PRIVATE}/secrets/nyt-s`, TOKEN);
   return {ctx, calls};
 }
 
 describe('fetching a feed', () => {
-  it('asks without the token and keeps the JSON', async () => {
+  it('sends a plain GET (no extra headers) and keeps the JSON', async () => {
     const {ctx, calls} = setup();
     const got = await fetchJson(ctx, undefined);
-    expect(calls).toEqual([
-      {url: miniUrl(), headers: {'X-Games-Auth-Bypass': 'true'}},
-    ]);
+    expect(calls).toEqual([{url: miniUrl(), headers: {}}]);
     expect(got.json).toEqual(PUZZLE);
     expect(got.summary).toMatch(/^HTTP 200, JSON/);
   });
 
-  it('never logs the token, the body or the clue text', async () => {
+  it('never logs the body or the clue text', async () => {
     const {ctx} = setup();
     const got = await fetchJson(ctx, '2026-12-08');
     const all = `${ctx.lines().join('\n')}\n${got.summary}`;
-    expect(all).not.toContain(TOKEN);
     expect(all).not.toContain('Invented clue');
     expect(all).not.toMatch(/\b[QZ]\b/);
   });
@@ -67,10 +62,10 @@ describe('fetching a feed', () => {
 
   it('logs a failed request by error name only', async () => {
     const {ctx} = setup(() => {
-      throw new TypeError(`Network request failed ${TOKEN}`);
+      throw new TypeError(`Network request failed ${SECRET}`);
     });
     const got = await fetchJson(ctx, undefined);
     expect(got.summary).toMatch(/^failed \(TypeError\)/);
-    expect(`${ctx.lines().join('\n')}${got.summary}`).not.toContain(TOKEN);
+    expect(`${ctx.lines().join('\n')}${got.summary}`).not.toContain(SECRET);
   });
 });

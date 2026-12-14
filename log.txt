@@ -1,2 +1,0 @@
-2026-11-28 14:27:34.084 INFO [button] press {"bgColor":0,"pressEvent":3,"icon":"/data/user/0/com.ratta.supernote.pluginhost/files/plugins/sd55lh4jnwwoilc0/drawable-mdpi/assets_icon.png","name":"Puzzles","color":0,"id":100}
-2026-11-28 14:28:21.053 INFO [button] press {"bgColor":0,"pressEvent":3,"icon":"/data/user/0/com.ratta.supernote.pluginhost/files/plugins/sd55lh4jnwwoilc0/drawable-mdpi/assets_icon.png","name":"Puzzles","color":0,"id":100}

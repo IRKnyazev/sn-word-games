@@ -5,6 +5,36 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-14 — v1.0.0: open source and closed out
+
+Evidence: the owner can't test any further and asked for the project to
+be made ready for others ("make sure there are no dead features (nyt
+cookie)… make sure that everything on the GitHub is safe to be shown
+publicly").
+
+- **Removed the NYT token import** (Setup → Import NYT token / Forget NYT
+  token, the token store, `nyt-s.txt`). It was never sent and no game
+  needs it. With it, the menu's Setup section is gone.
+- **Removed the `X-Games-Auth-Bypass` header.** Checked on 2026-12-14: the
+  Mini, Midi and daily Crossword feeds answer 200 without it, and the
+  daily feed's JSON is byte-for-byte the same with or without it. Every
+  request is now a plain GET with no extra headers.
+- **Removed from the tree:** the raw device logs (`log.txt`, `logMO.txt`,
+  `docs/m0-results/`), which held device paths and probe note names, and
+  the unused probe-note writer. The per-milestone plans and device
+  checklists moved to `docs/history/`. Mentions of where the owner lives
+  and one past Wordle answer were taken out of the docs and comments.
+- **Added:** a README for players, a LICENSE (MIT; the fonts stay under
+  the OFL), CONTRIBUTING, SECURITY, a CHANGELOG, and issue templates. A
+  bug report must attach the plugin's `log.txt`.
+- **Version 1.0.0**, tagged `v1.0.0`, so CI publishes the `.snplg` as a
+  GitHub Release.
+- **Not tried on a device:** the daily Crossword, the Another day calendar
+  and the darker theme picture (builds 1118–1119). The README says so.
+- **Kept in git history:** the removed logs, screenshots of the M0 probe
+  pages, and the owner's country in a few old doc lines. Nothing in it is
+  a secret: no cookie, token or email was ever committed (checked).
+
 ## 2026-12-13 — The NYT daily Crossword: a grid page and clue pages
 
 Evidence: the owner asked ("AND the crossword puzzle needs to be
@@ -259,7 +289,7 @@ options."
   fetched from the cloud the same day have exactly those lengths. In them
   the game's "Not in word list" check is `yd(guess, solution, r.l)` with
   `r` the module holding the one array of 14,855 words, and `cress` is in
-  it; our parser keeps it. CRESS was 5 December's answer (#1995). So the
+  it; our parser keeps it. So the
   list was the right one and CRESS was **misread**: in the log, row 1 was
   read as a word once (XXXXX, the checklist's test, refused), then three
   times square by square (2, 4 and 5 letters): the whole-row read didn't
@@ -730,15 +760,15 @@ good".
 
 ## 2026-12-08 — The crosswords before today's is out
 
-- **Owner (in the Philippines):** "in the morning … only Wordle and minute
+- **Owner (east of New York):** "in the morning … only Wordle and minute
   cryptic get fetched. The crosswords are still set to yesterdays, later
   today I will be able to access the crosswords too."
-- **Measured (2026-12-08 00:28 UTC, 08:28 in Manila):** the Mini's and the
+- **Measured (2026-12-08 00:28 UTC):** the Mini's and the
   Midi's "current" feeds were 7 December's; 8 and 9 December by date
   answered 404. So today's can't be fetched early: it isn't out.
 - **The NYT's hours** (as reported by Beebom and Bored Panda): Monday to
   Saturday's crossword at 10 p.m. New York time the evening before,
-  Sunday's at 6 p.m. on Saturday. In Manila: 11:00, Sunday's at 07:00 (an
+  Sunday's at 6 p.m. on Saturday. In UTC+8, for example: 11:00, Sunday's at 07:00 (an
   hour earlier in New York's summer time). The Midi is taken to keep the
   same hours (not confirmed).
 - **Before:** Today's Mini and Midi opened the NYT's current puzzle, the day
@@ -943,7 +973,7 @@ names and shapes only; nothing from it is in the repo.
 - **Not known:** the save's body (built by scripts the browser had cached),
   and what friends' views read.
 - **Decision:** account sync comes after Minute Cryptic; plan in
-  `docs/NYT-SYNC-PLAN.md`. It needs the owner to change the cookie rule
+  `docs/history/NYT-SYNC-PLAN.md`. It needs the owner to change the cookie rule
   first (the NYT-S cookie is never sent today), and a safe way to send it.
 
 ## 2026-12-07 — M-C.0: the Minute Cryptic probe (P11)
@@ -1219,7 +1249,7 @@ Evidence: the owner's log (build 1065) and a photo of the Midi page.
   Squares shrink from 130 px in 5 px steps (not below 100 px) and clue text
   from 28 to 24 px until the clues, flowing Across then Down through two
   columns, end above the buttons. The Mini's page is unchanged (its
-  template is byte-for-byte the same). Plan: `docs/MIDI-PLAN.md`.
+  template is byte-for-byte the same). Plan: `docs/history/MIDI-PLAN.md`.
 - **Next (owner's idea):** explore switching the clue area between Across
   and Down on the one page.
 - **Review (one lane):** no Mini regressions. Fixed: a Midi's template
@@ -1298,7 +1328,7 @@ one request from the cloud session without any cookie.
   archive needs an account. So only today's puzzle can be fetched, and a
   kept copy that an update clears can't be fetched again for an older day.
 - **Decision (owner):** Minute Cryptic starts once Wordle is finished
-  (one milestone at a time); plan in `docs/MC-PLAN.md`. Hints are shown in
+  (one milestone at a time); plan in `docs/history/MC-PLAN.md`. Hints are shown in
   a prompt (the on-page dialog), not on a screen or printed on the page. Same rules as the NYT feeds: no cookies sent,
   the feed kept only in the plugin's folder, nothing from it logged or
   committed (tests use invented clues).
@@ -1666,7 +1696,7 @@ two screenshots of the Mini after CHECK.
 
 ## 2026-11-28 — M1 device results (M1.1)
 
-Evidence: `logMO.txt` and the screenshots uploaded on 2026-11-28 (M0
+Evidence: the device log and screenshots of 2026-11-28 (not kept in the repo) (M0
 re-run and M1 test on the owner's Manta).
 
 - **Decision:** Word readings outrank single-square readings. A square is
@@ -1747,7 +1777,7 @@ re-run and M1 test on the owner's Manta).
 
 ## 2026-11-27 — M0 device results (Manta, Chauvet 3.31.45)
 
-Evidence for all entries below: `docs/M0-RESULTS.md`.
+Evidence for all entries below: `docs/history/M0-RESULTS.md`.
 
 ### Recognition: read whole entries, not single squares
 

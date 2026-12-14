@@ -215,8 +215,7 @@ export interface HttpResponse {
 }
 
 /**
- * HTTPS GET. `headers` may carry a secret (the NYT token): implementations
- * must never log them.
+ * HTTPS GET. Implementations must never log the headers.
  */
 export type Fetcher = (
   url: string,
