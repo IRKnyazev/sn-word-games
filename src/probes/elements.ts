@@ -21,6 +21,12 @@ export interface ElementInfo {
   last?: Point;
   geometryType?: string;
   picturePath?: string;
+  /** Pen width as the element reports it (geometry), if it does. */
+  thickness?: number;
+  /** What makes two marks the same on the page (see markKey). */
+  markKey?: string;
+  /** A geometry's points as the page reports them (see sameMark). */
+  markPoints?: Point[];
   /** Set when the stroke's points couldn't be read (bounds is then null). */
   readError?: string;
 }
@@ -91,6 +97,9 @@ export async function describeElement(
     }
   } else if (el.type === ELEMENT_TYPE.geometry) {
     info.geometryType = el.geometry?.type;
+    info.thickness = el.thickness ?? el.geometry?.penWidth;
+    info.markKey = markKey(el) ?? undefined;
+    info.markPoints = (el.geometry?.points ?? []).map(p => ({x: p.x, y: p.y}));
     info.penType = el.geometry?.penType;
     info.penColor = el.geometry?.penColor;
     info.nPoints = el.geometry?.points?.length ?? 0;
@@ -98,8 +107,80 @@ export async function describeElement(
   } else if (el.type === ELEMENT_TYPE.picture) {
     info.picturePath = el.picture?.picturePath;
     info.bounds = el.picture?.rect ?? null;
+    info.markKey = markKey(el) ?? undefined;
   }
   return info;
+}
+
+const px = (v: number) => Math.round(v);
+
+/**
+ * What makes two of the plugin's marks the same on the page: a geometry's
+ * type, pen, colour and points (to the pixel); a picture's file and rect.
+ * Null for anything else. Pen width is compared separately (widthsAgree).
+ */
+export function markKey(el: ElementLike): string | null {
+  if (el.type === ELEMENT_TYPE.geometry && el.geometry) {
+    const g = el.geometry;
+    const pts = (g.points ?? []).map(p => `${px(p.x)},${px(p.y)}`).join(' ');
+    return `g|${g.type}|${g.penType}|${g.penColor}|${pts}`;
+  }
+  if (el.type === ELEMENT_TYPE.picture && el.picture?.rect) {
+    const r = el.picture.rect;
+    return `p|${el.picture.picturePath}|${px(r.left)},${px(r.top)},${px(
+      r.right,
+    )},${px(r.bottom)}`;
+  }
+  return null;
+}
+
+/**
+ * A geometry mark's kind without its points: type, pen, colour and how
+ * many points. Two marks of the same kind are the same mark when their
+ * points are within MARK_NEAR_PX (markOffset).
+ */
+export function markKind(el: ElementLike): string | null {
+  if (el.type !== ELEMENT_TYPE.geometry || !el.geometry) {
+    return null;
+  }
+  const g = el.geometry;
+  return `g|${g.type}|${g.penType}|${g.penColor}|${g.points?.length ?? 0}`;
+}
+
+/** The same kind of geometry info, from what describeElement kept. */
+export function infoMarkKind(i: ElementInfo): string | null {
+  return i.type === ELEMENT_TYPE.geometry && i.markPoints
+    ? `g|${i.geometryType}|${i.penType}|${i.penColor}|${i.markPoints.length}`
+    : null;
+}
+
+/**
+ * Build 1105: on the device, CHECK kept 3 of 40 marks that hadn't changed
+ * (exact points): a mark's points can come back a pixel or so off.
+ */
+export const MARK_NEAR_PX = 2;
+
+/**
+ * How far apart two marks' points are: the largest gap on either axis,
+ * point by point (a two-point line may come back reversed).
+ */
+export function markOffset(a: readonly Point[], b: readonly Point[]): number {
+  if (a.length !== b.length || a.length === 0) {
+    return Infinity;
+  }
+  const gap = (q: readonly Point[]) =>
+    Math.max(
+      ...a.map((p, i) =>
+        Math.max(Math.abs(p.x - q[i].x), Math.abs(p.y - q[i].y)),
+      ),
+    );
+  const d = gap(b);
+  return a.length === 2 ? Math.min(d, gap([b[1], b[0]])) : d;
+}
+
+/** Widths match, or one side doesn't say. */
+export function widthsAgree(a?: number, b?: number): boolean {
+  return a === undefined || b === undefined || a === b;
 }
 
 export async function describeAll(
@@ -112,27 +193,4 @@ export async function describeAll(
     out.push(await describeElement(elements[i], i, maxPoints));
   }
   return out;
-}
-
-/** "type0×12 type700×2" and "pen10×12" style counts for logs. */
-export function census(infos: readonly ElementInfo[]): {
-  byType: Record<string, number>;
-  byPen: Record<string, number>;
-  byLayer: Record<string, number>;
-} {
-  const byType: Record<string, number> = {};
-  const byPen: Record<string, number> = {};
-  const byLayer: Record<string, number> = {};
-  for (const i of infos) {
-    byType[i.type] = (byType[i.type] ?? 0) + 1;
-    if (i.penType !== undefined) {
-      byPen[i.penType] = (byPen[i.penType] ?? 0) + 1;
-    }
-    byLayer[i.layer ?? '?'] = (byLayer[i.layer ?? '?'] ?? 0) + 1;
-  }
-  return {byType, byPen, byLayer};
-}
-
-export function fmtPoint(p: Point | undefined): string {
-  return p ? `(${Math.round(p.x)},${Math.round(p.y)})` : '-';
 }

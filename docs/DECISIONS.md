@@ -5,6 +5,678 @@ Device results from the owner's Manta beat docs and other plugins' notes.
 "Pending Pn" means the M0 probe will confirm or overturn it; M0 results
 are recorded in the first entry below.
 
+## 2026-12-14 — v1.0.0: open source and closed out
+
+Evidence: the owner can't test any further and asked for the project to
+be made ready for others ("make sure there are no dead features (nyt
+cookie)… make sure that everything on the GitHub is safe to be shown
+publicly").
+
+- **Removed the NYT token import** (Setup → Import NYT token / Forget NYT
+  token, the token store, `nyt-s.txt`). It was never sent and no game
+  needs it. With it, the menu's Setup section is gone.
+- **Removed the `X-Games-Auth-Bypass` header.** Checked on 2026-12-14: the
+  Mini, Midi and daily Crossword feeds answer 200 without it, and the
+  daily feed's JSON is byte-for-byte the same with or without it. Every
+  request is now a plain GET with no extra headers.
+- **Removed from the tree:** the raw device logs (`log.txt`, `logMO.txt`,
+  `docs/m0-results/`), which held device paths and probe note names, and
+  the unused probe-note writer. The per-milestone plans and device
+  checklists moved to `docs/history/`. Mentions of where the owner lives
+  and one past Wordle answer were taken out of the docs and comments.
+- **Added:** a README for players, a LICENSE (MIT; the fonts stay under
+  the OFL), CONTRIBUTING, SECURITY, a CHANGELOG, and issue templates. A
+  bug report must attach the plugin's `log.txt`.
+- **Version 1.0.0**, tagged `v1.0.0`, so CI publishes the `.snplg` as a
+  GitHub Release.
+- **Not tried on a device:** the daily Crossword, the Another day calendar
+  and the darker theme picture (builds 1118–1119). The README says so.
+- **Kept in git history:** the removed logs, screenshots of the M0 probe
+  pages, and the owner's country in a few old doc lines. Nothing in it is
+  a secret: no cookie, token or email was ever committed (checked).
+
+## 2026-12-13 — The NYT daily Crossword: a grid page and clue pages
+
+Evidence: the owner asked ("AND the crossword puzzle needs to be
+implemented!!!") and chose the layout and Sunday when asked. The daily
+feed comes by date with the Mini's header, no token: the same v6 shape
+(15×15 with about 70 clues; Sunday 21×21 with 140).
+
+- **Decision:** a third grid kind, `daily`, played by the Mini's engine
+  (feed, CHECK, REVEAL, number taps, band, printed answers). Its note,
+  `Crossword.note` in the day's folder, has a grid page and clue pages.
+  - Grid page: the grid as wide as fits (1720 px: 114 px squares for
+    15×15, 81 px for 21×21; numbers 24 px, 20 px in squares under
+    100 px), REVEAL and CHECK, a line saying where the clues are.
+  - Clue pages: Across then Down through three columns, a box before
+    each clue; the largest of three sizes that fits one page (two for a
+    grid over 300 squares).
+  - The clue pages go in with `insertNotePage` before the note is
+    opened. As where an added page lands isn't documented, the grid page
+    is found by its template and opened.
+  - A clue page's template is named by date (`xwclues-<date>-p1-…`), so
+    it is never taken for the puzzle's page: CHECK's and REVEAL's spots
+    and taps there do nothing.
+- **Not yet:** ticks on the clue pages stay as ink (the Midi's grey lines
+  would need CHECK to read another page); squares with more than one
+  letter (some Thursdays) are refused as on the Mini.
+- **Found by a test:** today's-puzzle code took the date from the id by
+  stripping "nyt-" and "midi-", which gave "daily-2026-…" for the
+  Crossword. It now uses `puzzleDate`.
+- **Rejected:** a one-page Midi-style panel (the owner chose the clue
+  page); weekdays first.
+
+## 2026-12-13 — Another day: a calendar; darker theme picture
+
+Evidence: build 1117 on the owner's Manta: the handbags showed ("they
+are just a little too transparent"); and "make the puzzle plugin
+dashboard more user friendly for choosing previous puzzles. maybe a
+calendar should pop up where the date is clicked from which crosswords
+and wordle can be played".
+
+- **Decision:** Earlier day's Day before / Day after become Another day:
+  the date as a button; tapping it lays a month calendar over the menu
+  (« Year, ‹ Month, Month ›, Year »; weeks from Sunday; days after today
+  can't be picked; back to August 2014, when the Mini began). Under the
+  date: Mini, Midi and Wordle. Wordle by date was already fetched for
+  recovery; it now also starts a note in that date's folder. Not the
+  Minute Cryptic: its archive needs an account. The calendar is a view
+  over the menu, not a native modal (untried on the Supernote).
+- **Found:** the NYT's bags are 45% opaque (the handles 70%), so over
+  white on e-ink they come out light grey. **Decision:** the picture
+  goes in twice, one over the other (about 70% opaque, grid lines still
+  showing). **Rejected:** recolouring the picture (needs a PNG decoder
+  on the device: more code than the gain).
+- **Next (owner, same message):** the NYT daily Crossword, as a grid page
+  and clue page(s), Sunday's 21×21 included (owner's choice of layout).
+  It comes by date with the Mini's header, no token.
+
+## 2026-12-13 — Earlier day: play a past Mini or Midi
+
+- **Decision:** the menu gets an Earlier day section: Day before, Day
+  after, the date, and Mini and Midi buttons. It starts at yesterday and
+  goes back up to 60 days. *(Replaced the same day by the calendar,
+  above.)* A button plays that date's puzzle the way
+  Today's does: the copy kept on the Supernote, else the NYT's for that
+  date (fetched by date, no token, as recovery already does). The note
+  goes in that date's folder; a note already there is reopened as it is.
+  Why: the owner wanted to test the theme picture on 11 December's
+  handbags Midi ("yes let me test the handbag midi"), and the picture
+  goes only on a new note.
+- The log has the date and whether the puzzle was kept or fetched; a feed
+  for another day is refused.
+- **Rejected:** typing a date (the menu is finger-only and has no text
+  field); a calendar (more screen than a test needs); adding the picture
+  to a note that already exists (it can't tell a page that never had one
+  from one where the owner erased it).
+
+## 2026-12-13 — Build 1115 test round: the fixes, HARD MODE, themes; packs dropped
+
+Evidence: the owner's run of FINAL-TEST-PLAN on build 1115 (six logs,
+photos) and their notes.
+
+- **Packs: dropped.** The owner bought the Midi packs and will play them on
+  the phone ("Let's forget about packs. I just want to close out this
+  project soon."). They are paid content outside the subscription, listed
+  from a catalog on a1.nyt.com; nothing was built for them.
+- **Found (S1):** an update kept the permissions; uninstalling reset them.
+  The code asks whenever one is missing, so nothing changes; SDK-NOTES and
+  the guide say both have been seen.
+- **Decision (the band):** one 3 px grey line a side, just inside the
+  squares (was two 4 px lines: "too thick"). The eraser can erase the
+  plugin's lines and a layer can't be set (813), so the band repairs
+  itself: an entry counts as outlined while 3 of its 4 lines are there,
+  and the next write draws it whole. It goes at CHECK once its entry is
+  right ("the band stays even if the answer is correct"). A write that
+  moves it is followed by one that removes nothing, so the whole screen
+  redraws (build 1115 showed half the old frame and half the new).
+  **Rejected:** the band as a picture (whether the eraser spares
+  pictures is untested).
+- **Decision (quick clue taps):** a number or clue tap that comes while
+  another runs waits (the latest only), as the Midi's tab taps do; each
+  outline write also takes off the dots of taps let go on numbers and
+  clues (build 1115 left ten).
+- **Decision (Mini clue ticks):** the Mini takes pen ticks in clue boxes
+  as the Midi does ("make the mini behave more like the midi"): at CHECK
+  the tick goes and a grey line runs through the clue, remembered by the
+  white hairlines in the margin; ticking again or erasing the line
+  unticks it. The first Midi pages (every clue printed) get the same. A
+  pen tap's dot alone in a box is not a tick.
+- **Decision (Midi reopen):** a reopened Midi keeps its list; it isn't
+  laid in again. Read right after opening, the page showed no marks, and
+  laying the list in again doubled them ("22 of 11", then "33").
+- **Decision (Play from a PDF):** when the Supernote won't make a note
+  (102: none is open), the newest game note of the last two weeks is
+  opened first, then the new note is made ("so that everything works from
+  anywhere"). The log names its game and how many days back. With none,
+  the dialog says to open a note.
+- **Decision (Wordle):** one guess per CHECK: the first row written since
+  the last print is read; rows written ahead wait, unread, and the dialog
+  says so ("only the first one should be submitted"). No REVEAL ("the
+  answer should be revealed either when guesses ran out or when the
+  correct word is guessed"): after a sixth miss the dialog shows the word
+  (never logged). New pages (version 3) print HARD MODE where REVEAL was:
+  the web game's rules against the guess before (a letter in the right
+  place stays; every letter shown in the word is used as often), its
+  messages ("2nd letter must be R", "Guess must contain E"); a guess
+  that breaks them isn't counted. It can be turned on only before the
+  first guess is printed, off at any time. It is on while our picture
+  (dark, "ON") covers the button, so the page keeps it across updates.
+  On older pages REVEAL says Wordle has none now.
+- **Decision (menu):** CHECK this puzzle is gone ("redundant"); the page's
+  CHECK does it.
+- **Decision (themes):** a Midi's theme name (the feed's `title`) prints
+  under the title: "Theme: … · by …". The picture the NYT lays over the
+  grid from the start (`overlays.beforeStart`, an asset numbered from 1,
+  e.g. 11 December's handbags) is downloaded once and placed over a new
+  note's grid as a picture, the board's viewBox laid square on square.
+  Pictures keep their transparency and ink draws above them; no write
+  takes it for one of its marks. Only https://static01.nyt.com/sp-media/
+  is fetched, and the address is never logged; the file is named by a
+  hash of it. `afterSolve` pictures are left out (they show the answers).
+  **Rejected:** decoding the PNG on the device and drawing it into the
+  page (no inflate on the device, and a 1596 px picture would be slow).
+- **Known (D3):** removing the owner's tick strokes can leave a faint copy
+  on screen until the page is redrawn (SDK-NOTES); asked the owner
+  whether reopening the note clears it.
+
+## 2026-12-10 — Crossword helpers: a number's clue, the chosen clue outlined, the folder
+
+Asked for by the owner after build 1112 ("if i click on a number on the
+grid a pop up should appear with the clue too (it is sometimes hard to find
+the correct clue or the place to write the answer)", "have the cross word
+grid get shaded for a selected clue"), and the Puzzles folder option asked
+for earlier. Notes beside clues that follow their list: dropped ("I dont
+need notes beside clues though you can skip that").
+
+- **Decision (taps where the owner writes):** above the buttons, only a
+  dot-sized tap counts: the pen strays at most 12 px from where it
+  touched (a finger 24 px), moves included, so a letter, even an O that
+  ends where it began, never does. Moves are looked at only while such a
+  tap is under way. Off a Mini's or Midi's note it's silent and unlogged
+  (it may be the owner's writing). On one, the page is looked up; only a
+  square's printed number (its corner, with a margin) or a clue's words
+  (not its box) answer.
+- **Decision (a number):** its entries (Across and Down if it starts both)
+  are outlined, then a dialog shows each clue with its length ("1 Across
+  (5)"). The dialog text isn't logged; the log has the number and entry
+  ids. Tapped again: the dialog again, the outline stays.
+- **Decision (a clue):** outlines that entry alone; the same clue again
+  takes it off. On a Midi with one list at a time both lists print in the
+  same place: the list on show decides.
+- **Decision (the outline):** a grey band just inside the entry's squares,
+  two 4 px lines a side 3 px apart (so each is told apart when read
+  back), clear of the printed numbers. Not a fill: a fill would cover the
+  owner's ink. The band is read back from the page, like the reveal
+  triangles, so CHECK, REVEAL, tidying and the list switch keep it; a
+  solved grid drops it. Only line marks are written (the Midi's list
+  pictures stay).
+- **Decision (redraw):** as the list switch: a pen tap's dot (under 24 px,
+  within 24 px of where the pen touched) goes first in a small write,
+  then the outline in a write that removes no stroke, then the dialog
+  (guide §12). The dot of a dialog's OK isn't tidied (as before: it could
+  be the owner's own ink); a finger on OK leaves none.
+- **Decision (folder):** Play → Open puzzles folder closes the view and
+  opens Document/Games/Daily Puzzles (or Document/Games before any day
+  there) in the file manager with `FileUtils.openFilePath`, whose typing
+  says "Open file path in file manager". Untried on a folder: if it
+  answers false or fails, a dialog over the page says where the folder
+  is.
+- **Rejected:** a tap anywhere in a square to choose its entry (a dot in
+  a square is more often writing); a popup for a clue tap (the clue is
+  already on the page); switching the Midi's list on a number tap (the
+  dialog shows the clue either way).
+
+## 2026-12-10 — Build 1112 Mini and Midi: dead buttons, circles, a 20 s wait
+
+Evidence: log-session-2026-12-10-133613.txt (Mini and Midi), the earlier
+log-session-2026-12-10-120443.txt, a photo of the solved Midi, and the
+owner: "mini buttons were not responding at first, the midi was missing a
+key part of the crossword - today there were circles around some letters
+which were needed for many clues … the biggest issues were the mini not
+behaving at first, and a missing part of the cross word drawing".
+
+- **Found (dead buttons):** a new Mini was made and opened at 12:02:43;
+  for the next two minutes no tap reached the log at all, not even as
+  "ignored", and the read-ahead read nothing. Later the Mini's first tidy
+  removed 16 pen dots from its buttons. The last tap before was a Wordle
+  CHECK (12:00:44) whose result dialog the tap handler **waited on** with
+  no time limit, holding the page-button claim. A dialog closed some other
+  way may never answer (guide §21), and while the claim was held every
+  tap was dropped without a line (for up to 3 minutes, the stale limit),
+  and the read-ahead (which checked the claim without that limit) stayed
+  off until the next tap. This fits everything in the log; that the
+  Wordle dialog was closed without OK is inferred, not seen.
+  **Decision:** nothing waits on a one-button dialog: page buttons show
+  their result (CHECK, a hint, a tab's error, REVEAL's error) and Play
+  runs show their note over the page without waiting for OK
+  (`sayOverNote`). A tap that comes while another is handled is logged on
+  a game note ("dropped: the tap before is still being handled", with how
+  long), so a dead page shows why. The read-ahead honours the stale limit.
+  Two-button questions still wait (they need the answer), up to their
+  2 minutes.
+- **Found (circles):** the NYT feed marks a lettered square's `type`: 1
+  plain, 2 circled, 3 grey (4, outside the grid, isn't used by the Mini
+  or Midi). We read only `answer`, so today's Midi had no circles, though
+  its clues needed them. Two independent open converters read the codes
+  this way (xword-dl marks every non-1 type as circled; nytxw_puz names 2
+  circled, 3 grey). **Decision:** circled squares get a grey ring inside
+  the frame (under the number, NYT style) and grey squares a light fill
+  under the frame, on the Mini and the Midi. The log gives counts only.
+  Notes already made keep their page; the change shows on new puzzles.
+- **Found (wait):** every Today's Mini or Midi asked the NYT first and
+  fell back to the kept copy, so with Wi-Fi on but no internet each tap
+  waited 20 s before opening the copy already on the Supernote.
+  **Decision:** when today's is kept it opens at once, with no download.
+  A kept feed already won over a new one, so nothing else changes.
+- **Asked for:** ink in the clue panel kept with its list (Across or
+  Down) when the tabs switch; the grid shaded for a chosen clue; tapping
+  a number in the grid shows its clue. The last two were built next (the
+  entry above); the first was dropped by the owner.
+
+## 2026-12-10 — Build 1112 results: CRESS, the list helps reading, offline Mini
+
+Evidence: log-session-2026-12-10-120443.txt (Wordle part) and the owner:
+"the word "cress" is not in the supernotes wordlist even though it was the
+actual answer to a wordle a few days ago … this is very bad - you need to
+research better to find the right wordlist … if i try to open todays mini
+without internet and havent openend todays mini yet, then yesterdays is
+open - this is not handled gracefully - a popup should warn me and give me
+options."
+
+- **Measured:** the list downloaded on the device (page 154,857 chars,
+  script 2 of 34 at 350,539 chars, 14,855 words, 663 ms). The same files
+  fetched from the cloud the same day have exactly those lengths. In them
+  the game's "Not in word list" check is `yd(guess, solution, r.l)` with
+  `r` the module holding the one array of 14,855 words, and `cress` is in
+  it; our parser keeps it. So the
+  list was the right one and CRESS was **misread**: in the log, row 1 was
+  read as a word once (XXXXX, the checklist's test, refused), then three
+  times square by square (2, 4 and 5 letters): the whole-row read didn't
+  fit, and letters read alone have no word around them. WordleBot wasn't
+  needed: the game's own check settles which list counts.
+- **Decision:** the list helps reading. When a full row isn't in the list
+  (and isn't the answer), or has an unclear look-alike (a "1" may be I, L
+  or Y; a "/" X or Y), each square is read on its own as well, and if
+  exactly one way of taking the readings (the word's letter or the
+  square's) is in the list, that is the reading. It is still shown in "Is
+  this what you wrote?" before it counts. Only letters the recogniser
+  actually read are tried; the answer never chooses. Costs up to five
+  more recognition calls (about 3 s), only on such rows. Logs say
+  "settled by the word list" with counts, never letters.
+- **Decision:** the refusal says plainly that a real word was most likely
+  misread: "Row N was read as WORD, which isn't in the NYT's word list,
+  so it wasn't counted (no guess used). If you wrote another word, it was
+  misread: erase it all and write it again, one clear capital in each
+  square."
+- **Found:** Today's Mini offline opened the newest kept Mini (9
+  December's) and said so only in the menu's result line, which was
+  already closed. **Decision (owner):** offline (or any failed download),
+  today's kept copy opens as usual; an older one is offered in a dialog
+  first: why, which day is the newest here, and how to get today's, with
+  **Open (weekday)'s** / **Not now**. Not now opens nothing and the menu
+  says so. Same for the Midi. Wordle and the Minute Cryptic go by the
+  device's date and already stop with a message in the open menu.
+- **Found:** the same lost line hid "Tap ACROSS or DOWN to show the clues"
+  on a new Midi and "Made …; open it from …" when a note wouldn't open.
+  **Decision:** both are shown in a one-button dialog over the note.
+- **Review fixes:** after a failed download the list isn't tried again
+  for an hour when the page was no use (six hours when the scripts held
+  no list), so CHECK doesn't fetch the page every time; a network failure
+  is still tried again at once. Script addresses may carry a query
+  string. The log says when the 4 MB cap stopped the search. A row with a
+  square that read as nothing alone isn't read again. The offline dialog
+  advises Wi-Fi only when nothing answered.
+- **Owner:** a final test plan inferred from the whole project:
+  [FINAL-TEST-PLAN.md](FINAL-TEST-PLAN.md).
+- **Later (owner):** a Puzzles menu option to open the puzzles folder.
+
+## 2026-12-10 — Wordle: a guess must be in the NYT's word list
+
+Owner: "on the Supernote I can submit words that are not accepted on the
+real game. Add a step of logic that checks if an attempted guess is a word
+from the wordlist before accepting it!" This replaces 2026-11-29's "No
+guess is refused".
+
+- **Found (measured from the cloud, 2026-12-10; nothing kept):** the web
+  game's list isn't a dictionary and isn't fetched from an endpoint. It is
+  one array of 14,855 five-letter words inside one of the game's script
+  chunks (about 350 KB, second to last of the page's 34 scripts). The
+  game's rule: a guess is taken if it is the answer or in that array,
+  else "Not in word list" and no guess is used. The page and its scripts
+  answer 200 to the device's own request headers. The NYT's list is its
+  own (Josh Wardle's, enlarged in 2022, edited since), so no open word
+  list would match it.
+- **Decision:** the device downloads the list from the game's own page
+  and scripts and keeps it in the plugin's private folder, beside the
+  feeds (`nyt/wordle-words.json`). Never in shared storage, never in the
+  repo, never logged: logs give its size and the download's counts.
+  - Today's Wordle downloads it when there is none or it is more than 7
+    days old. CHECK downloads it only when there is none. Nothing asks for
+    a permission: without network access, what is kept is used.
+  - The scripts are searched from the page's end, the chunk it came from
+    last time first; at most 4 MB of script. The longest array of 10,000
+    or more five-letter words is the list. If the files held none, no new
+    download is tried for 6 hours; after a network failure, at once.
+  - CHECK takes a guess if it is the answer, in the list, or already
+    printed (a list change never takes back a counted guess). One that
+    isn't taken isn't asked about in "Is this what you wrote?", isn't
+    scored or printed, keeps its ink, and doesn't use a guess. The result
+    says: "Row N: read as WORD, which isn't in the word list, so it wasn't
+    counted. Erase it and write another word (or rewrite it if it was
+    misread)." The other rows are scored as usual.
+  - Without a list (never downloaded), every guess is taken as before, and
+    the question before CHECK adds that they weren't checked against it.
+  - A refresh that fails keeps the old list.
+- **Rejected:** committing a copy of the list (NYT content; it changes);
+  an open word list (would refuse words the NYT takes, and take words it
+  refuses); refusing every guess without a list (the game would stop
+  working offline on a fresh install).
+
+## 2026-12-09 — Reading a crossword ahead of CHECK
+
+Owner: "yeah can you make this faster? maybe a background read should be
+done every x time period so that it is already cached for check? i dont
+know if this is a good idea, just a suggestion." (About build 1107's first
+CHECK of a full Midi: 77 recognition calls, 38.9 s; a CHECK of ink
+already read took 1.1 s.)
+
+- **Found:** a read "every x time" can't run: a JS timer doesn't fire
+  while the plugin's view is closed (build 1073), and it is closed while
+  the owner writes. But every pen lift reaches the plugin, in any app,
+  through the motion listener that finds page-button taps.
+- **Decision:** on a Mini or Midi, when the pen lifts in a square that
+  shares no entry with the square of the lift before (the owner has moved
+  on to another word), the page is read as CHECK reads it and each
+  reading is kept in memory (the cache from build 1106). That read covers
+  only words with ink in every square, none through the square now being
+  written, and no square on its own in a word it leaves. CHECK then reads
+  only ink that changed since: with the grid read ahead, about one word.
+  - It gives way to everything else: a tap or a menu action stops it after
+    its current recognition call (about 0.6 s at most) and then runs; none
+    starts while a tap or run is going.
+  - Off a crossword note it looks at the open note at most every 30 s,
+    reads nothing and logs nothing. Its log lines are counts.
+  - Not known yet: whether reading while the owner writes slows the pen or
+    the screen. The device checklist asks.
+- **Rejected:** a timer (doesn't run); reading after every pen lift (a
+  word read again for each letter); reading only after an ACROSS/DOWN tap
+  (the Mini has none, and a grid solved on one list would get no help).
+
+## 2026-12-09 — Build 1107 results; crossword REVEAL prints the letter in grey
+
+Evidence: log-session-2026-12-09-210412.txt and the owner: "it works
+great. the last thing is that reveal on the cross words should fill in a
+square grey like the minute cryptic."
+
+- **Measured (build 1107):** a solved Mini with 2 revealed squares was
+  printed in one write (50 ink strokes off, 868 ms) and redrawn by the
+  hairline write. A repeat Midi CHECK with nothing changed took 1.1 s
+  (no recognition calls, 117 marks kept); one changed answer took 5.2 s.
+  Still slow: the first CHECK of a full, unsolved Midi made 77
+  recognition calls (38.9 s), then wrote 118 marks (7.7 s). Not changed
+  here.
+- **Decision (owner):** a Mini or Midi REVEAL now prints each revealed
+  square's letter in grey (0x60, as the Minute Cryptic's) once the reveal
+  screen closes, and takes the owner's ink in those squares off in the
+  same write (the strokes whose middle is in one). A write of the hairline
+  alone then redraws the page if any stroke went. The grey triangle in
+  the corner stays: it still marks the square as revealed, also after
+  the grid is solved.
+  - The grey letter sits 6 px inside the solved grid's black letter's
+    rect and is drawn the same size, so the two are told apart by
+    position (the note keeps its own copy of a picture).
+  - A grey letter counts as its square's answer at CHECK; ink written
+    over it isn't read. It also counts as revealed if the saved state is
+    gone, as the triangle does.
+  - A square already holding a letter is left as it is: a grey one isn't
+    printed twice, a black one (solved) gets no grey letter. A grey
+    letter erased by hand comes back at the next REVEAL.
+  - When the grid is solved, revealed squares are printed grey and the
+    rest black; every letter is rewritten so the print can be counted.
+  - Picture names stay content-only (`xletter-<id>.png`): a name says
+    neither the letter nor whether it was revealed. The log has counts.
+- **Rejected:** keeping "write it in yourself" (the owner asked for the
+  print); dropping the triangle (it is what CHECK reads as revealed when
+  the state is gone, and the grey letter alone can be erased).
+
+## 2026-12-09 — Build 1105 results; Daily Puzzles; the clue line; answers printed when solved
+
+Evidence: the owner's answers to the speed checklist and
+log-session-2026-12-09-200411.txt. Owner: "3. over 20 seconds for midi
+from 5th december. 4. still slow around 20 seconds. 5. yes a cross is
+where expected with ticks staying correct otherwise. 6. yeah switching
+doesnt ruin marks (i dont think that my manual tick box indicating i have
+filled in a clue should use the same tick as a correct answer) 7. yes …
+9. yes amazing 10. yes … 11. short guesses can not be submitted." And:
+"on a new midi no clues are shown until i click across or down and i want
+final submissions on all games to turn into printed text. And i want my
+games to be moved to Documents/Games/Daily Puzzles/<date>."
+
+- **Measured:** a solved Midi CHECK took over 20 s: 11.7 s reading (20
+  recognition calls), and only 3 of 40 marks already on the page were
+  kept, so the write rewrote 37 (2.5 s on CHECK, 3.3 s on a tab switch).
+  The page's lines came back about a pixel off what was written.
+  **Decision:** a mark on the page counts as ours and kept when it is
+  within 2 px of the one wanted (same kind, pen and colour; a two-point
+  line either way round). A reading is kept in memory, keyed by the
+  note, page and the strokes' bounds and point counts, and reused while
+  that ink is unchanged; it is never saved or logged. A second CHECK
+  with nothing changed should now take a second or two. The first CHECK
+  of a full Midi still reads every Across answer (about 12 s).
+- **Found:** a new Midi showed no clues: the device still reported the
+  Mini open just after opening the Midi. **Decision:** the clues are laid
+  in once the device reports the new note open (up to 2 s of reads); if
+  it never does, the dialog says to tap ACROSS or DOWN.
+- **Decision (owner):** new games go in
+  `Document/Games/Daily Puzzles/<date>/`. Games already in
+  `Document/Games/<date>/` or `Note/SupernotePuzzles/` stay where they are
+  and still open from Play ("Leave them"); a day folder moved by hand into
+  Daily Puzzles is found too.
+- **Decision (owner: "Line through the clue … But i should be able to
+  undo it"):** a Midi clue the owner ticks in its box now gets a grey line
+  through its number and text, one per printed line, instead of a grey
+  tick in the box. The box stays free for CHECK's tick or cross, and both
+  can show. Ticking the box again, or erasing the line, unticks it. The
+  line is measured with the glyphs the list is drawn with. A grey tick
+  left in a box by build 1105 still counts and is redrawn as a line (one
+  under CHECK's tick in a box is not: rare, and the owner doesn't expect
+  to update mid-game).
+- **Decision (owner: "When solved"):** once CHECK finds every square
+  right (Mini, Midi) or the answer right (Minute Cryptic), the answer is
+  printed and the owner's ink in the grid or boxes is taken off, in the
+  same write as the marks; then a write of the hairline alone redraws the
+  page. Ink elsewhere stays (the Minute Cryptic reaches less far above
+  the boxes, so an underlined definition stays).
+  - Crosswords: a black capital per square, below its clue number and
+    clear of the reveal triangle, white (see-through) around it.
+  - Minute Cryptic: the owner's letters in black, 6 px inside their boxes
+    and the same size as a revealed letter; revealed letters stay grey on
+    their boxes. CHECK and REVEAL tell the two apart by position.
+  - A printed square or box counts as its answer and isn't read again:
+    a later CHECK reads and asks nothing, even with the saved game gone
+    or ink written over it. REVEAL on a printed Minute Cryptic says it's
+    solved. A print that only partly landed is done again without
+    doubling letters.
+  - If the letters can't be made or the note changed, nothing is printed,
+    the ink stays, the usual marks still go on, and the dialog says so.
+  - Pictures are named by content only (`xletter-`, `mcletter-`); logs
+    give counts (`printed`), never letters.
+- **To measure:** the solving CHECK's time on a Midi (the write reads the
+  grid's strokes in full to take them off); that the screen shows the
+  letters and no ink; a second CHECK's time.
+- **Still open:** what the owner meant by "Added ultra code".
+
+## 2026-12-09 — Wordle: a checked guess is printed; titles and updates
+
+Owner: "i want worlde submissions to change to inserted text (the same way
+minute crypted revealed characters do) this way i cant change previous
+guesses once submitted." And: "Don't move titles, and don't worry about
+keeping progress across updates. I don't expect an update to be
+downloaded mid game".
+
+- **Decision (owner):** the titles stay where they are, and progress isn't
+  kept across updates (an update still empties the plugin's folder).
+- **Decision:** CHECK prints each scored guess in its squares, one picture
+  per square: a black capital (the Minute Cryptic's semi-bold set, half
+  the square high) on the square's grey, dark for the right place, light
+  for elsewhere, white (see-through) when the letter isn't in the word.
+  The pictures replace the grey tiles. Each is kept as
+  `wtile-<content id>.png`; the name never says the letter or the shade.
+- **Decision:** the owner's ink in a row printed now goes in the same
+  write as the letters: every stroke that starts in the grid near that
+  row and whose centre is in the row's band (its squares and half the gap
+  on each side). Ink in rows that aren't scored (not five letters, or
+  after the solving row) stays. The write removes strokes, which redraws
+  only their patch, so a write of the hairline alone after it redraws the
+  page, as on the Minute Cryptic's REVEAL.
+- **Decision:** a printed row is one with our pictures on all five squares
+  and the word the owner confirmed for it in the saved game. It isn't read
+  again (faster: only new rows are read) and counts as that word, so ink
+  written over it later changes nothing. Our pictures on all five squares
+  without a saved word (the saved game was lost) are left as they are,
+  the row isn't counted, and the dialog says so.
+- **Decision:** the saved game is needed now. If it can't be read, CHECK
+  reads and prints nothing and says so. It is saved before the page
+  changes; if that fails, nothing is printed (the ink stays) and the
+  dialog says so. Otherwise a row could lose its ink without its word
+  being kept.
+- **Decision:** every CHECK writes all the letters and keys again, as the
+  tiles were (pictures can't be matched on the page). A new letter
+  picture takes about 0.1 s to draw on the Manta (sampling worked out per
+  row and column: 3 times faster, same pixels; the Minute Cryptic's
+  letters gain too); one drawn before in the session is reused.
+- **Not handled:** a Wordle started before this build: its rows shaded on
+  all five squares would count as printed with their ink left on top. The
+  owner doesn't expect to update mid-game.
+- **To measure:** the letters show and the ink is gone after CHECK, and
+  the page is redrawn; a second guess reads one row only (`printed rows:
+  not read`); CHECK's time.
+
+## 2026-12-08 — Speed pass
+
+Owner: "you can move onto speed optimisations." Evidence: the owner's logs
+of builds 1080–1099. Timings below without a build were measured here
+with Node's JIT off, which gave the same draw-to-encode ratio (1:3) as
+the Manta (about 13 times faster than the Manta).
+
+- **Measured:** a new page took about 1 s to draw the first time in a
+  session (0.15 s after) and 2.9 s to encode. A solved 7×7 CHECK took
+  11 s: 4.3 s reading the Across entries, 5.6 s the Down entries, 2.0 s
+  writing marks. A marks write costs about 60 ms per mark added (85
+  removed and 84 added: 5.3 s). A Midi tab switch took 2.5 s, 1.35 s of
+  it rewriting 19 marks.
+- **Decision:** the PNG encoder writes straight into one growing buffer,
+  each match as one precomputed write, and counts zeros four pixels at a
+  time where a row matches the one above. The canvas marks the rows each
+  drawing call may change and the encoder skips comparing the others
+  (about 80% of a page). The bytes are the same as before (tested on all
+  four game pages and on random shapes). Encode 275 → 52 ms here.
+- **Decision:** a glyph decodes only its own bytes, not its whole font
+  set. First draw 55 → 22 ms here.
+- **Decision:** CHECK reads the Across entries first, then a Down entry
+  only if one of its squares isn't already the answer read Across. An
+  Across letter that is the answer decides the square whatever else is
+  read (judgeCell; a test checks every combination), so no verdict
+  changes. A solved grid is read Across only. The confirm dialog's "Read
+  two ways" lines can only come from Down entries that were read.
+- **Decision:** CHECK and REVEAL on the Mini and Midi, and Midi tab
+  switches, leave our line marks already on the page as wanted and write
+  only the others. Marks match by kind, pen, colour and points; widths
+  when both sides give one. Pictures never match (the note reports them
+  under other paths), so the Midi's list is always rewritten. A write
+  that would only remove rewrites one kept mark (a batch can't be a pure
+  delete). Rejected for the Minute Cryptic and Wordle: their marks are
+  pictures, and the Minute Cryptic rewrites them on purpose to redraw the
+  screen after a dialog. The Midi's redraw after a pen dot lands during a
+  switch also rewrites everything.
+- **Decision:** the 2 s debounce holds back only a second tap on the
+  button that fired (build 1089 dropped a hint tap 2.0 s after another
+  hint button). The tabs still aren't debounced.
+- **Not changed:** the Mini, Midi and Wordle titles. The Mini's title has
+  50 px to its byline and 100 px to the grid, so moving it means moving
+  the grid, and old pages would then read wrong without a new page
+  version. Asked the owner. **Owner (2026-12-09):** don't move them.
+- **To measure:** `encodeMs` and `drawMs` on a new page; CHECK's time on a
+  solved grid and on a second CHECK ("marks: unchanged"); a tab switch;
+  that the screen shows every change.
+
+## 2026-12-08 — D.1 results (build 1099)
+
+Evidence: the owner's log-latest.txt and four screenshots: "new games can
+not be created from a document, but once they exist they can be accessed
+from a document."
+
+- **Measured:** from the document reader, `createNote` answered 102 for
+  `Document/Games/<date>/` and again for the old folder; the dialog said
+  to open a note first. From a note, `Mini.note` was made in
+  `Document/Games/2026-12-08/` (76 ms). A game note that exists opens
+  from a PDF. The menu shows Play and Setup only.
+- **Found:** a Minute Cryptic REVEAL after the update printed the first
+  letter again and took the earlier revealed I off the page. The update
+  had emptied the plugin's folder, so the saved list of revealed letters
+  was gone, and REVEAL's write replaces every letter picture.
+  **Decision:** REVEAL reads the page first: a letter printed on a box
+  counts as revealed, the saved list is repaired, and every printed
+  letter is written back with the new one. If the page can't be read,
+  nothing is revealed. The log adds `onlyOnPage` (a count).
+- **Found:** both uploaded logs were cut at an old size: `log.txt` ended
+  at build 1092 and `log-latest.txt` mid-line. **Decision:** Write log
+  now saves `log-session-<date>-<time>.txt`, a new name each time,
+  deletes earlier copies (and `log-latest.txt`), and shows the line count
+  and the time on the last line, so a copy can be checked.
+- **Owner:** Wordle guesses, once checked, should turn into printed
+  letters, like the Minute Cryptic's revealed ones, so they can't be
+  changed. Built 2026-12-09 (entry above).
+- **Closed:** the hints used on a Minute Cryptic and a Mini's CHECK count
+  live only in the plugin's folder and are lost at each update. Owner
+  (2026-12-09): "don't worry about keeping progress across updates. I
+  don't expect an update to be downloaded mid game".
+
+## 2026-12-08 — D.1: games in Documents, Puzzles in documents, a short menu
+
+Owner: "save games under documents (do a general testing artifact
+cleanup). i also want to access the puzzle plugin from any document, not
+just on open notes since it doesnt turn that current note into a game."
+Owner's answers: one folder per day; trim the Puzzles menu only (no
+files deleted on the device, old notes not moved); this first, the speed
+pass after.
+
+- **Decision:** new games are made in `Document/Games/<date>/`, one note
+  per game: `Mini.note`, `Midi.note`, `Wordle.note`, `Minute
+  Cryptic.note`. The date is the puzzle's (the feed's date for a
+  crossword shown before release, the local date for Wordle and the
+  Minute Cryptic). Rejected: `Document/Games/NYT/<date>/` (DESIGN §6a's
+  first idea): the Minute Cryptic isn't the NYT's, and one folder per
+  day keeps a day's games together.
+- **Decision:** notes made before in `Note/SupernotePuzzles/` stay there
+  and are still found, reopened and played: Play opens the day's note if
+  either exists, the day folder first. Rejected: moving them (the owner
+  said not to).
+- **Decision:** if the note can't be made in `Document/`, for any
+  reason, it is made in the old folder instead and the log says why, so
+  a refusal of `Document/` can't stop play. If that answers 102 too (notes
+  are made only while a note is open), the dialog says to open any note
+  first. To measure on the device: whether `createNote` works in
+  `Document/`, whether the note app opens a note kept there, and what
+  `createNote` answers from the document reader.
+- **Decision:** the Puzzles button is registered for `NOTE` and `DOC`
+  (the document reader), so a game can be started while reading. Play
+  never changes the open file: it makes or opens the game's own note.
+  The press log keeps only the button id and the open file's extension
+  ("pdf"), never a document's name. Page buttons act only on game notes;
+  taps on other notes and documents are never logged.
+- **Decision:** the menu has Play (the four games and CHECK this puzzle)
+  and Setup (import or forget the NYT token), with Show log and Write log
+  now. Removed, with their tests: the P1–P11 test screens, Environment
+  info, Create probe note, Start sample Mini, and code only they reached
+  (probe pages and their READ/TAP buttons, tap logging, the tile test,
+  feed shape logging, P1 scoring). The sample Mini stays as test data.
+- **Result:** the embedded template module drops from 635 KB to 4 KB
+  (only the Wordle tiles are shipped; game pages are drawn on the
+  device). The sample Mini is still rendered at development time, into a
+  test-only file, so the device renderer is still compared with resvg.
+
 ## 2026-12-08 — M-C.2 results (build 1092)
 
 Evidence: the owner's log and a screenshot of the solved page ("i am
@@ -88,15 +760,15 @@ good".
 
 ## 2026-12-08 — The crosswords before today's is out
 
-- **Owner (in the Philippines):** "in the morning … only Wordle and minute
+- **Owner (east of New York):** "in the morning … only Wordle and minute
   cryptic get fetched. The crosswords are still set to yesterdays, later
   today I will be able to access the crosswords too."
-- **Measured (2026-12-08 00:28 UTC, 08:28 in Manila):** the Mini's and the
+- **Measured (2026-12-08 00:28 UTC):** the Mini's and the
   Midi's "current" feeds were 7 December's; 8 and 9 December by date
   answered 404. So today's can't be fetched early: it isn't out.
 - **The NYT's hours** (as reported by Beebom and Bored Panda): Monday to
   Saturday's crossword at 10 p.m. New York time the evening before,
-  Sunday's at 6 p.m. on Saturday. In Manila: 11:00, Sunday's at 07:00 (an
+  Sunday's at 6 p.m. on Saturday. In UTC+8, for example: 11:00, Sunday's at 07:00 (an
   hour earlier in New York's summer time). The Midi is taken to keep the
   same hours (not confirmed).
 - **Before:** Today's Mini and Midi opened the NYT's current puzzle, the day
@@ -301,7 +973,7 @@ names and shapes only; nothing from it is in the repo.
 - **Not known:** the save's body (built by scripts the browser had cached),
   and what friends' views read.
 - **Decision:** account sync comes after Minute Cryptic; plan in
-  `docs/NYT-SYNC-PLAN.md`. It needs the owner to change the cookie rule
+  `docs/history/NYT-SYNC-PLAN.md`. It needs the owner to change the cookie rule
   first (the NYT-S cookie is never sent today), and a safe way to send it.
 
 ## 2026-12-07 — M-C.0: the Minute Cryptic probe (P11)
@@ -577,7 +1249,7 @@ Evidence: the owner's log (build 1065) and a photo of the Midi page.
   Squares shrink from 130 px in 5 px steps (not below 100 px) and clue text
   from 28 to 24 px until the clues, flowing Across then Down through two
   columns, end above the buttons. The Mini's page is unchanged (its
-  template is byte-for-byte the same). Plan: `docs/MIDI-PLAN.md`.
+  template is byte-for-byte the same). Plan: `docs/history/MIDI-PLAN.md`.
 - **Next (owner's idea):** explore switching the clue area between Across
   and Down on the one page.
 - **Review (one lane):** no Mini regressions. Fixed: a Midi's template
@@ -656,7 +1328,7 @@ one request from the cloud session without any cookie.
   archive needs an account. So only today's puzzle can be fetched, and a
   kept copy that an update clears can't be fetched again for an older day.
 - **Decision (owner):** Minute Cryptic starts once Wordle is finished
-  (one milestone at a time); plan in `docs/MC-PLAN.md`. Hints are shown in
+  (one milestone at a time); plan in `docs/history/MC-PLAN.md`. Hints are shown in
   a prompt (the on-page dialog), not on a screen or printed on the page. Same rules as the NYT feeds: no cookies sent,
   the feed kept only in the plugin's folder, nothing from it logged or
   committed (tests use invented clues).
@@ -804,7 +1476,8 @@ a solved Wordle.
   light grey (`#c9c9c9`) for a right letter in another spot.
 - **Pending P10:** whether a tile hides ink written before it; solid tiles
   versus see-through ones (black with alpha `255 − grey`).
-- **Decision (owner):** No guess is refused. The NYT checks guesses inside
+- **Decision (owner; replaced 2026-12-10 by the NYT's word list):** No
+  guess is refused. The NYT checks guesses inside
   the web game against its own word lists; there is no endpoint to submit
   a guess to, and a bundled list could deny words the NYT accepts. Every
   written row is scored, and the dialog shows what was read.
@@ -1023,7 +1696,7 @@ two screenshots of the Mini after CHECK.
 
 ## 2026-11-28 — M1 device results (M1.1)
 
-Evidence: `logMO.txt` and the screenshots uploaded on 2026-11-28 (M0
+Evidence: the device log and screenshots of 2026-11-28 (not kept in the repo) (M0
 re-run and M1 test on the owner's Manta).
 
 - **Decision:** Word readings outrank single-square readings. A square is
@@ -1104,7 +1777,7 @@ re-run and M1 test on the owner's Manta).
 
 ## 2026-11-27 — M0 device results (Manta, Chauvet 3.31.45)
 
-Evidence for all entries below: `docs/M0-RESULTS.md`.
+Evidence for all entries below: `docs/history/M0-RESULTS.md`.
 
 ### Recognition: read whole entries, not single squares
 

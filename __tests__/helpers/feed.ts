@@ -53,7 +53,12 @@ export function feedFrom(def: GridPuzzleDef, date = '2026-11-29'): any {
         answer: ch,
         clues: mine,
         ...(numbers[r][c] > 0 ? {label: String(numbers[r][c])} : {}),
-        type: 1,
+        // 1 plain, 2 circled, 3 grey.
+        type: def.circled?.includes(`${r}-${c}`)
+          ? 2
+          : def.shaded?.includes(`${r}-${c}`)
+          ? 3
+          : 1,
       };
     }),
   );

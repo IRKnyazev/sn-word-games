@@ -7,8 +7,14 @@ import {
   type Rect,
   type Size,
 } from '../../src/layout/geometry';
-import {miniLayout, wrapText, type MiniLayout} from '../../src/layout/mini';
-import {MANTA_PAGE, probeZones} from '../../src/layout/probe';
+import {
+  gridRect,
+  miniLayout,
+  themeRect,
+  wrapText,
+  type MiniLayout,
+} from '../../src/layout/mini';
+import {MANTA_PAGE} from '../../src/layout/page';
 import type {Shape} from '../../src/layout/types';
 import {cellKey, whiteCells} from '../../src/model/grid';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
@@ -156,14 +162,6 @@ describe.each([
         expect(intersects(b, r)).toBe(false);
       }
     }
-  });
-
-  it('puts CHECK where the probe pages have READ and REVEAL where they have TAP', () => {
-    // The page-button handler relies on the zones being in the same place.
-    const probe = probeZones(size);
-    const at = (id: string) => probe.find(z => z.id === id)?.rect;
-    expect(check).toEqual(at('READ'));
-    expect(reveal).toEqual(at('TAP'));
   });
 
   it('has a wrong zone and a reveal zone for every white square', () => {
@@ -424,5 +422,103 @@ describe('clue lists fit above the buttons', () => {
       ...Object.values(layout.clueBoxes).map(b => b.bottom),
     );
     expect(lowest).toBeLessThan(2280);
+  });
+});
+
+describe('circled and grey squares (owner, build 1112)', () => {
+  const marked = buildGridPuzzle({
+    id: 'marked',
+    title: 'Marked',
+    byline: 'Test',
+    rows: ['CAT', 'ARE', 'TEN'],
+    across: {1: 'Pet', 4: 'Exist', 5: 'Ten'},
+    down: {1: 'Pet', 2: 'Region', 3: 'Ten'},
+    circled: ['1-1'],
+    shaded: ['2-0'],
+  });
+  const layout = miniLayout(marked);
+  const shapes = layout.page.shapes;
+  const rect = (key: string) => {
+    const [r, c] = key.split('-').map(Number);
+    return layout.cellRects[r][c]!;
+  };
+
+  it('rings a circled square inside its frame, before its number', () => {
+    const rings = shapes.filter(sh => sh.kind === 'ring');
+    expect(rings).toHaveLength(1);
+    const ring = rings[0] as Extract<Shape, {kind: 'ring'}>;
+    const r = rect('1-1');
+    expect(ring.at).toEqual({
+      x: (r.left + r.right) / 2,
+      y: (r.top + r.bottom) / 2,
+    });
+    expect(ring.radius + ring.width / 2).toBeLessThanOrEqual(
+      (r.right - r.left) / 2 - 4,
+    );
+    expect(ring.grey).toBeGreaterThan(0);
+  });
+
+  it('fills a grey square under its frame', () => {
+    const r = rect('2-0');
+    const fills = shapes.filter(
+      sh =>
+        sh.kind === 'rect' &&
+        sh.strokeWidth === 0 &&
+        sh.rect.left === r.left &&
+        sh.rect.top === r.top,
+    );
+    expect(fills).toHaveLength(1);
+    const fill = (fills[0] as Extract<Shape, {kind: 'rect'}>).fill!;
+    expect(fill).toBeGreaterThan(0xc0);
+    expect(fill).toBeLessThan(0xff);
+    const frame = shapes.findIndex(
+      sh =>
+        sh.kind === 'rect' &&
+        sh.strokeWidth !== 0 &&
+        sh.rect.left === r.left &&
+        sh.rect.top === r.top,
+    );
+    expect(frame).toBeGreaterThan(shapes.indexOf(fills[0]));
+  });
+
+  it('draws nothing extra on a plain puzzle', () => {
+    const plain = miniLayout(SAMPLE_MINI).page.shapes;
+    expect(plain.some(sh => sh.kind === 'ring')).toBe(false);
+  });
+});
+
+describe('a theme (owner, build 1115)', () => {
+  const themedMini = {
+    ...SAMPLE_MINI,
+    theme: 'Invented Theme',
+    overlay: {
+      uri: 'https://static01.nyt.com/sp-media/0',
+      width: 281,
+      height: 281,
+    },
+  };
+
+  it('prints the theme with the byline', () => {
+    const texts = (puzzle: typeof SAMPLE_MINI) =>
+      miniLayout(puzzle).page.shapes.flatMap(sh =>
+        sh.kind === 'text' ? [sh.text] : [],
+      );
+    expect(texts(themedMini)).toContain(
+      `Theme: Invented Theme · by ${SAMPLE_MINI.byline}`,
+    );
+    expect(texts(SAMPLE_MINI)).toContain(`by ${SAMPLE_MINI.byline}`);
+  });
+
+  it("lays the picture's squares on the grid's", () => {
+    const l = miniLayout(themedMini);
+    const r = themeRect(l, themedMini)!;
+    const g = gridRect(l);
+    const k = (g.right - g.left) / 275;
+    // The NYT's squares start 3 in: so does the grid, scaled.
+    expect(Math.abs(r.left + 3 * k - g.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(r.top + 3 * k - g.top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(r.right - 3 * k - g.right)).toBeLessThanOrEqual(1);
+    expect(Math.abs(r.bottom - 3 * k - g.bottom)).toBeLessThanOrEqual(1);
+    expect(themeRect(miniLayout(SAMPLE_MINI), SAMPLE_MINI)).toBeNull();
   });
 });

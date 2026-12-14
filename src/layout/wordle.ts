@@ -7,12 +7,18 @@
  * the title and a keyboard under the grid whose keys CHECK shades as
  * letters are tried. Version 1 pages (made before) keep their geometry, so
  * their CHECK still lines up.
+ *
+ * Version 3 (owner, build 1115) has no REVEAL: the word shows when the
+ * guesses run out. Its spot holds HARD MODE, which CHECK's own picture
+ * covers while hard mode is on (the page itself keeps the setting).
  */
 import {cellKey} from '../model/grid';
 import type {Rect, Size} from './geometry';
-import {MANTA_PAGE} from './probe';
-import {TILE_GREY} from './tiletest';
+import {MANTA_PAGE} from './page';
 import type {Cell, Group, PageLayout, Shape, Zone} from './types';
+
+/** Tile greys (chosen with the tile test, M3.0): dark = right place, light = elsewhere. */
+export const TILE_GREY = {light: 0xc9, dark: 0x9d} as const;
 
 export const WORDLE_ROWS = 6;
 export const WORDLE_COLS = 5;
@@ -24,7 +30,7 @@ const BORDER = 4;
 export const WORDLE_TILE = WORDLE_CELL - 2 * BORDER;
 
 /** The page version new notes get (part of the template's name). */
-export const WORDLE_LAYOUT_VERSION = 2;
+export const WORDLE_LAYOUT_VERSION = 3;
 
 export const KEY_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'] as const;
 export const KEY_W = 128;
@@ -52,6 +58,61 @@ export interface WordleLayout {
   keyRects: Record<string, Rect>;
   /** A small out-of-the-way area for the hairline that keeps batches non-empty. */
   anchorZone: Rect;
+  /** HARD MODE (version 3): where the picture showing it on goes. */
+  hardRect?: Rect;
+}
+
+/**
+ * HARD MODE, off as printed or on (the picture laid over it while hard mode
+ * is on): dark, like a shaded key, with no pure white (a picture's white is
+ * see-through).
+ */
+export function hardModeShapes(r: Rect, on: boolean, scale = 1): Shape[] {
+  const cx = Math.round((r.left + r.right) / 2);
+  return [
+    {
+      kind: 'rect',
+      rect: r,
+      strokeWidth: Math.max(1, Math.round(4 * scale)),
+      stroke: 0,
+      fill: on ? TILE_GREY.dark : BUTTON_FILL,
+    },
+    {
+      kind: 'text',
+      at: {x: cx, y: Math.round(r.top + 60 * scale)},
+      text: 'HARD MODE',
+      size: 40,
+      weight: 700,
+      anchor: 'middle',
+      grey: 0,
+    },
+    {
+      kind: 'text',
+      at: {x: cx, y: Math.round(r.top + 106 * scale)},
+      text: on ? 'ON' : 'off',
+      size: 30,
+      weight: on ? 700 : 400,
+      anchor: 'middle',
+      grey: on ? 0 : TEXT_GREY,
+    },
+  ];
+}
+
+/** HARD MODE on, for the picture laid over the printed button. */
+export function hardModeImageLayout(size: Size): PageLayout {
+  return {
+    id: 'whard-on',
+    title: '',
+    size,
+    shapes: hardModeShapes(
+      {left: 0, top: 0, right: size.width, bottom: size.height},
+      true,
+    ),
+    cells: [],
+    groups: [],
+    zones: [],
+    areas: {},
+  };
 }
 
 /**
@@ -113,6 +174,7 @@ export function wordleLayout(
   version: number = WORDLE_LAYOUT_VERSION,
 ): WordleLayout {
   const v2 = version >= 2;
+  const v3 = version >= 3;
   const s = size.width / MANTA_PAGE.width;
   const u = (n: number) => Math.round(n * s);
   const R = (left: number, top: number, w: number, h: number): Rect => ({
@@ -250,7 +312,14 @@ export function wordleLayout(
     text(left + 160, 2360, label, 44, {weight: 700, anchor: 'middle'});
     zones.push({id: zid, label, rect: r});
   };
-  button('REVEAL', 'REVEAL', 120);
+  let hardRect: Rect | undefined;
+  if (v3) {
+    hardRect = R(120, 2280, 320, 130);
+    shapes.push(...hardModeShapes(hardRect, false, s));
+    zones.push({id: 'HARD', label: 'HARD MODE', rect: hardRect});
+  } else {
+    button('REVEAL', 'REVEAL', 120);
+  }
   button('CHECK', 'CHECK', 1480);
   text(960, 2490, `Supernote Puzzles · ${title}`, 26, {
     anchor: 'middle',
@@ -258,7 +327,7 @@ export function wordleLayout(
   });
 
   return {
-    version: v2 ? 2 : 1,
+    version: v3 ? 3 : v2 ? 2 : 1,
     page: {
       id: `wordle-${id}`,
       title,
@@ -273,5 +342,6 @@ export function wordleLayout(
     tileRects,
     keyRects,
     anchorZone: R(24, 1600, 40, 40),
+    ...(hardRect ? {hardRect} : {}),
   };
 }

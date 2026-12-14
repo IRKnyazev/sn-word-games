@@ -1,66 +1,49 @@
-import {menuActions, runAction} from '../../src/probes/actions';
-import {runEnvProbe, startupLine} from '../../src/probes/env';
+import {earlierActions, menuActions, runAction} from '../../src/probes/actions';
+import {startupLine} from '../../src/probes/env';
 import {fakeSdk, testContext} from '../helpers/fakes';
 
 describe('menu actions', () => {
-  const actions = menuActions('0.2.3');
+  const actions = menuActions();
 
-  it('has unique ids and covers every probe', () => {
+  it('offers Play only: no test screens, no sample Mini, no token setup', () => {
     const ids = actions.map(a => a.id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const p of ['P1', 'P2', 'P4', 'P5', 'P6']) {
-      expect(actions.some(a => a.section.startsWith(p))).toBe(true);
-    }
+    expect([...new Set(actions.map(a => a.section))]).toEqual(['Play']);
+    expect(actions.map(a => a.label)).toEqual([
+      "Today's Mini",
+      "Today's Midi",
+      "Today's Crossword",
+      "Today's Wordle",
+      "Today's Minute Cryptic",
+      'Open puzzles folder',
+    ]);
   });
 
-  it("offers Today's Wordle, and the menu CHECK keeps its dialog out of the log", () => {
-    const wordle = actions.find(a => a.id === 'wordle')!;
-    expect(wordle.label).toBe("Today's Wordle");
-    expect(wordle.section).toBe('Play');
-    expect(actions.find(a => a.id === 'minicheck')!.logSummary).toBe(false);
+  it("offers another day's Mini, Midi, Crossword and Wordle (owner, 2026-12-13)", () => {
+    const earlier = earlierActions('2026-12-11');
+    expect(earlier.map(a => [a.id, a.section, a.label])).toEqual([
+      ['earlier-mini', 'Another day', 'Mini'],
+      ['earlier-midi', 'Another day', 'Midi'],
+      ['earlier-crossword', 'Another day', 'Crossword'],
+      ['earlier-wordle', 'Another day', 'Wordle'],
+    ]);
   });
 
-  it('closes the view first and reports by dialog for page-visible probes', async () => {
+  it("doesn't close the view when another action is running", async () => {
     const sdk = fakeSdk();
     const ctx = testContext(sdk);
-    const save = actions.find(a => a.id === 'p6save')!;
-    const r = await runAction(ctx, save);
-    expect(r.ok).toBe(true);
-    expect(sdk.closePluginView.mock.invocationCallOrder[0]).toBeLessThan(
-      sdk.saveCurrentNote.mock.invocationCallOrder[0],
-    );
-    expect(sdk.showDialog).toHaveBeenCalledWith(r.summary, true);
-  });
-
-  it("doesn't close the view when another probe is running", async () => {
-    const sdk = fakeSdk();
-    const ctx = testContext(sdk);
-    ctx.state.tryBegin('P1', ctx.now());
-    const r = await runAction(ctx, actions.find(a => a.id === 'p6save')!);
+    ctx.state.tryBegin("Today's Mini", ctx.now());
+    const r = await runAction(ctx, actions.find(a => a.id === 'folder')!);
     expect(r.ok).toBe(false);
+    expect(r.summary).toMatch(/Busy with Today's Mini/);
     expect(sdk.closePluginView).not.toHaveBeenCalled();
-    expect(sdk.saveCurrentNote).not.toHaveBeenCalled();
-  });
-
-  it('keeps the view open for menu probes', async () => {
-    const sdk = fakeSdk();
-    await runAction(testContext(sdk), actions.find(a => a.id === 'p4arm')!);
-    expect(sdk.closePluginView).not.toHaveBeenCalled();
-    expect(sdk.showDialog).not.toHaveBeenCalled();
   });
 });
 
-describe('environment probe', () => {
-  it('logs the startup line with SDK and firmware', async () => {
-    const ctx = testContext();
-    const summary = await runEnvProbe(ctx, '0.2.3');
-    expect(summary).toContain(startupLine('0.2.3'));
+describe('startupLine', () => {
+  it('names the SDK and the firmware', () => {
     expect(startupLine('0.2.3')).toMatch(
       /sn-plugin-lib 0\.2\.3 · firmware Chauvet 3\.31\.45 \(user-reported\)/,
-    );
-    expect(ctx.lines().some(l => l.includes('"deviceType":5'))).toBe(true);
-    expect(summary).toContain(
-      '/storage/emulated/0/Document/SupernotePuzzles/log.txt',
     );
   });
 });

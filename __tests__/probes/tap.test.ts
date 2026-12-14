@@ -1,8 +1,8 @@
-import {probeZones} from '../../src/layout/probe';
+import {PUZZLE_ZONES} from '../../src/probes/p4';
 import {TapDetector, toolName} from '../../src/probes/tap';
 
-const zones = probeZones();
-const read = zones.find(z => z.id === 'READ')!.rect;
+const zones = PUZZLE_ZONES;
+const read = zones.find(z => z.id === 'CHECK')!.rect;
 const mid = {x: (read.left + read.right) / 2, y: (read.top + read.bottom) / 2};
 
 describe('TapDetector', () => {
@@ -10,7 +10,7 @@ describe('TapDetector', () => {
     const d = new TapDetector(zones);
     expect(d.feed({action: 0, ...mid, toolType: 1})).toBeNull();
     const tap = d.feed({action: 1, x: mid.x + 10, y: mid.y, toolType: 1});
-    expect(tap?.zone.id).toBe('READ');
+    expect(tap?.zone.id).toBe('CHECK');
     expect(tap?.tool).toBe('finger');
     expect(tap?.moved).toBe(10);
   });
@@ -51,5 +51,59 @@ describe('TapDetector', () => {
       'unknown',
       'unknown',
     ]);
+  });
+});
+
+describe('fine zones: a dot where the owner writes (numbers and clues)', () => {
+  const page = {
+    id: 'PAGE',
+    label: 'page',
+    rect: {left: 0, top: 240, right: 1920, bottom: 2270},
+  };
+  const at = {x: 500, y: 800};
+  const detector = () => new TapDetector(zones, [page]);
+
+  it('takes a pen dot, and tracks moves only while one is under way', () => {
+    const d = detector();
+    expect(d.tracking).toBe(false);
+    d.feed({action: 0, ...at, toolType: 2});
+    expect(d.tracking).toBe(true);
+    d.feed({action: 2, x: at.x + 5, y: at.y + 4, toolType: 2});
+    const tap = d.feed({action: 1, x: at.x + 6, y: at.y + 3, toolType: 2});
+    expect(tap?.zone.id).toBe('PAGE');
+    expect(tap?.tool).toBe('pen');
+    expect(d.tracking).toBe(false);
+  });
+
+  it('lets writing go: a stroke that strays, even an O that ends where it began', () => {
+    const d = detector();
+    d.feed({action: 0, ...at, toolType: 2});
+    d.feed({action: 2, x: at.x + 30, y: at.y + 20, toolType: 2});
+    expect(d.tracking).toBe(false);
+    expect(d.feed({action: 1, ...at, toolType: 2})).toBeNull();
+  });
+
+  it('allows a pen 12 px and a finger 24 px', () => {
+    const d = detector();
+    d.feed({action: 0, ...at, toolType: 2});
+    expect(d.feed({action: 1, x: at.x + 13, y: at.y, toolType: 2})).toBeNull();
+    d.feed({action: 0, ...at, toolType: 2});
+    expect(
+      d.feed({action: 1, x: at.x + 12, y: at.y, toolType: 2}),
+    ).not.toBeNull();
+    d.feed({action: 0, ...at, toolType: 1});
+    d.feed({action: 2, x: at.x + 20, y: at.y, toolType: 1});
+    expect(d.feed({action: 1, x: at.x + 20, y: at.y, toolType: 1})?.tool).toBe(
+      'finger',
+    );
+  });
+
+  it('a button keeps its own 50 px rule, and wins over the page', () => {
+    const d = detector();
+    d.feed({action: 0, ...mid, toolType: 2});
+    expect(d.tracking).toBe(false);
+    expect(
+      d.feed({action: 1, x: mid.x + 40, y: mid.y, toolType: 2})?.zone.id,
+    ).toBe('CHECK');
   });
 });

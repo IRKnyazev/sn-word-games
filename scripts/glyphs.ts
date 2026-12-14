@@ -18,12 +18,15 @@ export interface GlyphSetSpec {
 
 /**
  * Sizes the Mini layouts draw text at (see src/layout/mini.ts), and the
- * capitals Minute Cryptic's REVEAL prints in a box (semi-bold, scaled down
- * to fit; src/app/mc.ts LETTER_GLYPHS).
+ * capitals printed in a box (semi-bold, scaled to fit): the Minute
+ * Cryptic's revealed letters and Wordle's checked guesses
+ * (src/render/capital.ts CAPITAL_GLYPHS).
  */
 export const GLYPH_SETS: GlyphSetSpec[] = [
   ...[24, 26, 28, 32, 48].map(size => ({weight: 400 as const, size})),
   ...[24, 28, 32, 38, 44, 52].map(size => ({weight: 700 as const, size})),
+  // The daily Crossword's square numbers in Sunday's smaller squares.
+  {weight: 700, size: 20, chars: '0123456789'},
   {weight: 600, size: 128, chars: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'},
 ];
 

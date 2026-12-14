@@ -1,9 +1,11 @@
+import {GLYPH_SETS} from '../../src/assets/glyphs.generated';
 import {miniLayout} from '../../src/layout/mini';
 import {intersects} from '../../src/layout/geometry';
 import {
   KEY_H,
   KEY_ROWS,
   KEY_W,
+  hardModeImageLayout,
   keyImageLayout,
   WORDLE_COLS,
   WORDLE_LAYOUT_VERSION,
@@ -12,6 +14,8 @@ import {
   wordleLayout,
 } from '../../src/layout/wordle';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
+import {GlyphLibrary} from '../../src/render/glyphs';
+import {renderLayout} from '../../src/render/raster';
 
 describe('wordleLayout', () => {
   const w = wordleLayout(
@@ -34,9 +38,13 @@ describe('wordleLayout', () => {
     }
   });
 
-  it('puts REVEAL and CHECK exactly where the Mini has them', () => {
+  it("puts its two buttons exactly where the Mini's REVEAL and CHECK are", () => {
     const mini = miniLayout(SAMPLE_MINI).page.zones;
-    expect(w.page.zones).toEqual(mini);
+    expect(w.page.zones.map(z => z.rect)).toEqual(mini.map(z => z.rect));
+    expect(w.page.zones.map(z => z.id)).toEqual(['HARD', 'CHECK']);
+    // Older pages keep REVEAL's name (a tap there now explains).
+    const v2 = wordleLayout('2026-11-29', 'x', undefined, 2);
+    expect(v2.page.zones).toEqual(mini);
   });
 
   it('gives each square a tile area inside its border', () => {
@@ -55,16 +63,56 @@ describe('wordleLayout', () => {
   });
 });
 
+describe('wordleLayout version 3: HARD MODE instead of REVEAL (owner, build 1115)', () => {
+  const w = wordleLayout('2026-11-30', 'x');
+
+  it('is the version new pages get', () => {
+    expect(WORDLE_LAYOUT_VERSION).toBe(3);
+    expect(w.version).toBe(3);
+  });
+
+  it('prints HARD MODE (off) where REVEAL was, and no REVEAL', () => {
+    const texts = w.page.shapes.flatMap(sh =>
+      sh.kind === 'text' ? [sh.text] : [],
+    );
+    expect(texts).toContain('HARD MODE');
+    expect(texts).toContain('off');
+    expect(texts).not.toContain('REVEAL');
+    expect(w.hardRect).toEqual(w.page.zones[0].rect);
+    expect(wordleLayout('2026-11-30', 'x', undefined, 2).hardRect).toBe(
+      undefined,
+    );
+  });
+
+  it('keeps the grid and keyboard of version 2', () => {
+    const v2 = wordleLayout('2026-11-30', 'x', undefined, 2);
+    expect(w.cellRects).toEqual(v2.cellRects);
+    expect(w.keyRects).toEqual(v2.keyRects);
+  });
+
+  it("draws HARD MODE on the size of the button, without pure white (a picture's white is see-through)", () => {
+    const r = w.hardRect!;
+    const size = {width: r.right - r.left, height: r.bottom - r.top};
+    const c = renderLayout(
+      hardModeImageLayout(size),
+      new GlyphLibrary(GLYPH_SETS),
+    );
+    expect({width: c.width, height: c.height}).toEqual(size);
+    expect(c.pixels.some(px => px === 0xff)).toBe(false);
+  });
+});
+
 describe('wordleLayout version 2: legend and keyboard', () => {
   const w = wordleLayout(
     '2026-11-30',
     'Five letters · Monday, November 30, 2026',
+    undefined,
+    2,
   );
   const grid = w.page.cells.map(c => c.rect);
   const keys = Object.values(w.keyRects);
 
-  it('is the version new pages get', () => {
-    expect(WORDLE_LAYOUT_VERSION).toBe(2);
+  it('is the version pages got before HARD MODE', () => {
     expect(w.version).toBe(2);
   });
 

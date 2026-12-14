@@ -31,55 +31,6 @@ export function crc32(bytes: Uint8Array, crc = 0xffffffff): number {
   return c;
 }
 
-class ByteSink {
-  private chunks: Uint8Array[] = [];
-  private cur = new Uint8Array(65536);
-  private n = 0;
-  length = 0;
-  push(b: number): void {
-    if (this.n === this.cur.length) {
-      this.chunks.push(this.cur);
-      this.cur = new Uint8Array(65536);
-      this.n = 0;
-    }
-    this.cur[this.n++] = b;
-    this.length++;
-  }
-  bytes(): Uint8Array {
-    const out = new Uint8Array(this.length);
-    let o = 0;
-    for (const c of this.chunks) {
-      out.set(c, o);
-      o += c.length;
-    }
-    out.set(this.cur.subarray(0, this.n), o);
-    return out;
-  }
-}
-
-class BitWriter {
-  private acc = 0;
-  private n = 0;
-  constructor(readonly sink: ByteSink) {}
-  /** Writes `count` (at most 24) bits of `value`, least significant first. */
-  bits(value: number, count: number): void {
-    this.acc |= value << this.n;
-    this.n += count;
-    while (this.n >= 8) {
-      this.sink.push(this.acc & 255);
-      this.acc >>>= 8;
-      this.n -= 8;
-    }
-  }
-  flush(): void {
-    if (this.n > 0) {
-      this.sink.push(this.acc & 255);
-      this.acc = 0;
-      this.n = 0;
-    }
-  }
-}
-
 /** Fixed Huffman literal/length codes, bit-reversed for LSB-first writing. */
 const FIXED_CODE = new Uint16Array(288);
 const FIXED_LEN = new Uint8Array(288);
@@ -110,181 +61,236 @@ const LEN_EXTRA = [
   5, 5, 0,
 ];
 
-/** Fixed-Huffman deflate of byte runs (matches at distance 1 only). */
-class RunDeflater {
-  private readonly w: BitWriter;
-  // The last byte written; -1 before any.
-  private h2 = -1;
-  private a = 1;
-  private b = 0;
-  constructor(sink: ByteSink) {
-    this.w = new BitWriter(sink);
-    this.w.bits(1, 1); // BFINAL
-    this.w.bits(1, 2); // BTYPE = fixed Huffman
+/**
+ * A whole match at distance 1 for each length 3..258: its length code,
+ * extra bits and distance code 0 (five zero bits) as one value, so a match
+ * is a single write of at most 18 bits.
+ */
+const MATCH_BITS = new Uint32Array(259);
+const MATCH_LEN = new Uint8Array(259);
+for (let len = 3; len <= 258; len++) {
+  let i = LEN_BASE.length - 1;
+  while (LEN_BASE[i] > len) {
+    i--;
   }
-
-  private literalOrLength(sym: number): void {
-    this.w.bits(FIXED_CODE[sym], FIXED_LEN[sym]);
-  }
-
-  private match(length: number): void {
-    let i = LEN_BASE.length - 1;
-    while (LEN_BASE[i] > length) {
-      i--;
-    }
-    this.literalOrLength(257 + i);
-    this.w.bits(length - LEN_BASE[i], LEN_EXTRA[i]);
-    this.w.bits(0, 5); // distance code 0: distance 1, no extra bits
-  }
-
-  /** Emits `count` copies of the previous byte (at distance 1). */
-  private repeat(count: number): void {
-    let left = count;
-    while (left >= 3) {
-      const m = Math.min(258, left);
-      this.match(m);
-      left -= m;
-    }
-    for (let k = 0; k < left; k++) {
-      this.literalOrLength(this.h2);
-    }
-  }
-
-  /**
-   * Writes `count` bytes of `value`: one literal (unless the previous byte
-   * already is `value`) and then repeats at distance 1. Adler-32 is updated
-   * in closed form (exact in doubles at these sizes).
-   */
-  writeRun(value: number, count: number): void {
-    if (count <= 0) {
-      return;
-    }
-    this.b =
-      (this.b + count * this.a + (value * count * (count + 1)) / 2) % 65521;
-    this.a = (this.a + count * value) % 65521;
-    let left = count;
-    if (this.h2 !== value) {
-      this.literalOrLength(value);
-      this.h2 = value;
-      left--;
-    }
-    this.repeat(left);
-  }
-
-  finish(): number {
-    this.literalOrLength(256); // end of block
-    this.w.flush();
-    return ((this.b << 16) | this.a) >>> 0;
-  }
+  const sym = 257 + i;
+  MATCH_BITS[len] = FIXED_CODE[sym] | ((len - LEN_BASE[i]) << FIXED_LEN[sym]);
+  MATCH_LEN[len] = FIXED_LEN[sym] + LEN_EXTRA[i] + 5;
 }
 
-function u32(sink: ByteSink, v: number): void {
-  sink.push((v >>> 24) & 255);
-  sink.push((v >>> 16) & 255);
-  sink.push((v >>> 8) & 255);
-  sink.push(v & 255);
+const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+/** The signature, the IHDR chunk, then IDAT's length and type. */
+const HEAD = SIGNATURE.length + 25 + 8;
+const IEND = [0, 0, 0, 0, 73, 69, 78, 68, 0xae, 0x42, 0x60, 0x82];
+
+function putU32(buf: Uint8Array, at: number, v: number): void {
+  buf[at] = (v >>> 24) & 255;
+  buf[at + 1] = (v >>> 16) & 255;
+  buf[at + 2] = (v >>> 8) & 255;
+  buf[at + 3] = v & 255;
 }
 
-function chunk(out: ByteSink, type: string, data: Uint8Array): void {
-  u32(out, data.length);
-  const head = new Uint8Array(4 + data.length);
+function putType(buf: Uint8Array, at: number, type: string): void {
   for (let i = 0; i < 4; i++) {
-    head[i] = type.charCodeAt(i);
+    buf[at + i] = type.charCodeAt(i);
   }
-  head.set(data, 4);
-  for (const b of head) {
-    out.push(b);
-  }
-  u32(out, (crc32(head) ^ 0xffffffff) >>> 0);
 }
 
-/** Compares two rows, four pixels at a time when they are aligned. */
-function sameRow(
-  px: Uint8Array,
-  words: Uint32Array | null,
-  a: number,
-  b: number,
-  width: number,
-): boolean {
-  if (words) {
-    const wa = a >> 2;
-    const wb = b >> 2;
-    const n = width >> 2;
-    for (let x = 0; x < n; x++) {
-      if (words[wa + x] !== words[wb + x]) {
-        return false;
-      }
-    }
-    return true;
-  }
-  for (let x = 0; x < width; x++) {
-    if (px[a + x] !== px[b + x]) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** Encodes width×height grey pixels (0 black … 255 white) as an RGB PNG. */
+/**
+ * Encodes width×height grey pixels (0 black … 255 white) as an RGB PNG.
+ * `changed` (from GreyCanvas) says which rows may differ from the row above;
+ * the others aren't compared. The bytes are the same with or without it.
+ */
 export function encodeGreyAsRgbPng(
   pixels: Uint8Array,
   width: number,
   height: number,
+  changed?: Uint8Array,
 ): Uint8Array {
-  const z = new ByteSink();
-  z.push(0x78);
-  z.push(0x01);
-  const d = new RunDeflater(z);
+  // The output is written straight into one buffer that grows as needed:
+  // the head first, then the zlib stream, then IDAT's CRC and IEND.
+  let buf = new Uint8Array(HEAD + 65536);
+  let o = HEAD;
+  buf[o++] = 0x78;
+  buf[o++] = 0x01;
+  // One deflate block with the fixed codes: BFINAL = 1, BTYPE = 01.
+  let acc = 3;
+  let nbits = 3;
+  // The last byte written (-1 before any) and Adler-32's two sums.
+  let last = -1;
+  let a = 1;
+  let b = 0;
+
+  /**
+   * Writes `count` bytes of `value`: one literal (unless the previous byte
+   * already is `value`) and then matches at distance 1. Adler-32 is updated
+   * in closed form (exact in doubles at these sizes).
+   */
+  const run = (value: number, count: number): void => {
+    // At most a literal, a 13-bit match per 258 bytes, one shorter match or
+    // two literals, and the bits still pending: well inside this margin.
+    if (o + (count >> 6) + 16 > buf.length) {
+      const bigger = new Uint8Array(buf.length * 2 + (count >> 6) + 16);
+      bigger.set(buf.subarray(0, o));
+      buf = bigger;
+    }
+    b = (b + count * a + (value * count * (count + 1)) / 2) % 65521;
+    a = (a + count * value) % 65521;
+    let left = count;
+    if (last !== value) {
+      acc |= FIXED_CODE[value] << nbits;
+      nbits += FIXED_LEN[value];
+      while (nbits >= 8) {
+        buf[o++] = acc & 255;
+        acc >>>= 8;
+        nbits -= 8;
+      }
+      last = value;
+      left--;
+    }
+    while (left >= 258) {
+      acc |= MATCH_BITS[258] << nbits;
+      nbits += MATCH_LEN[258];
+      while (nbits >= 8) {
+        buf[o++] = acc & 255;
+        acc >>>= 8;
+        nbits -= 8;
+      }
+      left -= 258;
+    }
+    if (left >= 3) {
+      acc |= MATCH_BITS[left] << nbits;
+      nbits += MATCH_LEN[left];
+    } else {
+      for (let k = 0; k < left; k++) {
+        acc |= FIXED_CODE[value] << nbits;
+        nbits += FIXED_LEN[value];
+        while (nbits >= 8) {
+          buf[o++] = acc & 255;
+          acc >>>= 8;
+          nbits -= 8;
+        }
+      }
+    }
+    while (nbits >= 8) {
+      buf[o++] = acc & 255;
+      acc >>>= 8;
+      nbits -= 8;
+    }
+  };
+
+  // Each row uses the Up filter (the first: none) and is written as runs of
+  // equal filtered values; a grey pixel is three equal RGB bytes, so a run
+  // of k pixels is 3k bytes. Where the row matches the one above four
+  // pixels at a time (aligned rows), the zeros are counted a word at a time.
   const words =
     width % 4 === 0 && pixels.byteOffset % 4 === 0
       ? new Uint32Array(pixels.buffer, pixels.byteOffset, (width * height) >> 2)
       : null;
+  const perRow = width >> 2;
   for (let y = 0; y < height; y++) {
     const off = y * width;
-    if (y > 0 && sameRow(pixels, words, off - width, off, width)) {
-      // Up filter of an identical row: the filter byte, then all zeros.
-      d.writeRun(2, 1);
-      d.writeRun(0, width * 3);
+    const up = off - width;
+    run(y > 0 ? 2 : 0, 1);
+    if (y > 0 && changed && changed[y] === 0) {
+      // The same as the row above: all zeros after the Up filter.
+      run(0, 3 * width);
       continue;
     }
-    // Filter byte, then the row as runs of equal grey values; each grey
-    // pixel is three equal RGB bytes, so a run of k pixels is 3k bytes.
-    const up = y > 0;
-    d.writeRun(up ? 2 : 0, 1);
-    let x = 0;
-    while (x < width) {
-      const v = up
-        ? (pixels[off + x] - pixels[off - width + x]) & 255
-        : pixels[off + x];
-      let k = 1;
-      while (
-        x + k < width &&
-        (up
-          ? (pixels[off + x + k] - pixels[off - width + x + k]) & 255
-          : pixels[off + x + k]) === v
-      ) {
-        k++;
+    // The run being gathered, in pixels.
+    let pv = -1;
+    let pc = 0;
+    if (y > 0 && words) {
+      const wo = off >> 2;
+      const wu = wo - perRow;
+      let w = 0;
+      while (w < perRow) {
+        if (words[wo + w] === words[wu + w]) {
+          let k = w + 1;
+          while (k < perRow && words[wo + k] === words[wu + k]) {
+            k++;
+          }
+          if (pv === 0) {
+            pc += (k - w) << 2;
+          } else {
+            if (pc > 0) {
+              run(pv, 3 * pc);
+            }
+            pv = 0;
+            pc = (k - w) << 2;
+          }
+          w = k;
+          continue;
+        }
+        for (let x = w << 2, end = x + 4; x < end; x++) {
+          const v = (pixels[off + x] - pixels[up + x]) & 255;
+          if (v === pv) {
+            pc++;
+          } else {
+            if (pc > 0) {
+              run(pv, 3 * pc);
+            }
+            pv = v;
+            pc = 1;
+          }
+        }
+        w++;
       }
-      d.writeRun(v, 3 * k);
-      x += k;
+    } else {
+      for (let x = 0; x < width; x++) {
+        const v =
+          y > 0 ? (pixels[off + x] - pixels[up + x]) & 255 : pixels[off + x];
+        if (v === pv) {
+          pc++;
+        } else {
+          if (pc > 0) {
+            run(pv, 3 * pc);
+          }
+          pv = v;
+          pc = 1;
+        }
+      }
+    }
+    if (pc > 0) {
+      run(pv, 3 * pc);
     }
   }
-  u32(z, d.finish());
+  // End of block, the last bits, then Adler-32.
+  acc |= FIXED_CODE[256] << nbits;
+  nbits += FIXED_LEN[256];
+  if (o + 16 + IEND.length > buf.length) {
+    const bigger = new Uint8Array(o + 16 + IEND.length);
+    bigger.set(buf.subarray(0, o));
+    buf = bigger;
+  }
+  while (nbits > 0) {
+    buf[o++] = acc & 255;
+    acc >>>= 8;
+    nbits -= 8;
+  }
+  putU32(buf, o, ((b << 16) | a) >>> 0);
+  o += 4;
 
-  const out = new ByteSink();
-  for (const b of [137, 80, 78, 71, 13, 10, 26, 10]) {
-    out.push(b);
+  // The head: signature, IHDR (8-bit, RGB, deflate, no filter method, no
+  // interlace), then IDAT's length and type.
+  let h = 0;
+  for (const byte of SIGNATURE) {
+    buf[h++] = byte;
   }
-  const ihdr = new ByteSink();
-  u32(ihdr, width);
-  u32(ihdr, height);
-  for (const b of [8, 2, 0, 0, 0]) {
-    ihdr.push(b); // 8-bit, RGB, deflate, no filter method, no interlace
-  }
-  chunk(out, 'IHDR', ihdr.bytes());
-  chunk(out, 'IDAT', z.bytes());
-  chunk(out, 'IEND', new Uint8Array(0));
-  return out.bytes();
+  putU32(buf, h, 13);
+  putType(buf, h + 4, 'IHDR');
+  putU32(buf, h + 8, width);
+  putU32(buf, h + 12, height);
+  buf.set([8, 2, 0, 0, 0], h + 16);
+  putU32(buf, h + 21, (crc32(buf.subarray(h + 4, h + 21)) ^ 0xffffffff) >>> 0);
+  h += 25;
+  putU32(buf, h, o - HEAD);
+  putType(buf, h + 4, 'IDAT');
+  putU32(buf, o, (crc32(buf.subarray(h + 4, o)) ^ 0xffffffff) >>> 0);
+  o += 4;
+  buf.set(IEND, o);
+  o += IEND.length;
+  return buf.slice(0, o);
 }
 
 /** A short id for a PNG's bytes (CRC-32, 8 hex digits), for file names. */

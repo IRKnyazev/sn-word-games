@@ -1,26 +1,25 @@
 /**
  * Plugin start-up: one context for the plugin's lifetime, the toolbar
- * button, and the global motion listener for page buttons. Pen-up is only
- * subscribed while P2 is armed.
+ * button, and the global motion listener for page buttons.
  */
 import {PluginManager} from 'sn-plugin-lib';
 import {fileSink} from './diag/fileSink';
 import {Logger, describeError} from './diag/logger';
 import type {ProbeContext} from './probes/context';
 import {openGameReveal, runCheck, runHint} from './app/games';
-import {switchClues} from './app/mini';
+import {chooseEntry, crosswordTapAt, switchClues} from './app/mini';
+import {createReadAhead} from './app/readahead';
 import {startupLine} from './probes/env';
-import {readProbePage} from './probes/p1';
 import {createMotionHandler} from './probes/p4';
 import {askFileAccess, runProbe} from './probes/runner';
 import {ProbeState} from './probes/state';
 import type {MotionLike} from './probes/tap';
 import {deviceFetch, deviceFiles, deviceSdk, iconUri} from './sdk/device';
-import {logFile} from './sdk/paths';
+import {fileKind, logFile} from './sdk/paths';
 import {isGranted} from './sdk/permissions';
 import {fileStateStore} from './state/store';
 import {setRoute} from './ui/route';
-import {PERMISSION, type ElementLike} from './sdk/types';
+import {PERMISSION} from './sdk/types';
 
 export const SDK_VERSION: string = (() => {
   try {
@@ -55,11 +54,6 @@ export function start(): void {
       const r = await deviceSdk.getPluginDirPath();
       return r.ok ? r.value ?? null : null;
     }),
-    listenPenUp: onElements =>
-      PluginManager.registerEventListener('event_pen_up', 1, {
-        onMsg: (msg: unknown) =>
-          onElements(Array.isArray(msg) ? (msg as ElementLike[]) : []),
-      }),
   };
   context = ctx;
 
@@ -69,7 +63,9 @@ export function start(): void {
 
   try {
     Promise.resolve(
-      PluginManager.registerButton(1, ['NOTE'], {
+      // In notes and in the document reader (PDF, EPUB…): Play makes the
+      // game's own note, so it needn't start from a note (owner, 2026-12-08).
+      PluginManager.registerButton(1, ['NOTE', 'DOC'], {
         id: 100,
         name: 'Puzzles',
         icon: iconUri(),
@@ -83,7 +79,18 @@ export function start(): void {
   }
   PluginManager.registerButtonListener({
     onButtonPress: (e: unknown) => {
-      log.info('button', 'press', e);
+      // Only the button id and the open file's kind: a document's name is
+      // the owner's own.
+      const id = (e as {id?: unknown} | null)?.id;
+      deviceSdk
+        .getCurrentFilePath()
+        .then(r =>
+          log.info('button', 'press', {
+            id: typeof id === 'number' ? id : String(id),
+            in: r.ok ? fileKind(r.value) : `unknown (${r.code ?? '-'})`,
+          }),
+        )
+        .catch(() => log.info('button', 'press', {id: String(id)}));
       // The toolbar button always opens the menu, never a stale screen.
       setRoute({screen: 'menu'});
       // The view is opening: ask now for missing file access (an update
@@ -102,14 +109,6 @@ export function start(): void {
   });
 
   const onMotion = createMotionHandler(ctx, {
-    read: () =>
-      runProbe(
-        ctx,
-        'P1 READ (page button)',
-        [PERMISSION.read],
-        () => readProbePage(ctx, 'button'),
-        {ask: false},
-      ),
     check: () => runCheck(ctx),
     reveal: () => openGameReveal(ctx),
     hint: zone => runHint(ctx, zone),
@@ -121,13 +120,36 @@ export function start(): void {
         () => switchClues(ctx, to, {penAt, waited}),
         {ask: false},
       ),
+    // A number or clue on a crossword: outline it (and a number's clues in
+    // a popup, not logged).
+    select: async (at, penAt) => {
+      const t = await crosswordTapAt(ctx, at);
+      return t
+        ? runProbe(
+            ctx,
+            'Crossword tap',
+            [PERMISSION.read],
+            () => chooseEntry(ctx, t, penAt),
+            {ask: false, logSummary: false},
+          )
+        : null;
+    },
   });
+  // Reads a crossword's finished words while the owner writes the next,
+  // so CHECK finds them read (app/readahead). After the taps: a tap claims
+  // itself first, and the read gives way to it.
+  const readAhead = createReadAhead(ctx);
   PluginManager.registerMotionListener(1, {
     onMsg: (msg: unknown) => {
       try {
         onMotion(msg as MotionLike);
       } catch (e) {
         log.error('motion', describeError(e));
+      }
+      try {
+        readAhead.onMotion(msg as MotionLike);
+      } catch (e) {
+        log.error('read-ahead', describeError(e));
       }
     },
   });

@@ -7,6 +7,7 @@ module.exports = {
     'android/',
     'coverage/',
     'src/assets/*.generated.ts',
+    '__tests__/helpers/*.generated.ts',
   ],
   overrides: [
     {

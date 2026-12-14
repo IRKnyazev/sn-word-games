@@ -1,8 +1,18 @@
 {
   "name": "SupernotePuzzles",
-  "version": "0.1.0",
-  "description": "Play NYT puzzles and Minute Cryptic with the pen on a real Supernote note page.",
+  "version": "1.0.0",
+  "description": "Unofficial Supernote Manta plugin: play the NYT Mini, Midi, Crossword, Wordle and Minute Cryptic with the pen on a note page.",
   "private": true,
+  "license": "MIT",
+  "author": "IRKnyazev",
+  "homepage": "https://github.com/IRKnyazev/sn-word-games#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/IRKnyazev/sn-word-games.git"
+  },
+  "bugs": {
+    "url": "https://github.com/IRKnyazev/sn-word-games/issues"
+  },
   "scripts": {
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",

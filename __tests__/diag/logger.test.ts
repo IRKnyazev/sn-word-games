@@ -5,7 +5,8 @@ import {
   timestamp,
   type LogSink,
 } from '../../src/diag/logger';
-import {probePages} from '../../src/layout/probe';
+import {miniLayout} from '../../src/layout/mini';
+import {SAMPLE_MINI} from '../../src/puzzles/sample';
 
 /** A fixed local time, so the expected strings do not depend on the TZ. */
 const FIXED = new Date(2026, 0, 2, 3, 4, 5, 6);
@@ -189,8 +190,8 @@ describe('safeJson', () => {
     );
   });
 
-  it('serialises a probe layout without spurious [circular]', () => {
-    const json = safeJson(probePages()[0], 1e7);
+  it('serialises a page layout without spurious [circular]', () => {
+    const json = safeJson(miniLayout(SAMPLE_MINI).page, 1e7);
     expect(json.split('"[circular]"').length - 1).toBe(0);
   });
 });

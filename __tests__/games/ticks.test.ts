@@ -90,6 +90,13 @@ describe('ink ticks', () => {
     expect(hits.get('1A')).toHaveLength(2);
   });
 
+  it("a pen tap's dot alone is no tick; with a tick's stroke it goes too (owner, build 1115)", () => {
+    const dot = stroke(1, R(130, 1510, 4, 3));
+    expect(inkTicks(boxes, [dot]).size).toBe(0);
+    const leg = stroke(2, R(124, 1502, 30, 30));
+    expect(inkTicks(boxes, [dot, leg]).get('1A')).toEqual([dot, leg]);
+  });
+
   it('leaves larger strokes and strokes away from the boxes', () => {
     expect(
       inkTicks(boxes, [

@@ -118,6 +118,8 @@ export interface Sdk {
     template: string;
   }): Promise<Res<boolean>>;
   openNote(path: string, page: number): Promise<Res<unknown>>;
+  /** Shows a folder in the file manager (FileUtils.openFilePath). */
+  openFolder(path: string): Promise<Res<unknown>>;
   closePluginView(): Promise<Res<unknown>>;
   showPluginView(): Promise<Res<unknown>>;
   saveCurrentNote(): Promise<Res<unknown>>;
@@ -191,6 +193,17 @@ export interface Files {
    * connected over USB sees its current size and content. Best-effort.
    */
   scan?(path: string): Promise<void>;
+  /** The names (not paths) of the files in a folder. */
+  list?(dir: string): Promise<string[]>;
+  /**
+   * Saves what a public URL serves to a file (a picture: binary). No
+   * headers, no cookies. `status` is the HTTP status.
+   */
+  download?(
+    url: string,
+    toPath: string,
+    timeoutMs: number,
+  ): Promise<{status: number; bytes: number}>;
 }
 
 export interface HttpResponse {
@@ -202,8 +215,7 @@ export interface HttpResponse {
 }
 
 /**
- * HTTPS GET. `headers` may carry a secret (the NYT token): implementations
- * must never log them.
+ * HTTPS GET. Implementations must never log the headers.
  */
 export type Fetcher = (
   url: string,

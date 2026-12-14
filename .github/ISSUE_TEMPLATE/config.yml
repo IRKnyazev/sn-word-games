@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How to get the log file
+    url: https://github.com/IRKnyazev/sn-word-games#reporting-a-problem
+    about: Every bug report needs the plugin's log.txt. Here's where to find it.
+  - name: Report a security problem privately
+    url: https://github.com/IRKnyazev/sn-word-games/security/advisories/new
+    about: Please don't post security problems in a public issue.

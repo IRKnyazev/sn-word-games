@@ -1,33 +1,45 @@
 /**
- * Full-screen Probes menu. Finger only: never write in this view with the
+ * Full-screen Puzzles menu. Finger only: never write in this view with the
  * pen (pen strokes here land in the note underneath). Black on white, large
  * targets, no animation, for e-ink.
  */
 import React, {useCallback, useMemo, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import type {ProbeContext} from '../probes/context';
-import {menuActions, runAction, type MenuAction} from '../probes/actions';
+import {shiftDate} from '../app/notes';
+import {longDate} from '../nyt/mini';
+import {
+  earlierActions,
+  menuActions,
+  runAction,
+  type MenuAction,
+} from '../probes/actions';
 import {ensureLogFile, writeLogSnapshot} from '../probes/runner';
 import {BUSY_STALE_MS} from '../probes/state';
-import {logFile} from '../sdk/paths';
+import {localDate, logFile} from '../sdk/paths';
+import {CalendarPopup} from './CalendarPopup';
 
 interface Props {
   ctx: ProbeContext | null;
-  sdkVersion: string;
   header: string;
 }
 
-export function ProbeMenu({ctx, sdkVersion, header}: Props): React.JSX.Element {
-  const actions = useMemo(() => menuActions(sdkVersion), [sdkVersion]);
+export function ProbeMenu({ctx, header}: Props): React.JSX.Element {
+  const actions = useMemo(() => menuActions(), []);
   // The id and start time of the run in progress. A run older than
   // BUSY_STALE_MS no longer blocks the menu (a hung SDK call can't lock it).
   const [running, setRunning] = useState<{id: string; since: number} | null>(
     null,
   );
   const [result, setResult] = useState<string>(
-    'Pick a probe. Results also go to the log file.',
+    'Pick a game. Results also go to the log file.',
   );
   const [showLog, setShowLog] = useState(false);
+  // Another day: the date picked on the calendar (yesterday at first).
+  const today = localDate(ctx ? ctx.date() : new Date());
+  const [earlierDate, setEarlierDate] = useState(() => shiftDate(today, -1));
+  const [picking, setPicking] = useState(false);
+  const earlier = earlierActions(earlierDate);
 
   const onRun = useCallback(
     async (a: MenuAction) => {
@@ -66,7 +78,11 @@ export function ProbeMenu({ctx, sdkVersion, header}: Props): React.JSX.Element {
       ok || snapshot
         ? [
             ok ? `Log appended to ${path}.` : null,
-            snapshot ? `This session's whole log: ${snapshot}` : null,
+            snapshot
+              ? `This session's whole log (${snapshot.lines} lines${
+                  snapshot.lastTime ? `, last at ${snapshot.lastTime}` : ''
+                }): ${snapshot.path}`
+              : null,
           ]
             .filter(Boolean)
             .join('\n')
@@ -147,6 +163,36 @@ export function ProbeMenu({ctx, sdkVersion, header}: Props): React.JSX.Element {
           </View>
         ))}
         <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Another day</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setPicking(true)}
+            style={styles.dateButton}>
+            <Text style={styles.dateText}>{longDate(earlierDate)}</Text>
+            <Text style={styles.dateHint}>Tap to choose a day</Text>
+          </Pressable>
+          <View style={styles.row}>
+            {earlier.map(a => (
+              <Pressable
+                key={a.id}
+                accessibilityRole="button"
+                onPress={() => onRun(a)}
+                style={[
+                  styles.button,
+                  running?.id === a.id ? styles.buttonActive : null,
+                ]}>
+                <Text
+                  style={[
+                    styles.buttonText,
+                    running?.id === a.id ? styles.buttonTextActive : null,
+                  ]}>
+                  {a.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+        <View style={styles.section}>
           <View style={styles.row}>
             <Pressable
               style={styles.button}
@@ -168,6 +214,17 @@ export function ProbeMenu({ctx, sdkVersion, header}: Props): React.JSX.Element {
           ) : null}
         </View>
       </ScrollView>
+      {picking ? (
+        <CalendarPopup
+          selected={earlierDate}
+          today={today}
+          onPick={d => {
+            setEarlierDate(d);
+            setPicking(false);
+          }}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -217,6 +274,17 @@ const styles = StyleSheet.create({
   buttonActive: {backgroundColor: '#000000'},
   buttonText: {fontSize: 20, color: '#000000', textAlign: 'center'},
   buttonTextActive: {color: '#ffffff'},
+  dateButton: {
+    borderWidth: 2,
+    borderColor: '#000000',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    marginBottom: 12,
+    alignSelf: 'flex-start',
+    minWidth: 420,
+  },
+  dateText: {fontSize: 24, color: '#000000'},
+  dateHint: {fontSize: 16, color: '#333333', marginTop: 4},
   resultBox: {
     marginTop: 12,
     borderWidth: 2,

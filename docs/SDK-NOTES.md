@@ -10,7 +10,7 @@ anything here.
 
 ## Measured on our Manta (Chauvet 3.31.45, SDK 0.2.3) — wins over the rest
 
-From the M0 probe (`docs/M0-RESULTS.md`):
+From the M0 probe (`docs/history/M0-RESULTS.md`):
 
 - `getElements` points: page px. `event_pen_up` points: **EMR** (convert).
   Lasso strokes at pen-up: penType 4. Ink pen strokes: penType 16.
@@ -38,7 +38,7 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   `withCredentials = false` and `timeout` (native) — `src/sdk/xhr.ts`.
   OkHttp still follows redirects (to other hosts and to http) and re-sends
   custom headers and a Cookie header; only `Authorization` is dropped. So
-  no secret is sent through it (the NYT token stays unsent; M2.1 review).
+  no secret is sent through it (the plugin has none: it never logs in).
 - `ElementDataAccessor.setRange(start, end, values)` on a stroke's `points`
   takes an **inclusive** `end` (learnt on scratch strokes, P7). Moving the
   sample points of private copies changes what `recognizeElements` reads;
@@ -61,6 +61,11 @@ From the M0 probe (`docs/M0-RESULTS.md`):
 - After a pen tap, a plugin write is redrawn on screen only if a stroke was
   removed in it or a write before it (builds 1069 and 1073: the list written
   with the dot left, and the screen didn't change). Finger taps redraw.
+- The motion listener (`registerMotionListener`) gets every pen and finger
+  down, move and up, in notes and documents, with the view closed: page
+  buttons are found from it, and a crossword is read ahead of CHECK on
+  pen lifts (DECISIONS 2026-12-09). Untested: whether recognition while the
+  owner writes slows the pen.
 - **A JS timer (`setTimeout`) doesn't run while the plugin's view is
   closed**: a 150 ms wait took 75 s, until Puzzles was opened (build 1073).
   Wait by reading again instead. The SDK-call timeouts in `sdk/result.ts`
@@ -126,12 +131,19 @@ From the M0 probe (`docs/M0-RESULTS.md`):
   8-bit RGB). 1202 if the note exists. Only works with a note open in the
   editor (102 from Settings).
 - `insertNotePage({notePath, page, template})` — Ink2Task passes the same
-  absolute PNG path.
+  absolute PNG path. Used from build 1119 for the Crossword's clue pages
+  (`page: 1`, `2` on a note just made, before it is opened); whether the
+  index is where the page lands, and whether it works on a note that
+  isn't open, is checked on the device (the log's `clue pages added` and
+  `grid page`).
 - A template is not an element: a blank page has no elements, and the
   background can't be changed after creation.
 - `getNotePageTemplate(path, page)` → `{name, md5}`.
 - `FileUtils.openFilePath(path)` (Ink2Task) / `PluginFileAPI.openFile(path,
   page)` open a note; Ink2Task closes the plugin view first.
+- `FileUtils.openFilePath(path)` is typed "Open file path in file manager":
+  we pass it a folder for Play → Open puzzles folder (untried on a folder
+  until the build after 1114).
 
 ## Reading strokes
 
@@ -169,6 +181,11 @@ From the M0 probe (`docs/M0-RESULTS.md`):
 - About 0.3–2 s per call.
 
 ## Page buttons and events (`PluginManager`)
+
+- `registerButton(type, appTypes, button)` — `appTypes` is a non-empty
+  array of `'NOTE'` and `'DOC'` (the document reader). D.1 registers both;
+  whether `createNote` and `openNote` work with a document open is
+  measured in D.1 (102 expected from `createNote`).
 
 - `registerMotionListener(registerType, {onMsg})` — `registerType` 0 first,
   1 normal, 2 last across plugins. Event: `action` (0 down, 1 up, 2 move,
@@ -220,6 +237,10 @@ From the M0 probe (`docs/M0-RESULTS.md`):
 - Also requested at runtime: `PluginManager.hasPermission(p)` → 0 no, 1 once,
   2 always; `requestPermission(p, desc?)` → -1 dismissed, 0 refused, 1 once,
   2 always. Treat 1 and 2 as granted. INTERNET too, before the first socket.
+- Kept or reset on update: an update in M3.3 reset them; the update to
+  build 1115 (Chauvet 3.31.45) kept them, and uninstalling then installing
+  reset them (owner's test S1, 2026-12-13). The code asks whenever one is
+  missing, so either is handled.
 - Gated folders: `Document`, `EXPORT`, `INBOX`, `MyStyle`, `Note`,
   `SCREENSHOT`. The plugin's own folder (`getPluginDirPath()`) isn't.
 - No text-file write in the SDK (`FileUtils` can copy, rename, delete, list).

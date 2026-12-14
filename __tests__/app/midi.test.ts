@@ -4,11 +4,19 @@ import {
   midiLayoutFromTemplate,
   puzzleIdFromPath,
   puzzleIdFromTemplate,
+  recordReveal,
+  revealSquares,
   switchClues,
   TAP_DOT_TRIES,
 } from '../../src/app/mini';
-import {startTodaysMidi} from '../../src/app/today';
-import {miniLayout, planMidiPanel} from '../../src/layout/mini';
+import {startEarlier, startTodaysMidi} from '../../src/app/today';
+import {clueStrikes, strikeZone} from '../../src/games/ticks';
+import {
+  miniLayout,
+  planMidiPanel,
+  revealedLetterRect,
+  themeRect,
+} from '../../src/layout/mini';
 import {buildGridPuzzle} from '../../src/model/grid';
 import {FeedError, parseMiniFeed} from '../../src/nyt/mini';
 import {clearPuzzleCache, loadPuzzle} from '../../src/puzzles/repository';
@@ -27,7 +35,7 @@ import {MIDI_DEF} from '../helpers/midi';
 const DATE = '2026-11-29';
 const ID = `nyt-midi-${DATE}`;
 const PRIVATE = '/data/user/0/host/files/plugins/x';
-const NOTE = `/storage/emulated/0/Note/SupernotePuzzles/Midi - ${ID}.note`;
+const NOTE = `/storage/emulated/0/Document/Games/Daily Puzzles/${DATE}/Midi.note`;
 
 function setup(extra: Record<string, (...a: any[]) => unknown> = {}) {
   const urls: string[] = [];
@@ -59,12 +67,17 @@ describe('the Midi feed', () => {
 });
 
 describe("Today's Midi", () => {
-  it('fetches midi.json, keeps it, draws one page, makes "Midi - …" and opens it', async () => {
+  it('fetches midi.json, keeps it, draws one page, makes Games/<date>/Midi.note and opens it', async () => {
     const {ctx, sdk, urls, files} = setup();
     const msg = await startTodaysMidi(ctx);
     // The note isn't current in this fake, so the Across list waits for a tab.
     expect(msg).toBe(
       'Tap ACROSS or DOWN to show the clues.\nThe Midi · Sunday, November 29, 2026: write your answers, then tap CHECK.',
+    );
+    // The menu is closed by then: the tap is asked for over the note.
+    expect(sdk.showDialog).toHaveBeenCalledWith(
+      'Tap ACROSS or DOWN to show the clues.\n',
+      true,
     );
     expect(urls).toEqual([expect.stringMatching(/\/puzzle\/midi\.json$/)]);
     expect(files.written.has(`${PRIVATE}/nyt/midi-${DATE}.json`)).toBe(true);
@@ -91,6 +104,211 @@ describe("Today's Midi", () => {
     });
     expect(puzzleIdFromPath(NOTE)).toBe(ID);
     expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+  });
+
+  it('reopens its note without laying the list in again (owner, build 1115: the marks doubled)', async () => {
+    const {ctx, sdk, files} = setup({
+      getCurrentFilePath: async () => ok(NOTE),
+    });
+    files.written.set(NOTE, '');
+    const msg = await startTodaysMidi(ctx);
+    expect(sdk.createNote).not.toHaveBeenCalled();
+    expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+    expect(msg).toBe(
+      'The Midi · Sunday, November 29, 2026: write your answers, then tap CHECK.',
+    );
+    expect(sdk.getElements).not.toHaveBeenCalled();
+    expect(sdk.insertPageElements).not.toHaveBeenCalled();
+    expect(sdk.batchUpdatePageElements).not.toHaveBeenCalled();
+  });
+
+  describe("the theme's picture (owner, build 1115; invented)", () => {
+    const PIC = 'https://static01.nyt.com/sp-media/0123456789abcdef';
+    const w = MIDI_DEF.rows[0].length;
+    const h = MIDI_DEF.rows.length;
+    const themedFeed = () => {
+      const f = feedFrom(MIDI_DEF, DATE);
+      f.title = 'Invented Theme';
+      f.assets = [{uri: PIC}];
+      f.body[0].board = `<svg viewBox="0 0 ${w * 50 + 6} ${h * 50 + 6}"></svg>`;
+      f.body[0].overlays = {beforeStart: 1};
+      return f;
+    };
+    function themed(status = 200) {
+      let open = '/storage/emulated/0/Note/Other.note';
+      const fetch: Fetcher = async url => ({
+        status: 200,
+        contentType: 'application/json',
+        url,
+        text: async () => JSON.stringify(themedFeed()),
+      });
+      const sdk = fakeSdk({
+        getPluginDirPath: async () => ok(PRIVATE),
+        getCurrentFilePath: async () => ok(open),
+        openNote: jest.fn(async (path: string) => {
+          open = path;
+          return ok(undefined);
+        }),
+      });
+      const ctx = testContext(sdk, {fetch});
+      const files = ctx.files as any;
+      files.download = jest.fn(async (_u: string, to: string) => {
+        files.written.set(to, 'png');
+        return {status, bytes: status === 200 ? 40_000 : 0};
+      });
+      return {ctx, sdk, files};
+    }
+
+    it('downloads it once and lays it over the grid of a new note, keeping its address out of the log', async () => {
+      const {ctx, sdk, files} = themed();
+      const msg = await startTodaysMidi(ctx);
+      expect(msg).toMatch(/write your answers, then tap CHECK\.$/);
+      expect(files.download).toHaveBeenCalledWith(
+        PIC,
+        expect.stringMatching(
+          /\/MyStyle\/SupernotePuzzles\/theme-[0-9a-f]{10}\.png\.part$/,
+        ),
+        expect.any(Number),
+      );
+      const calls = (sdk.createPictureElement as jest.Mock).mock.calls.filter(
+        ([p]) => /\/theme-/.test(p),
+      );
+      // Twice, one over the other (build 1117: "a little too transparent").
+      expect(calls).toHaveLength(2);
+      const [[path, rect], [path2, rect2]] = calls;
+      expect(path).toMatch(/\/theme-[0-9a-f]{10}\.png$/);
+      expect([path2, rect2]).toEqual([path, rect]);
+      const p = buildGridPuzzle(parseMiniFeed(themedFeed(), 'midi'));
+      expect(rect).toEqual(themeRect(miniLayout(p), p));
+      const inserts = (sdk.insertPageElements as jest.Mock).mock.calls;
+      expect(inserts[inserts.length - 1][0]).toHaveLength(2);
+      expect(ctx.lines().join('\n')).toMatch(
+        /theme picture.*"placed":true,"layers":2/,
+      );
+      const log = ctx.lines().join('\n');
+      expect(log).not.toContain('sp-media');
+      expect(log).not.toContain('0123456789abcdef');
+      expect(log).not.toContain('Invented Theme');
+    });
+
+    it("prints the theme's name under the title", async () => {
+      const p = buildGridPuzzle(parseMiniFeed(themedFeed(), 'midi'));
+      expect(
+        miniLayout(p).page.shapes.some(
+          sh =>
+            sh.kind === 'text' && sh.text.startsWith('Theme: Invented Theme ·'),
+        ),
+      ).toBe(true);
+    });
+
+    it("makes the game all the same when the picture can't be had, and doesn't place it on a reopen", async () => {
+      const {ctx, sdk, files} = themed(404);
+      expect(await startTodaysMidi(ctx)).toMatch(/tap CHECK\.$/);
+      expect(ctx.lines().join('\n')).toMatch(
+        /theme picture: not downloaded.*404/,
+      );
+      expect(
+        [...files.written.keys()].some((k: string) => /theme-/.test(k)),
+      ).toBe(false);
+      (files.download as jest.Mock).mockClear();
+      files.written.set(NOTE, '');
+      await startTodaysMidi(ctx);
+      expect(files.download).not.toHaveBeenCalled();
+      expect(
+        (sdk.createPictureElement as jest.Mock).mock.calls.filter(([p]) =>
+          /\/theme-/.test(p),
+        ),
+      ).toEqual([]);
+    });
+
+    describe('Earlier day (owner, 2026-12-13: to play a themed Midi again)', () => {
+      // Two weeks after the invented puzzle's date.
+      const later = (ctx: {date: () => Date}) => {
+        ctx.date = () => new Date(2026, 11, 13, 9, 0, 0);
+      };
+
+      it("fetches that date's Midi by date and makes its note, picture and all", async () => {
+        const {ctx, sdk, files} = themed();
+        later(ctx);
+        const urls: string[] = [];
+        const fetch = ctx.fetch;
+        ctx.fetch = async (url: string, ms: number, headers?: any) => {
+          urls.push(url);
+          return fetch(url, ms, headers);
+        };
+        const msg = await startEarlier(ctx, 'midi', DATE);
+        expect(msg).toMatch(/write your answers, then tap CHECK\.$/);
+        expect(urls).toEqual([
+          expect.stringMatching(new RegExp(`/puzzle/midi/${DATE}\\.json$`)),
+        ]);
+        expect(files.written.has(`${PRIVATE}/nyt/midi-${DATE}.json`)).toBe(
+          true,
+        );
+        const [[params]] = (sdk.createNote as jest.Mock).mock.calls;
+        expect(params.notePath).toBe(NOTE);
+        expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+        expect(files.download).toHaveBeenCalledTimes(1);
+        expect(
+          (sdk.createPictureElement as jest.Mock).mock.calls.filter(([p]) =>
+            /\/theme-/.test(p),
+          ),
+        ).toHaveLength(2);
+        const log = ctx.lines().join('\n');
+        expect(log).toMatch(/earlier Midi.*"date":"2026-11-29"/);
+        expect(log).not.toContain('Invented Theme');
+      });
+
+      it('uses the copy kept on the Supernote without fetching', async () => {
+        const {ctx, sdk, urls, files} = setup();
+        later(ctx);
+        await startTodaysMidi(ctx);
+        files.written.delete(NOTE);
+        (sdk.createNote as jest.Mock).mockClear();
+        await startEarlier(ctx, 'midi', DATE);
+        expect(urls).toHaveLength(1);
+        expect(sdk.createNote).toHaveBeenCalledTimes(1);
+        expect(ctx.lines().join('\n')).toMatch(
+          new RegExp(`Midi ${ID} is kept`),
+        );
+      });
+
+      it("reopens that date's note as it is", async () => {
+        const {ctx, sdk, files} = themed();
+        later(ctx);
+        files.written.set(NOTE, '');
+        await startEarlier(ctx, 'midi', DATE);
+        expect(sdk.createNote).not.toHaveBeenCalled();
+        expect(sdk.openNote).toHaveBeenCalledWith(NOTE, 0);
+        expect(files.download).not.toHaveBeenCalled();
+      });
+
+      it("refuses another day's feed and a day that hasn't come", async () => {
+        const {ctx, sdk} = setup();
+        later(ctx);
+        expect(await startEarlier(ctx, 'midi', '2026-11-28')).toBe(
+          "The NYT sent another day's Midi instead of the one for Saturday, November 28, 2026, so nothing was opened.",
+        );
+        expect(await startEarlier(ctx, 'midi', '2026-12-14')).toBe(
+          "There's no Midi for that day yet.",
+        );
+        expect(sdk.createNote).not.toHaveBeenCalled();
+      });
+
+      it("says why when it can't be fetched", async () => {
+        const {ctx, sdk} = setup();
+        later(ctx);
+        ctx.fetch = async () => ({
+          status: 404,
+          contentType: 'text/html',
+          url: 'https://www.nytimes.com/x',
+          text: async () => '',
+        });
+        expect(await startEarlier(ctx, 'midi', DATE)).toBe(
+          "The NYT answered 404. Try again later.\nThe Midi for Sunday, November 29, 2026 isn't on this Supernote, so nothing was opened.",
+        );
+        expect(sdk.createNote).not.toHaveBeenCalled();
+      });
+    });
   });
 
   it('never logs clue text or answers', async () => {
@@ -290,6 +508,30 @@ describe('switching the Midi clue list (one list at a time)', () => {
     expect(batch).toHaveBeenCalledTimes(1);
   });
 
+  it('a switch writes the new list and leaves the line marks that stay', async () => {
+    const {ctx, live, sdk} = onMidi();
+    const cp = layout.cluePanel!;
+    expect(await switchClues(ctx, 'across')).toBe('');
+    const lines = live.els.filter(e => e.type === 700).length;
+    expect(lines).toBeGreaterThan(0);
+    const batch = sdk.batchUpdatePageElements as jest.Mock;
+    batch.mockClear();
+    expect(await switchClues(ctx, 'down')).toBe('');
+    const [[, added]] = batch.mock.calls;
+    expect(
+      (added as ElementLike[])
+        .filter(e => e.type === 200)
+        .map(e => e.picture!.rect),
+    ).toEqual([cp.rect, cp.tabs.down.rect]);
+    expect((added as ElementLike[]).filter(e => e.type === 700)).toHaveLength(
+      0,
+    );
+    expect(ctx.lines().join('\n')).toMatch(
+      new RegExp(`added 2, kept ${lines}:`),
+    );
+    expect(pictures(live.els)).toEqual([cp.rect, cp.tabs.down.rect]);
+  });
+
   describe("a pen tap's dot lands late (build 1070: then the screen kept the old list)", () => {
     const dotAt = (p: {x: number; y: number}) =>
       strokeWithPoints([p, {x: p.x + 2, y: p.y + 1}]);
@@ -441,6 +683,33 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(ctx.lines().join('\n')).not.toMatch(/took in/);
     });
 
+    it('waits for the device to report the new note open (build 1105: it still said the Mini)', async () => {
+      const {ctx, live, sdk} = onMidi();
+      const mini = `/storage/emulated/0/Document/Games/${DATE}/Mini.note`;
+      (sdk.getCurrentFilePath as jest.Mock)
+        .mockImplementationOnce(async () => ok(mini))
+        .mockImplementationOnce(async () => ok(mini));
+      expect(
+        await switchClues(ctx, 'across', {fresh: true, expectedPath: NOTE}),
+      ).toBe('');
+      expect(pictures(live.els)).toHaveLength(2);
+      expect(ctx.lines().join('\n')).toMatch(
+        /the note was reported open after \d+ ms \(3 reads\)/,
+      );
+    });
+
+    it('lays nothing in while another note is reported open, and says to tap a tab', async () => {
+      const {ctx, live, sdk} = onMidi();
+      (sdk.getCurrentFilePath as jest.Mock).mockImplementation(async () =>
+        ok(`/storage/emulated/0/Document/Games/${DATE}/Mini.note`),
+      );
+      expect(
+        await switchClues(ctx, 'across', {fresh: true, expectedPath: NOTE}),
+      ).toBe('Tap ACROSS or DOWN to show the clues.');
+      expect(live.els).toHaveLength(0);
+      expect(ctx.lines().join('\n')).toMatch(/wasn't reported open/);
+    });
+
     it('reads again when the tick strokes it read are gone at the write', async () => {
       const {ctx, live, sdk} = onMidi();
       expect(await switchClues(ctx, 'across')).toBe('');
@@ -494,6 +763,42 @@ describe('switching the Midi clue list (one list at a time)', () => {
           ),
       ).length;
     };
+    const linesOf = (id: string) =>
+      clueStrikes(layout.cluePanel!.clueLines)[id];
+    /** The grey lines through a clue: one per printed line when ticked. */
+    const struck = (els: ElementLike[], id: string) =>
+      els.filter(
+        e =>
+          e.type === 700 &&
+          e.geometry!.penColor === 0x9d &&
+          linesOf(id).some(r => {
+            const z = strikeZone(r);
+            return e.geometry!.points!.every(
+              (q: any) =>
+                q.x >= z.left &&
+                q.x <= z.right &&
+                q.y >= z.top &&
+                q.y <= z.bottom,
+            );
+          }),
+      ).length;
+    const isStruck = (els: ElementLike[], id: string) =>
+      struck(els, id) === linesOf(id).length;
+    const blackIn = (els: ElementLike[], id: string) => {
+      const b = layout.clueBoxes[id];
+      return els.filter(
+        e =>
+          e.type === 700 &&
+          e.geometry!.penColor === 0x00 &&
+          e.geometry!.points!.every(
+            (q: any) =>
+              q.x >= b.left &&
+              q.x <= b.right &&
+              q.y >= b.top &&
+              q.y <= b.bottom,
+          ),
+      ).length;
+    };
     const hairlines = (els: ElementLike[]) =>
       els.filter(
         e =>
@@ -502,7 +807,7 @@ describe('switching the Midi clue list (one list at a time)', () => {
           e.geometry!.points![0].x > 1820,
       ).length;
 
-    it('takes the ink ticks off, remembers them on the page, and draws them grey when their list is back', async () => {
+    it('takes the ink ticks off, remembers them on the page, and draws a grey line through them when their list is back', async () => {
       const {ctx, live} = onMidi();
       expect(await switchClues(ctx, 'across')).toBe('');
       const [a1, a2] = [across[0].id, across[1].id];
@@ -510,48 +815,91 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(await switchClues(ctx, 'down')).toBe('');
       // The ink is gone and nothing shows on the Down list.
       expect(live.els.some(e => e.type === 0)).toBe(false);
-      expect(downs.every(e => greyTicksIn(live.els, e.id) === 0)).toBe(true);
+      expect(downs.every(e => struck(live.els, e.id) === 0)).toBe(true);
       expect(hairlines(live.els)).toBe(2);
       expect(await switchClues(ctx, 'across')).toBe('');
-      expect(greyTicksIn(live.els, a1)).toBe(2);
-      expect(greyTicksIn(live.els, a2)).toBe(2);
-      expect(greyTicksIn(live.els, across[2].id)).toBe(0);
+      expect(isStruck(live.els, a1)).toBe(true);
+      expect(isStruck(live.els, a2)).toBe(true);
+      expect(struck(live.els, across[2].id)).toBe(0);
+      // The boxes stay free for CHECK's tick or cross.
+      expect(greyTicksIn(live.els, a1)).toBe(0);
+      expect(greyTicksIn(live.els, a2)).toBe(0);
       // A Down tick joins them; Across keeps its own.
       expect(await switchClues(ctx, 'down')).toBe('');
       live.els.push(tickIn(downs[0].id));
       expect(await switchClues(ctx, 'across')).toBe('');
       expect(hairlines(live.els)).toBe(3);
-      expect(greyTicksIn(live.els, a1)).toBe(2);
+      expect(isStruck(live.els, a1)).toBe(true);
       expect(await switchClues(ctx, 'down')).toBe('');
-      expect(greyTicksIn(live.els, downs[0].id)).toBe(2);
+      expect(isStruck(live.els, downs[0].id)).toBe(true);
     });
 
-    it('ticking a grey tick again, or erasing it, unticks the clue', async () => {
+    it('a reveal prints its squares in grey and keeps the ticks and the list on show', async () => {
+      const {ctx, live} = onMidi();
+      const cp = layout.cluePanel!;
+      expect(await switchClues(ctx, 'down')).toBe('');
+      const d1 = downs[0].id;
+      live.els.push(tickIn(d1));
+      expect(await switchClues(ctx, 'down')).toBe('');
+      expect(isStruck(live.els, d1)).toBe(true);
+      // The owner's ink in the first Down entry's squares.
+      const cells = downs[0].cells.map(c => ({
+        key: `${c.row}-${c.col}`,
+        rect: layout.cellRects[c.row][c.col]!,
+      }));
+      for (const c of cells) {
+        live.els.push(strokeIn(c.rect));
+      }
+      await recordReveal(
+        ctx,
+        ID,
+        NOTE,
+        cells.map(c => c.key),
+      );
+      expect(await revealSquares(ctx, [], NOTE)).toBe(
+        'Revealed squares are printed in grey.',
+      );
+      expect(live.els.some(e => e.type === 0)).toBe(false);
+      expect(pictures(live.els)).toEqual(
+        expect.arrayContaining([
+          cp.rect,
+          cp.tabs.down.rect,
+          ...cells.map(c => revealedLetterRect(c.rect)),
+        ]),
+      );
+      expect(pictures(live.els)).toHaveLength(2 + cells.length);
+      expect(isStruck(live.els, d1)).toBe(true);
+      // The tick is still remembered in the margin.
+      expect(hairlines(live.els)).toBe(1);
+    });
+
+    it('ticking the box again, or erasing the line, unticks the clue', async () => {
       const {ctx, live} = onMidi();
       expect(await switchClues(ctx, 'across')).toBe('');
       const [a1, a2] = [across[0].id, across[1].id];
       live.els.push(tickIn(a1), tickIn(a2));
       expect(await switchClues(ctx, 'across')).toBe('');
-      expect(greyTicksIn(live.els, a1)).toBe(2);
-      // Tick 1 again; erase 2's grey tick.
+      expect(isStruck(live.els, a1)).toBe(true);
+      // Tick 1 again; erase the line through 2 (the eraser takes the
+      // first printed line's; one is enough).
       live.els.push(tickIn(a1));
-      const b2 = layout.clueBoxes[a2];
-      for (let i = live.els.length - 1; i >= 0; i--) {
-        const e = live.els[i];
-        if (
+      const z = strikeZone(linesOf(a2)[0]);
+      const at = live.els.findIndex(
+        e =>
           e.type === 700 &&
           e.geometry!.penColor === 0x9d &&
-          e.geometry!.points![0].y >= b2.top &&
-          e.geometry!.points![0].y <= b2.bottom
-        ) {
-          live.els.splice(i, 1);
-        }
-      }
+          e.geometry!.points![0].y >= z.top &&
+          e.geometry!.points![0].y <= z.bottom &&
+          e.geometry!.points![0].x >= z.left &&
+          e.geometry!.points![0].x <= z.right,
+      );
+      expect(at).toBeGreaterThanOrEqual(0);
+      live.els.splice(at, 1);
       expect(await switchClues(ctx, 'down')).toBe('');
       expect(hairlines(live.els)).toBe(0);
       expect(await switchClues(ctx, 'across')).toBe('');
-      expect(greyTicksIn(live.els, a1)).toBe(0);
-      expect(greyTicksIn(live.els, a2)).toBe(0);
+      expect(struck(live.els, a1)).toBe(0);
+      expect(struck(live.els, a2)).toBe(0);
     });
 
     it('reads again when a tick it read is gone at the write, so only real ticks are kept', async () => {
@@ -569,9 +917,9 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(live.els.some(e => e.type === 0)).toBe(false);
       expect(hairlines(live.els)).toBe(2);
       expect(await switchClues(ctx, 'across')).toBe('');
-      expect(greyTicksIn(live.els, a1)).toBe(2);
-      expect(greyTicksIn(live.els, a2)).toBe(2);
-      expect(greyTicksIn(live.els, a3)).toBe(0);
+      expect(isStruck(live.els, a1)).toBe(true);
+      expect(isStruck(live.els, a2)).toBe(true);
+      expect(struck(live.els, a3)).toBe(0);
     });
 
     it('leaves larger writing in the panel alone', async () => {
@@ -588,7 +936,7 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(hairlines(live.els)).toBe(0);
     });
 
-    it("CHECK takes them in too; CHECK's tick wins in the box", async () => {
+    it("CHECK takes them in too; CHECK's tick goes in the box, the line stays", async () => {
       const strokes = layout.page.cells.map(c =>
         strokeIn(c.rect, {tag: c.expected}),
       );
@@ -600,8 +948,97 @@ describe('switching the Midi clue list (one list at a time)', () => {
       expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
       expect(live.els).not.toContain(tick);
       expect(hairlines(live.els)).toBe(1);
-      // Right: CHECK's black tick, not the grey one.
+      // Right: CHECK's black tick in the box, and the owner's line.
       expect(greyTicksIn(live.els, a1)).toBe(0);
+      expect(blackIn(live.els, a1)).toBe(2);
+      expect(isStruck(live.els, a1)).toBe(true);
+      // Erasing the line still unticks it, though CHECK's tick stays.
+      const z = strikeZone(linesOf(a1)[0]);
+      const at = live.els.findIndex(
+        e =>
+          e.type === 700 &&
+          e.geometry!.penColor === 0x9d &&
+          e.geometry!.points![0].y >= z.top &&
+          e.geometry!.points![0].y <= z.bottom,
+      );
+      live.els.splice(at, 1);
+      expect(await switchClues(ctx, 'across')).toBe('');
+      expect(hairlines(live.els)).toBe(0);
+      expect(struck(live.els, a1)).toBe(0);
+    });
+
+    it('keeps a tick drawn grey in the box by the last build, as a line', async () => {
+      const {ctx, live} = onMidi();
+      expect(await switchClues(ctx, 'across')).toBe('');
+      const a1 = across[0].id;
+      live.els.push(tickIn(a1));
+      expect(await switchClues(ctx, 'across')).toBe('');
+      // Make it look like build 1105's page: a grey tick in the box, no line.
+      const kept = live.els.filter(
+        e =>
+          !(
+            e.type === 700 &&
+            e.geometry!.penColor === 0x9d &&
+            linesOf(a1).some(r => {
+              const z = strikeZone(r);
+              return (
+                e.geometry!.points![0].y >= z.top &&
+                e.geometry!.points![0].y <= z.bottom
+              );
+            })
+          ),
+      );
+      live.els.length = 0;
+      const b = layout.clueBoxes[a1];
+      live.els.push(
+        ...kept,
+        ...[
+          [
+            {x: b.left + 6, y: b.top + 18},
+            {x: b.left + 13, y: b.top + 26},
+          ],
+          [
+            {x: b.left + 13, y: b.top + 26},
+            {x: b.left + 27, y: b.top + 6},
+          ],
+        ].map((points, k) => ({
+          uuid: `old-${k}`,
+          type: 700,
+          layerNum: 0,
+          numInPage: 90 + k,
+          geometry: {
+            type: 'straightLine',
+            points,
+            penColor: 0x9d,
+            penType: 10,
+            penWidth: 400,
+          },
+        })),
+      );
+      expect(greyTicksIn(live.els, a1)).toBe(2);
+      expect(await switchClues(ctx, 'across')).toBe('');
+      expect(greyTicksIn(live.els, a1)).toBe(0);
+      expect(isStruck(live.els, a1)).toBe(true);
+      expect(hairlines(live.els)).toBe(1);
+    });
+
+    it("runs the line from the clue's number to the end of its text", () => {
+      const cp = layout.cluePanel!;
+      for (const e of puzzle.entries) {
+        const lines = cp.clueLines[e.id];
+        const strikes = linesOf(e.id);
+        expect(strikes).toHaveLength(lines.length);
+        expect(strikes[0].left).toBe(lines[0].runs[0].x);
+        lines.forEach((l, i) => {
+          const text = l.runs[l.runs.length - 1];
+          // Past the start of the text, not past the column.
+          expect(strikes[i].right).toBeGreaterThan(text.x + text.size);
+          expect(strikes[i].right).toBeLessThan(cp.rect.right);
+          // Through the letters, above the baseline.
+          expect(strikes[i].top).toBeLessThan(l.baseline);
+          expect(strikes[i].top).toBeGreaterThan(l.baseline - text.size);
+        });
+      }
     });
 
     it("doesn't switch (or forget the ticks) when the page can't be read", async () => {
@@ -686,10 +1123,12 @@ describe('switching the Midi clue list (one list at a time)', () => {
     const {ctx, live} = onMidi(strokes);
     await switchClues(ctx, 'down');
     expect(await checkPuzzle(ctx)).toMatch(/^Solved!/);
-    expect(pictures(live.els)).toEqual([
-      layout.cluePanel!.rect,
-      layout.cluePanel!.tabs.down.rect,
-    ]);
+    // The Down list and its tab, and the answer printed in every square.
+    const cp = layout.cluePanel!;
+    const all = pictures(live.els);
+    expect(all).toHaveLength(2 + layout.page.cells.length);
+    expect(all).toEqual(expect.arrayContaining([cp.rect, cp.tabs.down.rect]));
+    expect(live.els.some(e => strokes.includes(e as any))).toBe(false);
     // Ticks (two lines each) only in the Down list's boxes.
     const downBoxes = puzzle.entries
       .filter(e => e.direction === 'down')
@@ -708,6 +1147,12 @@ describe('switching the Midi clue list (one list at a time)', () => {
         ),
     );
     expect(ticks.length).toBe(2 * downBoxes.length);
+    // A tab switch leaves the printed letters alone.
+    expect(await switchClues(ctx, 'across')).toBe('');
+    expect(pictures(live.els)).toHaveLength(2 + layout.page.cells.length);
+    expect(pictures(live.els)).toEqual(
+      expect.arrayContaining([cp.rect, cp.tabs.across.rect]),
+    );
   });
 
   it('does nothing on a Midi page that prints every clue (version 1)', async () => {

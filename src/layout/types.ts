@@ -8,6 +8,8 @@ export type Shape =
   | {kind: 'line'; from: Point; to: Point; width: number; grey?: Grey}
   /** A filled round dot (an anagram wheel's). */
   | {kind: 'dot'; at: Point; radius: number; grey?: Grey}
+  /** A circle's outline (a crossword's circled square). */
+  | {kind: 'ring'; at: Point; radius: number; width: number; grey?: Grey}
   | {
       kind: 'text';
       at: Point;

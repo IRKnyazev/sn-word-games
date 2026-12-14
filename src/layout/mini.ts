@@ -10,7 +10,7 @@
 import type {GridPuzzle} from '../model/grid';
 import {cellKey} from '../model/grid';
 import type {Rect, Size} from './geometry';
-import {MANTA_PAGE} from './probe';
+import {MANTA_PAGE} from './page';
 import type {Cell, Group, PageLayout, Shape, Zone} from './types';
 
 export interface MiniLayout {
@@ -19,6 +19,16 @@ export interface MiniLayout {
   cellRects: (Rect | null)[][];
   /** Mark box in front of each clue, by entry id ("5A"). */
   clueBoxes: Record<string, Rect>;
+  /**
+   * Each clue's printed number and words (not its box), by entry id: a tap
+   * there outlines the entry. On a Midi with one list at a time, both lists
+   * are here and overlap; the list on show decides.
+   */
+  clueRects: Record<string, Rect>;
+  /** A square's printed number, by cell key: a tap there shows its clues. */
+  numberRects: Record<string, Rect>;
+  /** Each entry's squares, first to last, by entry id. */
+  entryRects: Record<string, Rect>;
   /** Where a wrong-square slash goes, by cell key ("2-3"). */
   wrongZones: Record<string, Rect>;
   /** Where a revealed-square triangle goes, by cell key. */
@@ -27,6 +37,12 @@ export interface MiniLayout {
   anchorZone: Rect;
   /** Whether the clue lists end above the buttons at the size chosen. */
   cluesFit: boolean;
+  /**
+   * Each clue's printed lines (number and text), by entry id, where the
+   * page prints every clue (the Mini, the first Midi pages): where the line
+   * through a clue the owner ticked goes. A clue panel has its own.
+   */
+  clueLines?: Record<string, ClueLine[]>;
   /**
    * The Midi's switchable clue panel (layout version 2): the page prints
    * the Across list and the ACROSS tab as chosen; showing Down lays two
@@ -49,10 +65,21 @@ export interface CluePanel {
   lists: Record<'across' | 'down', Shape[]>;
   /** The chosen look of each tab (version 3), in page coordinates. */
   tabs: Record<'across' | 'down', {rect: Rect; shapes: Shape[]}>;
+  /**
+   * Each clue's printed lines (number and text), by entry id, in page
+   * coordinates: where the line through a clue the owner ticked goes.
+   */
+  clueLines: Record<string, ClueLine[]>;
   /** Version 2: the tabs' picture (DOWN chosen) and where it went. */
   tabsRect: Rect;
   downShapes: Shape[];
   downTabShapes: Shape[];
+}
+
+/** One printed line of a clue: its runs of text, left to right. */
+export interface ClueLine {
+  baseline: number;
+  runs: {x: number; text: string; size: number; weight: 400 | 700}[];
 }
 
 /** The ACROSS and DOWN tabs between REVEAL and CHECK (Midi, layout 2). */
@@ -68,6 +95,94 @@ export const MIDI_TAB_ZONES: Zone[] = [
     rect: {left: 980, top: 2280, right: 1280, bottom: 2410},
   },
 ];
+
+/**
+ * Where a solved grid's printed letter goes in its square (owner,
+ * 2026-12-09: "final submissions on all games to turn into printed
+ * text"): below the clue number and clear of the corner marks.
+ */
+export function printedLetterRect(cell: Rect): Rect {
+  const s = cell.right - cell.left;
+  return {
+    left: cell.left + Math.round(s * 0.15),
+    top: cell.top + Math.round(s * 0.22),
+    right: cell.right - Math.round(s * 0.15),
+    bottom: cell.bottom - Math.round(s * 0.06),
+  };
+}
+
+/** A printed letter's capital height, as a share of its rect. */
+export const PRINTED_LETTER_FILL = 0.6;
+
+/**
+ * A revealed square's grey letter sits this far inside printedLetterRect,
+ * drawn the same size, so it is told apart from a solved square's black
+ * one by where it sits: the note keeps its own copy of a picture.
+ */
+export const REVEALED_LETTER_INSET = 6;
+
+/** A revealed letter's grey, as the Minute Cryptic's (the owner's ink is black). */
+export const REVEALED_LETTER_GREY = 0x60;
+
+/** Where REVEAL prints a square's letter in grey (owner, 2026-12-09). */
+export function revealedLetterRect(cell: Rect): Rect {
+  const r = printedLetterRect(cell);
+  return {
+    left: r.left + REVEALED_LETTER_INSET,
+    top: r.top + REVEALED_LETTER_INSET,
+    right: r.right - REVEALED_LETTER_INSET,
+    bottom: r.bottom - REVEALED_LETTER_INSET,
+  };
+}
+
+/** The grid's outer edge (its squares, blocks included). */
+/**
+ * Where a theme picture goes: the NYT board's viewBox laid over our grid,
+ * square on square (its squares start at (3, 3)).
+ */
+export function themeRect(layout: MiniLayout, p: GridPuzzle): Rect | null {
+  const o = p.overlay;
+  const grid = gridRect(layout);
+  if (!o || grid.right <= grid.left) {
+    return null;
+  }
+  const k = (grid.right - grid.left) / (o.width - 6);
+  const left = Math.round(grid.left - 3 * k);
+  const top = Math.round(grid.top - 3 * k);
+  return {
+    left,
+    top,
+    right: Math.round(left + o.width * k),
+    bottom: Math.round(top + o.height * k),
+  };
+}
+
+export function gridRect(layout: MiniLayout): Rect {
+  const rows = layout.cellRects;
+  const any = rows.flat().find((r): r is Rect => r !== null);
+  if (!any) {
+    return {left: 0, top: 0, right: 0, bottom: 0};
+  }
+  // Squares are the same size, so a block's place follows from any square.
+  const s = any.right - any.left;
+  const [row, col] = (() => {
+    for (let r = 0; r < rows.length; r++) {
+      const c = rows[r].indexOf(any);
+      if (c >= 0) {
+        return [r, c];
+      }
+    }
+    return [0, 0];
+  })();
+  const left = any.left - col * s;
+  const top = any.top - row * s;
+  return {
+    left,
+    top,
+    right: left + s * (rows[0]?.length ?? 0),
+    bottom: top + s * rows.length,
+  };
+}
 
 /** New Midi pages: one list at a time (owner's request, 2026-12-05). */
 export const MIDI_LAYOUT_VERSION = 3;
@@ -170,6 +285,9 @@ export function planMidiPanel(p: GridPuzzle, fixed?: MidiFixed): PanelPlan {
   return plan(MIDI_MIN_CELL, PANEL_STYLES.length - 1);
 }
 
+/** A circled square's ring and a grey square's fill (NYT cell types 2, 3). */
+const RING_GREY = 0x50;
+const SHADED_GREY = 0xd8;
 const TEXT_GREY = 0x60;
 const LABEL_GREY = 0x80;
 const BUTTON_FILL = 0xe6;
@@ -383,7 +501,14 @@ export function miniLayout(
 
   // Header.
   text(120, 150, p.title, 52, {weight: 700});
-  text(120, 200, `by ${p.byline}`, 28, {grey: TEXT_GREY});
+  // The theme, where there is one (owner, build 1115: every Midi has one).
+  text(
+    120,
+    200,
+    p.theme ? `Theme: ${p.theme} · by ${p.byline}` : `by ${p.byline}`,
+    28,
+    {grey: TEXT_GREY},
+  );
 
   // Grid, centred. Writing stays well above 85% of the page height. The
   // Midi's squares are sized with its clues (planMidi).
@@ -391,10 +516,15 @@ export function miniLayout(
     p.kind === 'midi' ? midiFixed?.version ?? MIDI_LAYOUT_VERSION : 0;
   const panel = midiVersion >= 2 ? planMidiPanel(p, midiFixed) : null;
   const midi = midiVersion === 1 ? planMidi(p, midiFixed) : null;
+  // The daily Crossword: the grid as big as fits; its clues on their own
+  // pages (owner's choice, 2026-12-13; see layout/clues.ts).
+  const daily = p.kind === 'daily';
   const cell = panel
     ? panel.cell
     : midi
     ? midi.cell
+    : daily
+    ? dailyCell(p)
     : Math.floor(1300 / Math.max(p.width, p.height));
   const gridW = cell * p.width;
   const gridH = cell * p.height;
@@ -405,6 +535,9 @@ export function miniLayout(
   const wrongZones: Record<string, Rect> = {};
   const revealZones: Record<string, Rect> = {};
   const corner = Math.round(cell * 0.3);
+  const circled = new Set(p.circled ?? []);
+  const shaded = new Set(p.shaded ?? []);
+  const numberRects: Record<string, Rect> = {};
   for (let r = 0; r < p.height; r++) {
     const row: (Rect | null)[] = [];
     for (let c = 0; c < p.width; c++) {
@@ -416,9 +549,48 @@ export function miniLayout(
         row.push(null);
         continue;
       }
+      const key = cellKey({row: r, col: c});
+      // A grey square under its frame, a circle over it (under the number).
+      if (shaded.has(key)) {
+        fill(rect, SHADED_GREY);
+      }
       box(rect, 4);
+      if (circled.has(key)) {
+        const width = Math.max(2, Math.round(cell / 40));
+        shapes.push({
+          kind: 'ring',
+          at: {
+            x: (rect.left + rect.right) / 2,
+            y: (rect.top + rect.bottom) / 2,
+          },
+          radius: u(cell / 2 - 4 - width / 2),
+          width: Math.max(1, u(width)),
+          grey: RING_GREY,
+        });
+      }
       if (p.numbers[r][c] > 0) {
-        if (midi || panel) {
+        const digits = String(p.numbers[r][c]).length;
+        // The number and a margin for the pen, within the square's corner.
+        const numSize = daily ? dailyNumberSize(cell) : 24;
+        const [nw, nh] = daily
+          ? [
+              Math.max(36, 12 + digits * Math.round(numSize * 0.62)),
+              numSize + 16,
+            ]
+          : midi || panel
+          ? [Math.max(44, 18 + digits * 15), 44]
+          : [Math.max(56, 24 + digits * 21), 60];
+        numberRects[key] = R(
+          left,
+          top,
+          Math.min(nw, cell / 2),
+          Math.min(nh, cell / 2),
+        );
+        if (daily) {
+          text(left + 6, top + numSize + 3, String(p.numbers[r][c]), numSize, {
+            weight: 700,
+          });
+        } else if (midi || panel) {
           text(left + 7, top + 29, String(p.numbers[r][c]), 24, {weight: 700});
         } else {
           text(left + 10, top + 38, String(p.numbers[r][c]), 32, {
@@ -426,7 +598,6 @@ export function miniLayout(
           });
         }
       }
-      const key = cellKey({row: r, col: c});
       cells.push({id: key, kind: 'letter', rect, expected: p.solution[r][c]});
       wrongZones[key] = R(left + cell - corner, top, corner, corner);
       revealZones[key] = R(
@@ -440,8 +611,44 @@ export function miniLayout(
     cellRects.push(row);
   }
   box(R(gridLeft, gridTop, gridW, gridH), 6);
+  const entryRects: Record<string, Rect> = {};
+  for (const e of p.entries) {
+    const a = e.cells[0];
+    const b = e.cells[e.cells.length - 1];
+    const first = a ? cellRects[a.row]?.[a.col] : null;
+    const last = b ? cellRects[b.row]?.[b.col] : null;
+    if (first && last) {
+      entryRects[e.id] = {
+        left: Math.min(first.left, last.left),
+        top: Math.min(first.top, last.top),
+        right: Math.max(first.right, last.right),
+        bottom: Math.max(first.bottom, last.bottom),
+      };
+    }
+  }
 
   const clueBoxes: Record<string, Rect> = {};
+  const clueLines: Record<string, ClueLine[]> = {};
+  /** Where the page itself prints every clue (no panel): their lines. */
+  const printedLines: Record<string, ClueLine[]> = {};
+  const clueRects: Record<string, Rect> = {};
+  /**
+   * A clue's tap area: from just past its box to the end of its longest
+   * line (estimated as wrapText does), over the whole height of its item.
+   */
+  const clueTap = (
+    textLeft: number,
+    fromX: number,
+    lines: readonly string[],
+    textSize: number,
+    colRight: number,
+    top: number,
+    height: number,
+  ): Rect => {
+    const longest = Math.max(0, ...lines.map(l => l.length));
+    const right = Math.min(colRight, textLeft + longest * textSize * 0.55 + 16);
+    return R(fromX, top, right - fromX, height);
+  };
   let cluesFit: boolean;
   let cluePanel: CluePanel | undefined;
   if (panel) {
@@ -486,10 +693,41 @@ export function miniLayout(
               stroke: 0,
             });
             clueBoxes[it.entry.id] = r;
-            t(x + b + 14, y + st.size, String(it.entry.number), st.size, 700);
+            clueRects[it.entry.id] = clueTap(
+              x + b + 62,
+              x + b + 6,
+              it.lines,
+              st.size,
+              x + MIDI_COLUMNS[k].width,
+              y,
+              it.height,
+            );
+            const num = String(it.entry.number);
+            t(x + b + 14, y + st.size, num, st.size, 700);
             it.lines.forEach((line, i) =>
               t(x + b + 62, y + st.size + i * st.line, line, st.size, 400),
             );
+            clueLines[it.entry.id] = it.lines.map((line, i) => ({
+              baseline: u(y + st.size + i * st.line),
+              runs: [
+                ...(i === 0
+                  ? [
+                      {
+                        x: u(x + b + 14),
+                        text: num,
+                        size: u(st.size),
+                        weight: 700 as const,
+                      },
+                    ]
+                  : []),
+                {
+                  x: u(x + b + 62),
+                  text: line,
+                  size: u(st.size),
+                  weight: 400 as const,
+                },
+              ],
+            }));
           }
           y += it.height;
         }
@@ -569,6 +807,7 @@ export function miniLayout(
       rect: R(100, panel.panelTop, 1720, PANEL_LIMIT + 10 - panel.panelTop),
       lists: {across, down: downShapes},
       tabs: {across: chosenTab('ACROSS'), down: chosenTab('DOWN')},
+      clueLines,
       tabsRect: R(640, 2280, 640, 130),
       downShapes,
       downTabShapes: tabShapes('DOWN'),
@@ -588,17 +827,46 @@ export function miniLayout(
           const r = R(x, y + 2, b, b);
           box(r, 2);
           clueBoxes[it.entry.id] = r;
+          clueRects[it.entry.id] = clueTap(
+            x + b + 62,
+            x + b + 6,
+            it.lines,
+            st.size,
+            x + MIDI_COLUMNS[k].width,
+            y,
+            it.height,
+          );
           text(x + b + 14, y + st.size, String(it.entry.number), st.size, {
             weight: 700,
           });
           it.lines.forEach((line, i) =>
             text(x + b + 62, y + st.size + i * st.line, line, st.size),
           );
+          printedLines[it.entry.id] = clueLinesAt(
+            u,
+            x + b + 14,
+            x + b + 62,
+            y + st.size,
+            st.line,
+            String(it.entry.number),
+            it.lines,
+            st.size,
+          );
         }
         y += it.height;
       }
     });
     cluesFit = midi.fits;
+  } else if (daily) {
+    // The clues are on the pages after this one.
+    text(
+      960,
+      gridTop + gridH + 80,
+      "The clues are on the next page. Tap a square's number to see its clues here.",
+      26,
+      {anchor: 'middle', grey: TEXT_GREY},
+    );
+    cluesFit = true;
   } else {
     // Clues: Across on the left, Down on the right, each with a mark box.
     const clueTop = gridTop + gridH + 90;
@@ -641,6 +909,26 @@ export function miniLayout(
         clueBoxes[e.id] = b;
         text(x + 70, y, String(e.number), fit.size, {weight: 700});
         const lines = wrapText(e.clue, fit.size, width - 130);
+        printedLines[e.id] = clueLinesAt(
+          u,
+          x + 70,
+          x + 120,
+          y,
+          fit.line,
+          String(e.number),
+          lines,
+          fit.size,
+        );
+        // Items tile: half the gap above and below each.
+        clueRects[e.id] = clueTap(
+          x + 120,
+          x + 56,
+          lines,
+          fit.size,
+          x + width,
+          y - fit.size - fit.gap / 2,
+          fit.line * lines.length + fit.gap,
+        );
         lines.forEach((line, i) =>
           text(x + 120, y + i * fit.line, line, fit.size),
         );
@@ -685,12 +973,51 @@ export function miniLayout(
     },
     cellRects,
     clueBoxes,
+    clueRects,
+    numberRects,
+    entryRects,
     wrongZones,
     revealZones,
     anchorZone: R(24, 1600, 40, 40),
     cluesFit,
-    ...(cluePanel ? {cluePanel} : {}),
+    // The Crossword's grid page prints no clues (no lines to tick).
+    ...(cluePanel ? {cluePanel} : daily ? {} : {clueLines: printedLines}),
   };
+}
+
+/** The widest a Crossword's grid may be (writing stays above 2176 px). */
+export const DAILY_GRID = 1720;
+
+/** A Crossword's square size: 114 px for 15×15, 81 px for Sunday's 21×21. */
+export function dailyCell(p: GridPuzzle): number {
+  return Math.min(130, Math.floor(DAILY_GRID / Math.max(p.width, p.height)));
+}
+
+/** Its square numbers: 24 px, 20 px in squares under 100 px. */
+export function dailyNumberSize(cell: number): 20 | 24 {
+  return cell < 100 ? 20 : 24;
+}
+
+/** A printed clue's lines: its number on the first, then its words. */
+function clueLinesAt(
+  u: (n: number) => number,
+  numberX: number,
+  textX: number,
+  baseline: number,
+  step: number,
+  num: string,
+  lines: readonly string[],
+  size: number,
+): ClueLine[] {
+  return lines.map((line, i) => ({
+    baseline: u(baseline + i * step),
+    runs: [
+      ...(i === 0
+        ? [{x: u(numberX), text: num, size: u(size), weight: 700 as const}]
+        : []),
+      {x: u(textX), text: line, size: u(size), weight: 400 as const},
+    ],
+  }));
 }
 
 /**
@@ -724,6 +1051,7 @@ export function overlayLayout(
         };
       case 'text':
       case 'dot':
+      case 'ring':
         return {...sh, at: {x: sh.at.x + dx, y: sh.at.y + dy}};
     }
   });

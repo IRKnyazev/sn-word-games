@@ -1,77 +1,22 @@
-/** Mutable probe state kept in memory for the plugin's lifetime. */
-import type {Point, Rect} from '../layout/geometry';
+/** Mutable plugin state kept in memory for the plugin's lifetime. */
 
-export interface PenUpSample {
-  at: number;
-  type: number;
-  penType?: number;
-  numInPage?: number;
-  maxX?: number;
-  maxY?: number;
-  nPoints: number;
-  bounds: Rect | null;
-  first?: Point;
-  last?: Point;
-}
-
-export interface MotionSample {
-  at: number;
-  action: number;
-  toolType: number;
-  x: number;
-  y: number;
-  pointerCount: number;
-}
-
-export type Armable = 'p2' | 'p4';
-
-/** How long "Arm" lasts. Checked with Date.now(), never with timers. */
-export const ARM_MS = 10 * 60 * 1000;
 /** A run that started longer ago than this no longer blocks new runs. */
 export const BUSY_STALE_MS = 3 * 60 * 1000;
-/** Minimum gap between two page-button actions. */
+/**
+ * Minimum gap between two taps on the same page button (a double tap); a
+ * different button isn't held back (build 1089: a hint tap 2.0 s after
+ * another hint button was dropped).
+ */
 export const TAP_DEBOUNCE_MS = 2000;
 
-function pushRing<T>(list: T[], item: T, max: number): void {
-  list.push(item);
-  if (list.length > max) {
-    list.splice(0, list.length - max);
-  }
-}
-
 export class ProbeState {
-  private armedUntil: Record<Armable, number> = {p2: 0, p4: 0};
-  readonly penUps: PenUpSample[] = [];
-  readonly motions: MotionSample[] = [];
   busy: {name: string; since: number; token: number} | null = null;
   /** When a page-button tap started being handled (0 = none in flight). */
   tapSince = 0;
   private nextToken = 1;
   lastFireAt = 0;
-
-  arm(kind: Armable, now: number): void {
-    this.armedUntil[kind] = now + ARM_MS;
-  }
-
-  disarm(kind: Armable): void {
-    this.armedUntil[kind] = 0;
-  }
-
-  isArmed(kind: Armable, now: number): boolean {
-    return now < this.armedUntil[kind];
-  }
-
-  minutesLeft(kind: Armable, now: number): number {
-    return Math.max(0, Math.ceil((this.armedUntil[kind] - now) / 60000));
-  }
-
-  addPenUp(s: PenUpSample): void {
-    pushRing(this.penUps, s, 20);
-  }
-
-  addMotion(s: MotionSample): void {
-    pushRing(this.motions, s, 40);
-  }
+  /** The page button that last fired (its double tap is debounced). */
+  lastFireButton: string | null = null;
 
   /** Claims the busy flag; null if another run holds a fresh claim. */
   tryBegin(name: string, now: number): number | null {
@@ -101,9 +46,14 @@ export class ProbeState {
     }
   }
 
+  /** A page-button tap is being handled (one older than the limit isn't). */
+  tapBusy(now: number): boolean {
+    return this.tapSince !== 0 && now - this.tapSince < BUSY_STALE_MS;
+  }
+
   /** Claims tap handling; false if a fresh tap is still being handled. */
   tryBeginTap(now: number): boolean {
-    if (this.tapSince !== 0 && now - this.tapSince < BUSY_STALE_MS) {
+    if (this.tapBusy(now)) {
       return false;
     }
     this.tapSince = now;
@@ -112,5 +62,28 @@ export class ProbeState {
 
   endTap(): void {
     this.tapSince = 0;
+  }
+
+  /** Background work (reading ahead of CHECK) that every run stops first. */
+  private background: {stop: () => void; done: Promise<void>} | null = null;
+
+  /** Background work is running: `stop` asks it to end after its current step. */
+  runInBackground(stop: () => void, done: Promise<void>): void {
+    this.background = {stop, done};
+    const clear = () => {
+      if (this.background?.done === done) {
+        this.background = null;
+      }
+    };
+    done.then(clear, clear);
+  }
+
+  /** Stops background work and waits for it to end (at most one step). */
+  async quiet(): Promise<void> {
+    const b = this.background;
+    if (b) {
+      b.stop();
+      await b.done.catch(() => undefined);
+    }
   }
 }

@@ -4,24 +4,27 @@ A Supernote plugin (Manta first) for playing the NYT games and Minute Cryptic
 with the pen, so it feels as close to paper as possible. Plugin key
 `SupernotePuzzles`, shown on the device as "Puzzles".
 
-Status: **M2 done (today's NYT Mini works on the owner's Manta); M3
-(Wordle) next**. v0.6 adds the live Mini (below). v0.5 added what the M1
-device tests taught us; details and evidence are in `docs/DECISIONS.md`.
+**Status (2026-12-14): finished, v1.0.0.** The Mini, the Midi, the daily
+Crossword, Wordle and the Minute Cryptic all play; the [README](../README.md)
+says what the plugin does today. What follows is the design as it was built
+up, milestone by milestone, and is not kept up to date past v0.6; details
+and evidence for every later change are in `docs/DECISIONS.md`.
 
 ### Changes since v0.5 (M2: live Mini)
 
 - **Today's Mini** fetches the NYT's current Mini (`v6/puzzle/mini.json`,
-  `X-Games-Auth-Bypass: true`, no token needed), keeps the feed in the
+  a plain GET, no login needed), keeps the feed in the
   plugin's private folder (first copy per date wins), draws the page on
   the device and opens a note on it. CHECK and REVEAL work as for M1.
 - **Pages drawn on the device:** a pure TypeScript renderer (glyph atlas of
   Libre Franklin made at development time) and PNG encoder: ~4 s for a
   page on the Manta, once per puzzle.
-- **The NYT token** can be imported from `nyt-s.txt` into private storage,
-  but is not sent: React Native follows redirects and would re-send it.
+- **The NYT token** could be imported into private storage but was never
+  sent (React Native follows redirects and would re-send it). Removed in
+  v1.0.0: no game needs a login.
 - **Logs:** "Write log now" also writes the whole session to
   `log-latest.txt`. v0.4 added the M0 device results
-(`docs/M0-RESULTS.md`); v0.3 had checked the survey's claims against the
+(`docs/history/M0-RESULTS.md`); v0.3 had checked the survey's claims against the
 `sn-plugin-lib` 0.2.3 source and the reference plugins (`docs/SDK-NOTES.md`).
 
 ### Changes since v0.4 (M1 device results)
@@ -172,23 +175,23 @@ Requires firmware Chauvet **3.30.45 or later**; developed on 3.31.45.
 - **`state/`**: JSON per note (puzzle id, squares revealed or checked, times).
 - **`sdk/`**: thin wrappers with retry and timeout (insert, count, retry;
   `withTimeout`; no reliance on `setTimeout` during gameplay).
-- **`diag/`**: log file (`Document/SupernotePuzzles/log.txt`) and a Probes
-  screen.
+- **`diag/`**: log file (`Document/SupernotePuzzles/log.txt`); Show log
+  and Write log now in the Puzzles menu.
 
 ## 4. How each game would play
 
 | Game | Template shows | You do | CHECK does | Phase |
 |---|---|---|---|---|
-| Mini / Midi | Grid, clues (the Midi: one list at a time, ACROSS / DOWN tabs) | Write letters; tick clues with the pen (the Midi's ticks follow the list) | Reads squares; asks "Is this what you wrote?"; ✓/✗ per word; REVEAL square/word/all | M1–M2; Midi after M3 |
-| Wordle | Legend, 6 rows × 5 squares, keyboard, CHECK, REVEAL | Write a guess per row, tap CHECK | Reads each row, scores it (no word list), shades squares and tried keys with grey pictures; REVEAL shows the answer on screen | M3 |
+| Mini / Midi | Grid, clues (the Midi: one list at a time, ACROSS / DOWN tabs) | Write letters; tick clues with the pen (the Midi's ticks follow the list, shown as a grey line through the clue) | Reads squares (finished words are read ahead as you write); asks "Is this what you wrote?"; ✓/✗ per word; REVEAL square/word/all, printed in grey with the ink taken off; solved: the answer printed, the ink taken off | M1–M2; Midi after M3 |
+| Wordle | Legend, 6 rows × 5 squares, keyboard, CHECK, REVEAL | Write a guess per row, tap CHECK | Reads each row, scores a guess the NYT's word list takes (downloaded on the device), shades squares and tried keys with grey pictures; REVEAL shows the answer on screen | M3 |
 | Crossword | Grid page + clues page | Same as Mini | Same | M4 |
-| Minute Cryptic | Clue + letter boxes + HINT | Write the answer | Check; hints one step at a time | after M3 (website's own data) |
+| Minute Cryptic | Clue + letter boxes + HINT | Write the answer | Check; hints one step at a time; right: the answer printed, the ink taken off | after M3 (website's own data) |
 | Connections | 4×4 words | Circle or tick 4 words, tap SUBMIT | Maps marks → words | M5 (or the plugin UI) |
 
 ## 5. Unknowns (answered by M0)
 
 All six were measured on the owner's Manta (Chauvet 3.31.45); details in
-`docs/M0-RESULTS.md`.
+`docs/history/M0-RESULTS.md`.
 
 - **P1 Recognition:** words and whole entries ✓; single letters 75–82% →
   read per entry, map to squares, forgive look-alikes.
@@ -208,9 +211,12 @@ fineliner pen type before recognising helps single letters.
 - **M0 — Probe plugin.** A test plugin that runs P1–P6 and writes a log file you
   send back. Throwaway code, but it sets up the repo, CI and wrappers.
 - **M1 — Offline Mini.** A bundled sample Mini as a template note; write; CHECK and REVEAL.
-- **M2 — Live Mini.** NYT fetch (NYT-S cookie entered once, stored privately).
-- **M3 — Wordle.** Today's Wordle, grey tiles, no guess refused (M3.1, in test).
-- **M4 — Full crossword**, clues on a separate page; maybe the floating clue bar.
+- **M2 — Live Mini.** NYT fetch (the public feed; no login).
+- **M3 — Wordle.** Today's Wordle; a guess must be in the NYT's word list
+  (2026-12-10; before that no guess was refused); a checked guess is
+  printed in its squares on their greys, and its ink taken out (2026-12-09).
+- **M4 — Full crossword: built 2026-12-13.** The grid on the first page, the
+  clues on one or two pages after it (Sunday's too).
 - **M5 — Connections.** (Spelling Bee, Strands and Letter Boxed: not planned, owner's choice.)
 - **Minute Cryptic:** after M3, from the website's own data (owner's choice,
   2026-11-29; see DECISIONS). The address that loads the puzzle is still
@@ -222,14 +228,15 @@ Not built yet; each needs its own plan and the owner's go-ahead.
 
 - **Every morning, download all of the games** without being asked. Needs
   a way to run on a schedule (the SDK has none we know of; to be found).
-- **Put the NYT games in `Document/Games/NYT/<date>/`.** Notes live in
-  `Note/` today; whether the note app opens a `.note` kept elsewhere is to
-  be measured first.
+- **Games in Documents: built in D.1 (2026-12-08).** One folder per day,
+  `Document/Games/Daily Puzzles/<date>/Mini.note`, `Midi.note`,
+  `Wordle.note`, `Minute Cryptic.note` (since 2026-12-09; before that
+  `Document/Games/<date>/`); older notes in either place, or in
+  `Note/SupernotePuzzles/`, still play. The Puzzles button also shows in
+  the document reader. See DECISIONS.
 - **Tie the games to the owner's NYT account**, so friends see the results.
-  Needs the NYT's own requests for saving progress (captured from the web
-  game by the owner), and sending the NYT-S token, which today's rule
-  forbids: the owner changes that rule first, and only with a client that
-  never follows a redirect to another host. The NYT's terms in mind.
+  Not planned: it would need the plugin to send the owner's NYT login,
+  which it never does (the token import was removed in v1.0.0).
 - **Faster, more seamless responses** (owner): less delay after every tap
   (a Midi CHECK takes about 22 s, a tab switch 1.5–3.5 s). Worked on once a
   good working version exists.

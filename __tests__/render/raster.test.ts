@@ -1,15 +1,22 @@
 import {PNG} from 'pngjs';
 import {GLYPH_SETS} from '../../src/assets/glyphs.generated';
-import {PUZZLE_TEMPLATES} from '../../src/assets/templates.generated';
+import {SAMPLE_MINI_TEMPLATE} from '../helpers/sampleMiniTemplate.generated';
+import {mcLayout} from '../../src/layout/mc';
 import {miniLayout} from '../../src/layout/mini';
+import {MANTA_PAGE} from '../../src/layout/page';
+import {wordleLayout} from '../../src/layout/wordle';
+import {buildGridPuzzle} from '../../src/model/grid';
 import {SAMPLE_MINI} from '../../src/puzzles/sample';
 import {GlyphLibrary} from '../../src/render/glyphs';
+import {encodeGreyAsRgbPng} from '../../src/render/png';
 import {
   drawShape,
   GreyCanvas,
   renderLayout,
   strokeSegment,
 } from '../../src/render/raster';
+
+import {MIDI_DEF} from '../helpers/midi';
 
 const glyphs = new GlyphLibrary(GLYPH_SETS);
 
@@ -79,6 +86,24 @@ describe('raster shapes', () => {
     expect(at(20, 20)).toBe(255);
   });
 
+  it("draws a ring's outline, leaving its middle and outside white, and only darkens", () => {
+    const c = new GreyCanvas(80, 80);
+    c.fill(0, 38, 80, 42, 0);
+    drawShape(
+      c,
+      {kind: 'ring', at: {x: 40, y: 40}, radius: 30, width: 4, grey: 0x50},
+      glyphs,
+    );
+    const at = (x: number, y: number) => c.pixels[y * 80 + x];
+    expect(at(40, 10)).toBe(0x50);
+    expect(at(40, 69)).toBe(0x50);
+    expect(at(40, 25)).toBe(255);
+    expect(at(40, 2)).toBe(255);
+    // Where it crosses the black line, the line stays black.
+    expect(at(10, 40)).toBe(0);
+    expect(at(70, 40)).toBe(0);
+  });
+
   it('draws a pen line with round ends that only darkens', () => {
     const c = new GreyCanvas(60, 40);
     const at = (x: number, y: number) => c.pixels[y * 60 + x];
@@ -139,7 +164,7 @@ describe('the sample Mini drawn on the device vs. the development-time template'
   it('matches resvg closely (no kerning is the only expected difference)', () => {
     const c = renderLayout(miniLayout(SAMPLE_MINI).page, glyphs);
     const ref = PNG.sync.read(
-      Buffer.from(PUZZLE_TEMPLATES['mini-sample-1'].base64, 'base64'),
+      Buffer.from(SAMPLE_MINI_TEMPLATE.base64, 'base64'),
     );
     let sum = 0;
     let far = 0;
@@ -152,5 +177,129 @@ describe('the sample Mini drawn on the device vs. the development-time template'
     }
     expect(sum / (c.width * c.height)).toBeLessThan(1.5);
     expect(far / (c.width * c.height)).toBeLessThan(0.005);
+  });
+});
+
+describe('rows that may have changed (for the PNG encoder)', () => {
+  /** Every row the canvas leaves unmarked equals the row above it. */
+  function expectUnmarkedRowsRepeat(c: GreyCanvas): number {
+    let skipped = 0;
+    for (let y = 1; y < c.height; y++) {
+      if (c.changed[y] === 0) {
+        skipped++;
+        const row = c.pixels.subarray(y * c.width, (y + 1) * c.width);
+        const above = c.pixels.subarray((y - 1) * c.width, y * c.width);
+        if (!row.every((v, i) => v === above[i])) {
+          throw new Error(`row ${y} differs from the row above`);
+        }
+      }
+    }
+    return skipped;
+  }
+
+  // Invented clue and setter.
+  const mc = {
+    date: '2026-12-08',
+    clue: 'Invented & clue <with> "marks" (5)',
+    words: [5],
+    setter: 'Setter',
+    par: 3,
+    hints: [{type: 'definition'}, {type: 'wordplay'}],
+  };
+  const pages = [
+    ['Mini', miniLayout(SAMPLE_MINI).page],
+    ['Midi', miniLayout(buildGridPuzzle(MIDI_DEF)).page],
+    ['Wordle', wordleLayout('wordle-2026-12-08', 'Wordle', MANTA_PAGE).page],
+    ['Minute Cryptic', mcLayout(mc, 'Minute Cryptic', MANTA_PAGE).page],
+  ] as const;
+
+  it.each(pages)(
+    'on the %s page, and the PNG is the same with or without them',
+    (_name, page) => {
+      const c = renderLayout(page, glyphs);
+      // Most of a page repeats the row above, so most rows are skipped.
+      expect(expectUnmarkedRowsRepeat(c)).toBeGreaterThan(c.height / 3);
+      const hinted = encodeGreyAsRgbPng(c.pixels, c.width, c.height, c.changed);
+      const plain = encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+      expect(Buffer.from(hinted).equals(Buffer.from(plain))).toBe(true);
+    },
+  );
+
+  it('for overlapping shapes of every kind, at random', () => {
+    let seed = 11;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    for (let round = 0; round < 40; round++) {
+      const c = new GreyCanvas(60 + rnd(40), 50 + rnd(40));
+      for (let k = 0; k < 12; k++) {
+        const at = {x: rnd(c.width), y: rnd(c.height)};
+        const to = {x: rnd(c.width), y: rnd(c.height)};
+        const grey = rnd(4) * 85;
+        switch (rnd(7)) {
+          case 0:
+            drawShape(
+              c,
+              {
+                kind: 'rect',
+                rect: {
+                  left: at.x - 10,
+                  top: at.y - 10,
+                  right: at.x + rnd(30),
+                  bottom: at.y + rnd(30),
+                },
+                strokeWidth: rnd(4),
+                stroke: grey,
+                fill: rnd(2) ? 255 - grey : undefined,
+              },
+              glyphs,
+            );
+            break;
+          case 1:
+            drawShape(
+              c,
+              {
+                kind: 'line',
+                from: at,
+                to: {x: to.x, y: at.y},
+                width: 1 + rnd(3),
+              },
+              glyphs,
+            );
+            break;
+          case 2:
+            drawShape(
+              c,
+              {kind: 'line', from: at, to, width: 1 + rnd(3)},
+              glyphs,
+            );
+            break;
+          case 3:
+            drawShape(c, {kind: 'dot', at, radius: 1 + rnd(6), grey}, glyphs);
+            break;
+          case 4:
+            drawShape(
+              c,
+              {kind: 'text', at, text: 'Ab 1', size: 24, anchor: 'middle'},
+              glyphs,
+            );
+            break;
+          case 5:
+            drawShape(
+              c,
+              {kind: 'ring', at, radius: 3 + rnd(20), width: 1 + rnd(5), grey},
+              glyphs,
+            );
+            break;
+          default:
+            strokeSegment(c, at, to, 1 + rnd(8), grey);
+        }
+      }
+      expectUnmarkedRowsRepeat(c);
+      const hinted = encodeGreyAsRgbPng(c.pixels, c.width, c.height, c.changed);
+      const plain = encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+      expect(Buffer.from(hinted).equals(Buffer.from(plain))).toBe(true);
+    }
   });
 });

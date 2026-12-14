@@ -3,15 +3,20 @@
  * result for the owner, and lay out the feedback marks. Pure.
  */
 import {containsRect, outset, type Rect} from '../layout/geometry';
-import type {MiniLayout} from '../layout/mini';
-import {cellKey, whiteCells, type GridPuzzle} from '../model/grid';
+import type {ClueLine, MiniLayout} from '../layout/mini';
+import {cellKey, whiteCells, type Entry, type GridPuzzle} from '../model/grid';
 import {
   judgeCell,
   type CellReadings,
   type CellVerdict,
 } from '../recognise/entries';
 import type {GeometrySpec} from '../sdk/types';
-import {TICK_MEMORY_ZONE, tickMemoryMarks} from './ticks';
+import {
+  clueStrikes,
+  strikeZone,
+  TICK_MEMORY_ZONE,
+  tickMemoryMarks,
+} from './ticks';
 
 export type EntryStatus = 'right' | 'wrong' | 'incomplete';
 
@@ -107,11 +112,18 @@ export function checkSummary(
 
 const INK = {penColor: 0x00, penType: 10, penWidth: 400} as const;
 const GREY = {penColor: 0x9d, penType: 10, penWidth: 400} as const;
+/**
+ * The chosen entry's frame: grey, 3 px (penWidth 100 per px squared; owner,
+ * build 1115: the 2 × 4 px band was too thick).
+ */
+const OUTLINE = {penColor: 0x9d, penType: 10, penWidth: 900} as const;
+
+type LineStyle = typeof INK | typeof GREY | typeof OUTLINE;
 
 function line(
   a: [number, number],
   b: [number, number],
-  style: typeof INK | typeof GREY,
+  style: LineStyle,
 ): GeometrySpec {
   return {
     type: 'straightLine',
@@ -139,9 +151,12 @@ export function tickMarks(
   ];
 }
 
-/** The owner's tick, redrawn by the plugin (grey: not CHECK's verdict). */
-export function ownerTickMarks(b: Rect): GeometrySpec[] {
-  return tickMarks(b, GREY);
+/**
+ * The owner's tick, redrawn by the plugin as a grey line through the clue
+ * (one per printed line; see ticks.ts).
+ */
+export function strikeMarks(lines: readonly Rect[]): GeometrySpec[] {
+  return lines.map(r => line([r.left, r.top], [r.right, r.bottom], GREY));
 }
 
 export function crossMarks(b: Rect): GeometrySpec[] {
@@ -196,6 +211,66 @@ export function anchorMark(z: Rect): GeometrySpec[] {
   ];
 }
 
+/**
+ * The chosen entry's squares, outlined (owner, build 1112: "have the grid
+ * get shaded for a selected clue"): one grey 3 px line a side just inside
+ * the run's border, clear of the printed numbers (5 px in on a Midi, 7 on
+ * a Mini). A frame, not a fill: a fill would cover the ink.
+ */
+export function outlineMarks(run: Rect): GeometrySpec[] {
+  const cell = Math.min(run.right - run.left, run.bottom - run.top);
+  const d = cell >= 200 ? 7 : 5;
+  const l = run.left + d;
+  const t = run.top + d;
+  const r = run.right - d;
+  const b = run.bottom - d;
+  return [
+    line([l, t], [r, t], OUTLINE),
+    line([r, t], [r, b], OUTLINE),
+    line([r, b], [l, b], OUTLINE),
+    line([l, b], [l, t], OUTLINE),
+  ];
+}
+
+/** How near a mark read back must be to count as one we drew (MARK_NEAR_PX). */
+const OUTLINE_NEAR_PX = 2;
+
+/**
+ * The entries outlined on the page: at least three sides of their frame
+ * found among our grey marks, a line's ends either way round. The eraser
+ * takes plugin lines off the page (owner, build 1115), so a frame with one
+ * side erased still counts, and the next write puts that side back.
+ */
+export function outlinedFrom(
+  p: GridPuzzle,
+  layout: MiniLayout,
+  marks: readonly {
+    penColor?: number;
+    markPoints?: readonly {x: number; y: number}[];
+  }[],
+): string[] {
+  const greys = marks.flatMap(m =>
+    m.penColor === OUTLINE.penColor && m.markPoints?.length === 2
+      ? [m.markPoints]
+      : [],
+  );
+  const near = (a: {x: number; y: number}, b: {x: number; y: number}) =>
+    Math.abs(a.x - b.x) <= OUTLINE_NEAR_PX &&
+    Math.abs(a.y - b.y) <= OUTLINE_NEAR_PX;
+  const found = (spec: GeometrySpec) => {
+    const [a, b] = spec.points;
+    return greys.some(
+      ([c, d]) => (near(a, c) && near(b, d)) || (near(a, d) && near(b, c)),
+    );
+  };
+  return p.entries
+    .filter(e => {
+      const run = layout.entryRects[e.id];
+      return run !== undefined && outlineMarks(run).filter(found).length >= 3;
+    })
+    .map(e => e.id);
+}
+
 /** Every mark for the current state: check result (if any) and revealed squares. */
 export function marksFor(
   p: GridPuzzle,
@@ -204,24 +279,26 @@ export function marksFor(
   revealed: ReadonlySet<string>,
   /** On a Midi with one list at a time: the list on show. */
   shown?: 'across' | 'down',
-  /** The owner's ticked clues (Midi, one list at a time; see ticks.ts). */
+  /** The owner's ticked clues (see ticks.ts and tickLinesOf). */
   ticked?: ReadonlySet<string>,
+  /** The entries outlined (chosen by a tap on a number or clue). */
+  outlined: readonly string[] = [],
 ): GeometrySpec[] {
   const out: GeometrySpec[] = [...anchorMark(layout.anchorZone)];
-  if (ticked && shown && layout.cluePanel?.version === 3) {
+  // Under the other marks.
+  for (const id of outlined) {
+    const run = layout.entryRects[id];
+    if (run) {
+      out.push(...outlineMarks(run));
+    }
+  }
+  const lines = tickLinesOf(layout);
+  if (ticked && lines && (shown || !layout.cluePanel)) {
     out.push(...tickMemoryMarks(p, ticked));
+    const strikes = clueStrikes(lines);
     for (const e of p.entries) {
-      const b = layout.clueBoxes[e.id];
-      const verdict = result?.entries[e.id];
-      // CHECK's tick or cross wins over the owner's.
-      if (
-        b &&
-        e.direction === shown &&
-        ticked.has(e.id) &&
-        verdict !== 'right' &&
-        verdict !== 'wrong'
-      ) {
-        out.push(...ownerTickMarks(b));
+      if (clueOnShow(layout, e, shown) && ticked.has(e.id) && strikes[e.id]) {
+        out.push(...strikeMarks(strikes[e.id]));
       }
     }
   }
@@ -251,14 +328,68 @@ export function marksFor(
   return out;
 }
 
+/** A layout's mark zones, each outset by 4 px (worked out once per layout). */
+const markZones = new WeakMap<MiniLayout, Rect[]>();
+
 /** Is an element with these bounds one of our marks (inside a mark zone)? */
 export function inMarkZone(layout: MiniLayout, bounds: Rect): boolean {
-  const zones = [
+  let zones = markZones.get(layout);
+  if (!zones) {
+    zones = zonesOf(layout).map(z => outset(z, 4));
+    markZones.set(layout, zones);
+  }
+  return zones.some(z => containsRect(z, bounds));
+}
+
+/**
+ * Where the owner's ticks become lines through the clues (ticks.ts): each
+ * clue's printed lines, on a Midi with one list at a time and on pages that
+ * print every clue (the Mini, the first Midi pages). Null elsewhere.
+ */
+export function tickLinesOf(
+  layout: MiniLayout,
+): Readonly<Record<string, readonly ClueLine[]>> | null {
+  const cp = layout.cluePanel;
+  if (cp) {
+    return cp.version === 3 ? cp.clueLines : null;
+  }
+  return layout.clueLines ?? null;
+}
+
+/** Is this clue printed now (on a Midi with one list at a time: shown)? */
+export function clueOnShow(
+  layout: MiniLayout,
+  e: Entry,
+  shown?: 'across' | 'down',
+): boolean {
+  return !layout.cluePanel || e.direction === shown;
+}
+
+function zonesOf(layout: MiniLayout): Rect[] {
+  const lines = tickLinesOf(layout);
+  return [
     layout.anchorZone,
-    ...(layout.cluePanel?.version === 3 ? [TICK_MEMORY_ZONE] : []),
+    ...(lines
+      ? [
+          TICK_MEMORY_ZONE,
+          ...Object.values(clueStrikes(lines)).flat().map(strikeZone),
+        ]
+      : []),
     ...Object.values(layout.clueBoxes),
     ...Object.values(layout.wrongZones),
     ...Object.values(layout.revealZones),
+    // Each outline line's own thin band (not the whole squares).
+    ...Object.values(layout.entryRects).flatMap(outlineMarks).map(lineBounds),
   ];
-  return zones.some(z => containsRect(outset(z, 4), bounds));
+}
+
+function lineBounds(g: GeometrySpec): Rect {
+  const xs = g.points.map(q => q.x);
+  const ys = g.points.map(q => q.y);
+  return {
+    left: Math.min(...xs),
+    top: Math.min(...ys),
+    right: Math.max(...xs),
+    bottom: Math.max(...ys),
+  };
 }

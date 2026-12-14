@@ -1,8 +1,9 @@
 /**
- * Renders the M0 probe page templates (and small P6 tile images and the
- * plugin icon) from src/layout via src/render/svg.ts, and writes them as
- * base64 into src/assets/templates.generated.ts for the plugin to write to
- * MyStyle/ on the device.
+ * Renders the pictures the plugin ships (the Wordle feedback tiles, the
+ * toolbar icon and the glyph atlas for drawing pages on the device) into
+ * src/assets/, and the sample Mini's page into a test-only file
+ * (__tests__/helpers/) that the on-device renderer is compared with.
+ * Game pages themselves are drawn on the device.
  *
  *   npm run render-templates            # regenerate + write previews/
  *   npm run render-templates -- --check # fail if the generated file is stale
@@ -16,23 +17,22 @@ import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {Resvg} from '@resvg/resvg-js';
 import {PNG} from 'pngjs';
-import {probePages, MANTA_PAGE} from '../src/layout/probe';
+import {MANTA_PAGE} from '../src/layout/page';
 import {miniLayout} from '../src/layout/mini';
-import {WORDLE_TILE} from '../src/layout/wordle';
-import {
-  TILE_GREY,
-  TILE_KINDS,
-  TILE_SQUARE,
-  TILE_BORDER,
-  tileTestLayout,
-} from '../src/layout/tiletest';
-import {PUZZLES} from '../src/puzzles/sample';
+import {TILE_GREY, WORDLE_TILE} from '../src/layout/wordle';
+import {SAMPLE_MINI} from '../src/puzzles/sample';
 import {layoutToSvg, TEMPLATE_FONT_FAMILY} from '../src/render/svg';
 import {GLYPH_SETS, glyphsSource, renderGlyphSet} from './glyphs';
 
 const ROOT = resolve(__dirname, '..');
 const FONT_DIR = join(ROOT, 'scripts', 'fonts');
 const OUT_FILE = join(ROOT, 'src', 'assets', 'templates.generated.ts');
+const SAMPLE_FILE = join(
+  ROOT,
+  '__tests__',
+  'helpers',
+  'sampleMiniTemplate.generated.ts',
+);
 const GLYPH_FILE = join(ROOT, 'src', 'assets', 'glyphs.generated.ts');
 const ICON_FILE = join(ROOT, 'assets', 'icon.png');
 const PREVIEW_DIR = join(ROOT, 'previews');
@@ -80,14 +80,6 @@ function sha(buf: Buffer): string {
   return createHash('sha256').update(buf).digest('hex').slice(0, 10);
 }
 
-/** A 100×100 tile: grey fill, 4 px black border (the future Wordle tile look). */
-function tileSvg(grey: string): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" shape-rendering="crispEdges">
-<rect x="0" y="0" width="100" height="100" fill="${grey}"/>
-<rect x="2" y="2" width="96" height="96" fill="none" stroke="#000000" stroke-width="4"/>
-</svg>`;
-}
-
 /** 48×48 toolbar icon: a tiny crossword grid. Transparent background. */
 function iconSvg(): string {
   const cells: string[] = [];
@@ -119,42 +111,22 @@ interface Rendered {
   png: Buffer;
 }
 
+/** The four kinds of Wordle tile: solid or see-through, dark or light grey. */
+const TILE_KINDS = [
+  'solid-light',
+  'solid-dark',
+  'clear-light',
+  'clear-dark',
+] as const;
+
 function renderAll(): {
-  tileTestPage: Rendered;
-  tileTest: Record<string, Rendered>;
+  sample: Rendered;
   wordleTiles: Record<string, Rendered>;
-  puzzles: Rendered[];
-  pages: Rendered[];
-  tiles: Record<string, Rendered>;
   icon: Buffer;
 } {
-  const pages = probePages(MANTA_PAGE).map(layout => {
-    const png = reencode(rasterise(layoutToSvg(layout)), 2);
-    return {
-      id: layout.id,
-      width: layout.size.width,
-      height: layout.size.height,
-      sha: sha(png),
-      png,
-    };
-  });
-  const tiles: Record<string, Rendered> = {};
-  for (const [name, grey] of [
-    ['dark', '#9d9d9d'],
-    ['light', '#c9c9c9'],
-  ] as const) {
-    const png = reencode(rasterise(tileSvg(grey)), 2);
-    tiles[name] = {
-      id: `tile-${name}`,
-      width: 100,
-      height: 100,
-      sha: sha(png),
-      png,
-    };
-  }
   const icon = reencode(rasterise(iconSvg()), 6);
-  const puzzles = Object.values(PUZZLES).map(p => {
-    const layout = miniLayout(p, MANTA_PAGE).page;
+  const sample = (() => {
+    const layout = miniLayout(SAMPLE_MINI, MANTA_PAGE).page;
     const png = reencode(rasterise(layoutToSvg(layout)), 2);
     return {
       id: layout.id,
@@ -163,12 +135,6 @@ function renderAll(): {
       sha: sha(png),
       png,
     };
-  });
-  // P10 (M3.0): the tile-test page and tiles the size of its squares.
-  const tileTestPage = (() => {
-    const layout = tileTestLayout(MANTA_PAGE).page;
-    const png = reencode(rasterise(layoutToSvg(layout)), 2);
-    return {id: layout.id, width: 1920, height: 2560, sha: sha(png), png};
   })();
   const makeTile = (kind: string, side: number, idPrefix: string): Rendered => {
     const grey = kind.endsWith('dark') ? TILE_GREY.dark : TILE_GREY.light;
@@ -201,29 +167,20 @@ function renderAll(): {
       png,
     };
   };
-  const tileTest: Record<string, Rendered> = {};
   const wordleTiles: Record<string, Rendered> = {};
   for (const kind of TILE_KINDS) {
-    tileTest[kind] = makeTile(kind, TILE_SQUARE - 2 * TILE_BORDER, 'tile');
-    // Wordle (M3): the same four kinds at the size of a square's inside.
+    // The four kinds at the size of a square's inside.
     wordleTiles[kind] = makeTile(kind, WORDLE_TILE, 'wtile');
   }
-  return {pages, tiles, icon, puzzles, tileTestPage, tileTest, wordleTiles};
+  return {sample, icon, wordleTiles};
 }
 
-function generatedSource(
-  pages: Rendered[],
-  tiles: Record<string, Rendered>,
-  puzzles: Rendered[],
-  tileTestPage: Rendered,
-  tileTest: Record<string, Rendered>,
-  wordleTiles: Record<string, Rendered>,
-): string {
-  const entry = (r: Rendered) =>
-    `  {id: '${r.id}', width: ${r.width}, height: ${r.height}, sha: '${
-      r.sha
-    }', base64: '${r.png.toString('base64')}'}`;
-  const version = sha(Buffer.from(pages.map(p => p.sha).join(',')));
+const entry = (r: Rendered) =>
+  `  {id: '${r.id}', width: ${r.width}, height: ${r.height}, sha: '${
+    r.sha
+  }', base64: '${r.png.toString('base64')}'}`;
+
+function generatedSource(wordleTiles: Record<string, Rendered>): string {
   return `// Generated by scripts/render-templates.ts. Do not edit; run \`npm run render-templates\`.
 /* eslint-disable */
 export interface EmbeddedPng {
@@ -235,40 +192,25 @@ export interface EmbeddedPng {
   base64: string;
 }
 
-/** Changes whenever any probe template changes. */
-export const PROBE_TEMPLATE_VERSION = '${version}';
-
-/** Probe pages in page order (0-based page index = array index). */
-export const PROBE_TEMPLATES: EmbeddedPng[] = [
-${pages.map(entry).join(',\n')},
-];
-
-/** Puzzle page templates, by layout id (e.g. "mini-sample-1"). */
-export const PUZZLE_TEMPLATES: Record<string, EmbeddedPng> = {
-${puzzles.map(p => `  '${p.id}': ${entry(p).trim()},`).join('\n')}
-};
-
-export const TILE_PNGS: {dark: EmbeddedPng; light: EmbeddedPng} = {
-  dark: ${entry(tiles.dark).trim()},
-  light: ${entry(tiles.light).trim()},
-};
-
-/** P10 (M3.0): the tile-test page and its four tiles. */
-export const TILE_TEST = {
-  page: ${entry(tileTestPage).trim()},
-  tiles: {
-${Object.entries(tileTest)
-  .map(([k, r]) => `    '${k}': ${entry(r).trim()},`)
-  .join('\n')}
-  } as Record<string, EmbeddedPng>,
-};
-
 /** Wordle (M3): feedback tiles sized to a square's inside. */
 export const WORDLE_TILES: Record<string, EmbeddedPng> = {
 ${Object.entries(wordleTiles)
   .map(([k, r]) => `  '${k}': ${entry(r).trim()},`)
   .join('\n')}
 };
+`;
+}
+
+/** Test-only: the sample Mini as resvg draws it, to compare the device renderer with. */
+function sampleSource(sample: Rendered): string {
+  return `// Generated by scripts/render-templates.ts. Do not edit; run \`npm run render-templates\`.
+/* eslint-disable */
+import type {EmbeddedPng} from '../../src/assets/templates.generated';
+
+/** The sample Mini's page (${
+    sample.id
+  }), drawn by resvg at development time. */
+export const SAMPLE_MINI_TEMPLATE: EmbeddedPng = ${entry(sample).trim()};
 `;
 }
 
@@ -290,23 +232,22 @@ function glyphAtlasSource(): string {
 
 function main(): void {
   const check = process.argv.includes('--check');
-  const {pages, tiles, icon, puzzles, tileTestPage, tileTest, wordleTiles} =
-    renderAll();
-  const source = generatedSource(
-    pages,
-    tiles,
-    puzzles,
-    tileTestPage,
-    tileTest,
-    wordleTiles,
-  );
+  const {sample, icon, wordleTiles} = renderAll();
+  const source = generatedSource(wordleTiles);
+  const sampleTs = sampleSource(sample);
   const glyphs = glyphAtlasSource();
 
   if (check) {
     const current = readFileSync(OUT_FILE, 'utf8');
+    const sampleNow = readFileSync(SAMPLE_FILE, 'utf8');
     const iconNow = readFileSync(ICON_FILE);
     const glyphsNow = readFileSync(GLYPH_FILE, 'utf8');
-    if (current !== source || !iconNow.equals(icon) || glyphsNow !== glyphs) {
+    if (
+      current !== source ||
+      sampleNow !== sampleTs ||
+      !iconNow.equals(icon) ||
+      glyphsNow !== glyphs
+    ) {
       console.error(
         'Templates are stale: run `npm run render-templates` and commit the result.',
       );
@@ -318,27 +259,17 @@ function main(): void {
 
   mkdirSync(join(ROOT, 'src', 'assets'), {recursive: true});
   writeFileSync(OUT_FILE, source);
+  writeFileSync(SAMPLE_FILE, sampleTs);
   writeFileSync(GLYPH_FILE, glyphs);
   writeFileSync(ICON_FILE, icon);
   mkdirSync(PREVIEW_DIR, {recursive: true});
-  for (const p of [...pages, ...puzzles]) {
-    writeFileSync(join(PREVIEW_DIR, `${p.id}.png`), p.png);
-  }
-  for (const t of Object.values(tiles)) {
-    writeFileSync(join(PREVIEW_DIR, `${t.id}.png`), t.png);
-  }
+  writeFileSync(join(PREVIEW_DIR, `${sample.id}.png`), sample.png);
   writeFileSync(join(PREVIEW_DIR, 'icon.png'), icon);
-  for (const p of pages) {
-    console.log(
-      `${p.id}: ${p.width}×${p.height}, ${(p.png.length / 1024).toFixed(
-        1,
-      )} KB, sha ${p.sha}`,
-    );
-  }
+  console.log(`Assets: ${(source.length / 1024).toFixed(0)} KB in ${OUT_FILE}`);
   console.log(
     `Glyph atlas: ${(glyphs.length / 1024).toFixed(0)} KB in ${GLYPH_FILE}`,
   );
-  console.log(`Wrote ${OUT_FILE} and previews in ${PREVIEW_DIR}`);
+  console.log(`Wrote ${SAMPLE_FILE} and previews in ${PREVIEW_DIR}`);
 }
 
 main();

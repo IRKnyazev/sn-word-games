@@ -4,10 +4,16 @@
  *
  *   { body: [ { dimensions: {width, height},
  *               cells: [ {} | {answer, clues: [i, j], label?, type} ],  // row-major
+ *                      // type 1 plain, 2 circled, 3 grey
  *               clues: [ {cells: [k...], direction: "Across"|"Down",
  *                         label: "1", text: [{plain}|{formatted}], list?} ],
- *               clueLists: [ {name, clues: [i...]} ], board, SVG } ],
- *     publicationDate: "YYYY-MM-DD", constructors: [..], id, ... }
+ *               clueLists: [ {name, clues: [i...]} ], board, SVG,
+ *               overlays?: {beforeStart?: n, afterSolve?: n} } ],
+ *     publicationDate: "YYYY-MM-DD", constructors: [..], id,
+ *     title?: the Midi's theme, assets?: [ {uri} ], ... }
+ *
+ * `board` is the grid as SVG (viewBox "0 0 W H"); an overlay numbers an
+ * asset from 1 (measured on the 11 Dec 2026 Midi, owner, build 1115).
  *
  * Every check throws a FeedError whose message never contains clue text or
  * answers, so errors can be logged.
@@ -17,18 +23,28 @@ import {
   type GridKind,
   type GridPuzzle,
   type GridPuzzleDef,
+  type ThemePicture,
 } from '../model/grid';
 
-/** Largest grid side each kind may have (the Midi measured 10×9). */
-const MAX_SIDE: Record<GridKind, number> = {mini: 9, midi: 15};
+/**
+ * Largest grid side each kind may have (the Midi measured 10×9; the daily
+ * Crossword is 15×15, 21×21 on Sundays, a few days a year 22 or 23 wide).
+ */
+const MAX_SIDE: Record<GridKind, number> = {mini: 9, midi: 15, daily: 25};
 
 /** "nyt-YYYY-MM-DD" for a Mini, "nyt-midi-YYYY-MM-DD" for a Midi. */
 export function nytPuzzleId(date: string, kind: GridKind = 'mini'): string {
   return kind === 'mini' ? `nyt-${date}` : `nyt-${kind}-${date}`;
 }
 
-export function kindName(kind: GridKind): string {
-  return kind === 'midi' ? 'Midi' : 'Mini';
+export function kindName(kind: GridKind): 'Mini' | 'Midi' | 'Crossword' {
+  return kind === 'midi' ? 'Midi' : kind === 'daily' ? 'Crossword' : 'Mini';
+}
+
+/** The date an NYT puzzle id names ("nyt-midi-2026-12-08" → 2026-12-08). */
+export function puzzleDate(id: string): string | null {
+  const m = /^nyt-(?:[a-z]+-)?(\d{4}-\d{2}-\d{2})$/.exec(id);
+  return m ? m[1] : null;
 }
 
 export type FeedProblem =
@@ -43,6 +59,10 @@ export class FeedError extends Error {
     this.name = 'FeedError';
   }
 }
+
+/** A square's `type` in the feed: circled, or filled grey. */
+export const CELL_CIRCLED = 2;
+export const CELL_SHADED = 3;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -165,12 +185,22 @@ export function parseMiniFeed(
   }
 
   // Rows of letters, '#' for blocks. Any square without an answer is a block.
+  // A lettered square's type: 1 plain, 2 circled, 3 grey (as two open NYT
+  // converters read it; owner, build 1112: the Midi's circles were missing).
   const rows: string[] = [];
+  const circled: string[] = [];
+  const shaded: string[] = [];
   for (let r = 0; r < height; r++) {
     let row = '';
     for (let c = 0; c < width; c++) {
       const cell = cells[r * width + c];
       const answer = isObject(cell) ? cell.answer : undefined;
+      const type = isObject(cell) ? cell.type : undefined;
+      if (answer !== undefined && type === CELL_CIRCLED) {
+        circled.push(`${r}-${c}`);
+      } else if (answer !== undefined && type === CELL_SHADED) {
+        shaded.push(`${r}-${c}`);
+      }
       if (answer === undefined) {
         if (
           isObject(cell) &&
@@ -257,6 +287,16 @@ export function parseMiniFeed(
     }
   }
 
+  // One plain line: control characters out, at most 60 characters.
+  const theme =
+    typeof json.title === 'string'
+      ? [...json.title]
+          .filter(ch => ch >= ' ' && ch !== '\u007f')
+          .join('')
+          .trim()
+          .slice(0, 60)
+      : '';
+  const overlay = themePicture(json, body, width, height);
   const constructors = Array.isArray(json.constructors)
     ? json.constructors.filter((x): x is string => typeof x === 'string')
     : [];
@@ -269,5 +309,53 @@ export function parseMiniFeed(
     rows,
     across,
     down,
+    ...(circled.length > 0 ? {circled} : {}),
+    ...(shaded.length > 0 ? {shaded} : {}),
+    ...(theme ? {theme} : {}),
+    ...(overlay ? {overlay} : {}),
   };
+}
+
+/** Where a theme picture may come from: the NYT's own media host. */
+const THEME_URI =
+  /^https:\/\/static01\.nyt\.com\/sp-media\/[A-Za-z0-9._-]{1,200}$/;
+
+/**
+ * The picture laid over the grid from the start, if the feed has one: the
+ * asset `overlays.beforeStart` names, from the NYT's media host, with the
+ * board's viewBox (its squares must fit it). `afterSolve` is a picture for
+ * after solving (it would give the answers away) and is left out.
+ */
+export function themePicture(
+  json: Record<string, unknown>,
+  body: Record<string, unknown>,
+  columns: number,
+  rows: number,
+): ThemePicture | null {
+  const overlays = body.overlays;
+  const n = isObject(overlays) ? overlays.beforeStart : undefined;
+  const assets = Array.isArray(json.assets) ? json.assets : [];
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1) {
+    return null;
+  }
+  const asset = assets[n - 1];
+  const uri = isObject(asset) ? asset.uri : undefined;
+  if (typeof uri !== 'string' || !THEME_URI.test(uri)) {
+    return null;
+  }
+  const m =
+    typeof body.board === 'string'
+      ? /viewBox="0 0 (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)"/.exec(body.board)
+      : null;
+  if (!m) {
+    return null;
+  }
+  const width = Number(m[1]);
+  const height = Number(m[2]);
+  const cellW = (width - 6) / columns;
+  const cellH = (height - 6) / rows;
+  if (!(cellW > 0) || Math.abs(cellW - cellH) > 0.5) {
+    return null;
+  }
+  return {uri, width, height};
 }

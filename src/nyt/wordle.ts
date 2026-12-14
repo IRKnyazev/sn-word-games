@@ -1,6 +1,6 @@
 /**
  * The NYT Wordle feed (`/svc/wordle/v2/YYYY-MM-DD.json`) → today's answer.
- * Expected fields (community notes; P8 logs the shape on the device):
+ * Expected fields (community notes; P8 logged the shape on the device):
  * `solution` (five letters), `print_date` (YYYY-MM-DD), `id`,
  * `days_since_launch`, `editor`. The answer is never logged; FeedError
  * messages never contain it.

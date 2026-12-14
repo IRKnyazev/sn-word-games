@@ -21,8 +21,11 @@ export interface Entry {
   answer: string;
 }
 
-/** Which NYT crossword a grid puzzle is (the Midi gets its own page layout). */
-export type GridKind = 'mini' | 'midi';
+/**
+ * Which NYT crossword a grid puzzle is (the Midi gets its own page layout;
+ * the daily Crossword a grid page and clue pages).
+ */
+export type GridKind = 'mini' | 'midi' | 'daily';
 
 export interface GridPuzzle {
   id: string;
@@ -37,6 +40,30 @@ export interface GridPuzzle {
   solution: string[][];
   numbers: number[][];
   entries: Entry[];
+  /**
+   * White squares printed with a circle (NYT cell type 2), by cell key;
+   * a theme's letters, often named in a clue.
+   */
+  circled?: string[];
+  /** White squares printed grey (NYT cell type 3), by cell key. */
+  shaded?: string[];
+  /** The theme's name (every Midi has one), printed under the title. */
+  theme?: string;
+  /** The theme's picture over the grid from the start (see ThemePicture). */
+  overlay?: ThemePicture;
+}
+
+/**
+ * A picture the NYT lays over the grid from the start (owner, build 1115:
+ * the 11 Dec Midi's "handbags"). It covers the NYT board's viewBox, whose
+ * squares start at (3, 3), each (width − 6) / columns wide.
+ */
+export interface ThemePicture {
+  /** https://static01.nyt.com/sp-media/… (never logged). */
+  uri: string;
+  /** The board's viewBox. */
+  width: number;
+  height: number;
 }
 
 export interface GridPuzzleDef {
@@ -49,6 +76,12 @@ export interface GridPuzzleDef {
   rows: string[];
   across: Record<number, string>;
   down: Record<number, string>;
+  /** Circled squares, by cell key ("row-col"). */
+  circled?: string[];
+  /** Grey squares, by cell key. */
+  shaded?: string[];
+  theme?: string;
+  overlay?: ThemePicture;
 }
 
 export function cellKey(c: CellRef): string {
@@ -120,6 +153,20 @@ export function buildGridPuzzle(def: GridPuzzleDef): GridPuzzle {
       }
     }
   }
+  // Marked squares must be white ones; a duplicate counts once.
+  const marked = (keys: string[] | undefined): string[] => {
+    const out = new Set<string>();
+    for (const k of keys ?? []) {
+      const m = /^(\d+)-(\d+)$/.exec(k);
+      if (!m || !white(Number(m[1]), Number(m[2]))) {
+        throw new Error(`marked square ${k} isn't a white square`);
+      }
+      out.add(k);
+    }
+    return [...out];
+  };
+  const circled = marked(def.circled);
+  const shaded = marked(def.shaded);
   return {
     id: def.id,
     kind: def.kind ?? 'mini',
@@ -131,6 +178,10 @@ export function buildGridPuzzle(def: GridPuzzleDef): GridPuzzle {
     solution,
     numbers,
     entries,
+    ...(circled.length > 0 ? {circled} : {}),
+    ...(shaded.length > 0 ? {shaded} : {}),
+    ...(def.theme ? {theme: def.theme} : {}),
+    ...(def.overlay ? {overlay: def.overlay} : {}),
   };
 }
 

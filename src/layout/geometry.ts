@@ -127,8 +127,3 @@ export function clampTo(r: Rect, page: Size): Rect {
     bottom: Math.max(0, Math.min(r.bottom, page.height)),
   };
 }
-
-export function formatRect(r: Rect): string {
-  const n = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
-  return `[${n(r.left)},${n(r.top)} → ${n(r.right)},${n(r.bottom)}]`;
-}

@@ -1,11 +1,13 @@
 /**
  * Which game a note is, so the printed CHECK and REVEAL buttons (the same
- * spots on every game page) and the menu's CHECK reach the right one.
+ * spots on every game page) reach the right one.
  */
 import type {ProbeContext} from '../probes/context';
 import {runProbe, type RunResult} from '../probes/runner';
+import {gameNoteOf} from '../sdk/paths';
 import {PERMISSION} from '../sdk/types';
 import {checkMc, hintMc, isMcNotePath, mcTemplateInfo, revealMc} from './mc';
+import {sayOverNote} from './notes';
 import {
   checkPuzzle,
   isPuzzleNotePath,
@@ -15,8 +17,8 @@ import {
 import {
   checkWordle,
   isWordleNotePath,
-  openWordleReveal,
   wordleDateFromTemplate,
+  wordleHardMode,
 } from './wordle';
 
 export type Game = 'mini' | 'wordle' | 'mc';
@@ -89,22 +91,16 @@ async function currentGame(ctx: ProbeContext): Promise<Game | null> {
 
 /** A Midi's note (its tabs switch the clue list). */
 export function isMidiNotePath(path: string): boolean {
-  return /\/Midi - [^/]+\.note$/.test(path);
+  return gameNoteOf(path)?.game === 'Midi';
 }
 
-async function isMidiOpen(ctx: ProbeContext): Promise<boolean> {
+/** Which crossword is open, by its note's name (for the log). */
+async function crosswordOpen(
+  ctx: ProbeContext,
+): Promise<'Mini' | 'Midi' | 'Crossword'> {
   const path = await ctx.sdk.getCurrentFilePath();
-  return path.ok && isMidiNotePath(path.value);
-}
-
-/** CHECK on whichever game is open (the Mini's message if none is). */
-export async function checkGame(ctx: ProbeContext): Promise<string> {
-  const game = await currentGame(ctx);
-  return game === 'wordle'
-    ? checkWordle(ctx)
-    : game === 'mc'
-    ? checkMc(ctx)
-    : checkPuzzle(ctx);
+  const game = path.ok ? gameNoteOf(path.value)?.game : null;
+  return game === 'Midi' || game === 'Crossword' ? game : 'Mini';
 }
 
 /**
@@ -128,7 +124,7 @@ export async function runCheck(ctx: ProbeContext): Promise<RunResult> {
       )
     : runProbe(
         ctx,
-        `${(await isMidiOpen(ctx)) ? 'Midi' : 'Mini'} CHECK`,
+        `${await crosswordOpen(ctx)} CHECK`,
         [PERMISSION.read],
         () => checkPuzzle(ctx),
         {ask: false},
@@ -137,7 +133,8 @@ export async function runCheck(ctx: ProbeContext): Promise<RunResult> {
 
 /**
  * The printed REVEAL button. Minute Cryptic's runs on the page (a question,
- * then the letter printed), busy like CHECK, its dialog not logged.
+ * then the letter printed), busy like CHECK, its dialog not logged. On a
+ * Wordle the spot is HARD MODE.
  */
 export async function openGameReveal(ctx: ProbeContext): Promise<void> {
   const game = await currentGame(ctx);
@@ -151,11 +148,26 @@ export async function openGameReveal(ctx: ProbeContext): Promise<void> {
     );
     // Quiet when it worked or the owner closed the question.
     if (!r.ok || r.summary) {
-      await ctx.sdk.showDialog(r.summary, r.ok);
+      await sayOverNote(ctx, r.summary, r.ok);
     }
     return;
   }
-  return game === 'wordle' ? openWordleReveal(ctx) : openReveal(ctx);
+  if (game === 'wordle') {
+    // HARD MODE where REVEAL was (Wordle has no REVEAL now).
+    const r = await runProbe(
+      ctx,
+      'Wordle HARD MODE',
+      [PERMISSION.read],
+      () => wordleHardMode(ctx),
+      {ask: false},
+    );
+    // Quiet when hard mode went off: the page shows it.
+    if (!r.ok || r.summary) {
+      await sayOverNote(ctx, r.summary, r.ok);
+    }
+    return;
+  }
+  return openReveal(ctx);
 }
 
 /**

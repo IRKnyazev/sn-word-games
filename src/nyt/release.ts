@@ -7,7 +7,7 @@
  * Until then the puzzle's date answers 404, and the "current" puzzle is the
  * day before's (seen 2026-12-08 at 00:28 UTC: both answered so for the Mini
  * and the Midi). So east of New York, in the morning, today's isn't out
- * yet (owner, in the Philippines: about 11:00 there).
+ * yet (in UTC+8, for example, it comes out at about 11:00).
  */
 
 /** The n-th Sunday of a month (month 0-based), as a day of the month. */

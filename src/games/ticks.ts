@@ -1,19 +1,25 @@
 /**
  * The owner's own ticks on a Midi with one list at a time (owner's choice,
- * 2026-12-07). The owner ticks clue boxes with the pen. A placed picture
+ * 2026-12-07), and on the Mini (owner, build 1115: "make the mini behave
+ * more like the midi"). The owner ticks clue boxes with the pen. A placed picture
  * can't cover ink, so when the list changes the ticks are taken off the
  * page: when the list is switched or CHECK runs, a small stroke in a box of
  * the list on show is a tick. The plugin removes it, remembers it, and draws
- * a grey tick whenever that list is on show. Ticking a grey tick again, or
- * erasing it, unticks the clue.
+ * a grey line through the clue whenever that list is on show, like crossing
+ * it off a list (owner's choice, 2026-12-09: a grey tick in the box looked
+ * too much like CHECK's). The box stays free for CHECK's tick or cross.
+ * Ticking the box again, or erasing the line, unticks the clue.
  *
  * The page itself remembers the ticks, as white hairlines in the right
  * margin: one per ticked clue, Across and Down in their own columns, placed
  * by clue number. Installing a new build empties the plugin's folder; the
  * page keeps them.
  */
+import {GLYPH_SETS} from '../assets/glyphs.generated';
 import {containsRect, outset, type Point, type Rect} from '../layout/geometry';
+import type {ClueLine} from '../layout/mini';
 import type {Direction, Entry, GridPuzzle} from '../model/grid';
+import {GlyphLibrary} from '../render/glyphs';
 import type {GeometrySpec} from '../sdk/types';
 
 /** Where the hairlines go (nothing is printed right of x = 1820). */
@@ -36,6 +42,11 @@ export const TICK_MEMORY_ZONE: Rect = {
 
 /** A stroke larger than this either way isn't a tick. */
 export const TICK_MAX_PX = 120;
+/**
+ * Strokes in a box smaller than this both ways are a pen tap's dot, not a
+ * tick: they tick only with a larger stroke (a tick's short leg).
+ */
+export const TICK_MIN_PX = 16;
 /** How far from its box a tick's centre may be (ticks overshoot). */
 export const TICK_REACH_PX = 28;
 
@@ -95,6 +106,61 @@ export function ticksFromMemory(
   return out;
 }
 
+let glyphs: GlyphLibrary | null = null;
+const strikesOf = new WeakMap<
+  Readonly<Record<string, readonly ClueLine[]>>,
+  Record<string, Rect[]>
+>();
+
+/** How far above the baseline the line through a clue goes, by text size. */
+const STRIKE_RISE = 0.34;
+
+/**
+ * Where the line through each clue goes: one flat rect (top = bottom) per
+ * printed line, from the clue number to the end of the text, measured with
+ * the glyphs the list is drawn with.
+ */
+export function clueStrikes(
+  clueLines: Readonly<Record<string, readonly ClueLine[]>>,
+): Record<string, Rect[]> {
+  const kept = strikesOf.get(clueLines);
+  if (kept) {
+    return kept;
+  }
+  glyphs ??= new GlyphLibrary(GLYPH_SETS);
+  const lib = glyphs;
+  const out: Record<string, Rect[]> = {};
+  for (const [id, lines] of Object.entries(clueLines)) {
+    out[id] = lines
+      .filter(l => l.runs.length > 0)
+      .map(l => {
+        const first = l.runs[0];
+        const last = l.runs[l.runs.length - 1];
+        const right =
+          last.x + lib.get(last.weight, last.size).measure(last.text);
+        const y = Math.round(l.baseline - STRIKE_RISE * first.size);
+        return {
+          left: first.x,
+          top: y,
+          right: Math.round(right),
+          bottom: y,
+        };
+      });
+  }
+  strikesOf.set(clueLines, out);
+  return out;
+}
+
+/** Where a line through a clue is found again (geometry bounds wobble). */
+export function strikeZone(r: Rect): Rect {
+  return {
+    left: r.left - 6,
+    top: r.top - 8,
+    right: r.right + 6,
+    bottom: r.bottom + 8,
+  };
+}
+
 export interface InkStroke {
   /** Element number on the page. */
   num: number;
@@ -146,20 +212,27 @@ export function inkTicks(
       out.set(best, [...(out.get(best) ?? []), s]);
     }
   }
+  const dotSized = (s: InkStroke) =>
+    s.bounds.right - s.bounds.left < TICK_MIN_PX &&
+    s.bounds.bottom - s.bounds.top < TICK_MIN_PX;
+  for (const [id, strokes] of out) {
+    if (strokes.every(dotSized)) {
+      out.delete(id);
+    }
+  }
   return out;
 }
 
 /**
- * What's ticked now. Remembered clues of the list on show whose box lost
- * every mark of ours were erased by the owner (a box showing CHECK's tick or
- * cross has no grey tick and keeps its own). A new ink tick toggles a clue:
+ * What's ticked now. Remembered clues of the list on show that lost their
+ * line (`marked`) were erased by the owner. A new ink tick toggles a clue:
  * on, or off where it was already ticked.
  */
 export function nextTicked(opts: {
   remembered: ReadonlySet<string>;
   /** Clues of the list on show. */
   shown: ReadonlySet<string>;
-  /** Clues of the list on show whose box holds a mark of ours. */
+  /** Clues of the list on show that still show the owner's tick. */
   marked: ReadonlySet<string>;
   /** Clues with a new ink tick. */
   inked: Iterable<string>;

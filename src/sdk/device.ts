@@ -100,6 +100,16 @@ export const deviceSdk: Sdk = {
       ms: first.ms + second.ms,
     };
   },
+  // Its typing says "Open file path in file manager"; untested on a folder.
+  openFolder: async path => {
+    const r = await call(() => FileUtils.openFilePath(path), {
+      plain: true,
+      timeoutMs: NORMAL,
+    });
+    return r.ok && r.value === false
+      ? {ok: false, message: 'returned false', ms: r.ms}
+      : r;
+  },
   showPluginView: () =>
     call(() => PluginManager.showPluginView(), {
       plain: true,
@@ -259,8 +269,8 @@ export const deviceFiles: Files = {
     }
     await RNFS.moveFile(from, to);
   },
-  // RNFS can't delete a file another app made in shared storage (M2.0: the
-  // owner's nyt-s.txt copied over USB); the host's own file API may.
+  // RNFS can't delete a file another app made in shared storage (M2.0: a
+  // file copied over USB); the host's own file API may.
   remove: async path => {
     if (!(await RNFS.exists(path))) {
       return;
@@ -274,6 +284,8 @@ export const deviceFiles: Files = {
       await FileUtils.deleteFile(path).catch(() => false);
     }
   },
+  list: async dir =>
+    (await RNFS.readDir(dir)).filter(f => f.isFile()).map(f => f.name),
   // Re-index a file so a computer over USB sees its current size.
   scan: async path => {
     try {
@@ -281,6 +293,15 @@ export const deviceFiles: Files = {
     } catch {
       // Best-effort.
     }
+  },
+  download: async (url, toPath, timeoutMs) => {
+    const r = await RNFS.downloadFile({
+      fromUrl: url,
+      toFile: toPath,
+      connectionTimeout: timeoutMs,
+      readTimeout: timeoutMs,
+    }).promise;
+    return {status: r.statusCode, bytes: r.bytesWritten};
   },
 };
 

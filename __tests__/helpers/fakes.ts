@@ -141,10 +141,7 @@ export function fakeSdk(
   overrides: Partial<Record<keyof Sdk, (...args: any[]) => unknown>> = {},
 ): FakeSdk {
   const base: Record<keyof Sdk, (...args: any[]) => unknown> = {
-    getCurrentFilePath: async () =>
-      ok(
-        '/storage/emulated/0/Note/SupernotePuzzles/Probe 2026-11-27 101500.note',
-      ),
+    getCurrentFilePath: async () => ok('/storage/emulated/0/Note/Diary.note'),
     getCurrentPageNum: async () => ok(0),
     getPageSize: async () => ok({width: 1920, height: 2560}),
     getPageDisplaySize: async () => ok({width: 1920, height: 2560}),
@@ -158,6 +155,7 @@ export function fakeSdk(
     createNote: async () => ok(true),
     insertNotePage: async () => ok(true),
     openNote: async () => ok(true),
+    openFolder: async () => ok(true),
     closePluginView: async () => ok(true),
     showPluginView: async () => ok(true),
     saveCurrentNote: async () => ok(true),
@@ -234,6 +232,12 @@ export function fakeFiles(
     remove: jest.fn(async (p: string) => {
       written.delete(p);
     }),
+    list: jest.fn(async (dir: string) =>
+      [...written.keys()]
+        .filter(p => p.startsWith(`${dir}/`))
+        .map(p => p.slice(dir.length + 1))
+        .filter(n => !n.includes('/')),
+    ),
   };
 }
 
@@ -267,7 +271,6 @@ export function testContext(
     date: () => new Date(2026, 10, 27, 10, 15, 0),
     store: memoryStore(),
     makeLogSink: () => ({append: async () => undefined}),
-    listenPenUp: jest.fn(() => ({remove: jest.fn()})),
     lines: () => log.tail(1000),
   };
 }

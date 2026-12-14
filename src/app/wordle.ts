@@ -5,29 +5,45 @@
  *   copy wins; it holds the answer), a page drawn on the device, a note
  *   "Wordle - YYYY-MM-DD".
  * - CHECK reads each written row as a word (rows read well; M1/M2), falls
- *   back to reading squares alone, scores the rows (src/games/wordle.ts) and
- *   shades squares with grey tiles (owner's choice, 2026-11-29), and the
- *   keyboard's keys by the letters tried (M3.2). No guess is refused
- *   (owner's choice): the dialog shows what was read.
+ *   back to reading squares alone, scores the rows (src/games/wordle.ts),
+ *   prints each scored guess in its squares on the square's grey and takes
+ *   the owner's ink out (owner, 2026-12-08: a checked guess can't be
+ *   changed), and shades the keyboard's keys by the letters tried (M3.2).
+ * - A new guess must be in the NYT's word list, as on the web game (owner,
+ *   2026-12-10; src/puzzles/wordlist.ts): one that isn't is left unscored,
+ *   unprinted and inked, and the dialog says so. The answer is always
+ *   taken. Without a list (it couldn't be downloaded), guesses are taken
+ *   and the question before CHECK says they weren't checked.
+ * - One guess per CHECK (owner, build 1115): rows written ahead wait, unread,
+ *   for the CHECKs after. No REVEAL: when the sixth guess misses, CHECK's
+ *   dialog shows the word.
+ * - HARD MODE (page version 3, owner, build 1115): the web game's rules
+ *   (src/games/wordle.ts). It is on while our picture covers the printed
+ *   button, so the page keeps the setting. It can be turned on only before
+ *   the first guess is printed, and off at any time.
  * - Logs never contain the answer or the guesses: only counts and timings.
  */
 import {GLYPH_SETS} from '../assets/glyphs.generated';
-import {WORDLE_TILES} from '../assets/templates.generated';
 import {anchorMark} from '../games/mini';
+import type {InkStroke} from '../games/ticks';
 import {
   judgeWordle,
   keyStates,
+  settleWithList,
   wordleSummary,
   WORD_LENGTH,
+  type LetterScore,
   type RowReading,
   type WordleResult,
 } from '../games/wordle';
 import {assignStrokes, type StrokeBox} from '../ink/assign';
 import {detectFrameFromMany, toPagePx} from '../ink/frame';
 import {containsRect, outset, type Rect, type Size} from '../layout/geometry';
-import {MANTA_PAGE} from '../layout/probe';
+import {MANTA_PAGE} from '../layout/page';
 import {
+  hardModeImageLayout,
   keyImageLayout,
+  TILE_GREY,
   WORDLE_LAYOUT_VERSION,
   wordleLayout,
   type KeyState,
@@ -39,12 +55,13 @@ import {FeedError, longDate} from '../nyt/mini';
 import {parseWordleFeed} from '../nyt/wordle';
 import type {ProbeContext} from '../probes/context';
 import {describeAll, type ElementInfo} from '../probes/elements';
-import {ensurePng} from '../probes/note';
 import {loadOrRecoverWordle} from '../puzzles/recover';
 import {keepWordleFeed, loadWordle} from '../puzzles/repository';
+import {wordleWordList} from '../puzzles/wordlist';
 import {
   displayChar,
   isLetter,
+  letterOptions,
   letterTokens,
   mapEntryToCells,
 } from '../recognise/entries';
@@ -54,14 +71,14 @@ import {
 } from '../recognise/resilient';
 import {recognisedText} from '../recognise/text';
 import {encodeBase64} from '../render/base64';
+import {capitalCanvas} from '../render/capital';
 import {GlyphLibrary} from '../render/glyphs';
 import {contentId10, encodeGreyAsRgbPng} from '../render/png';
 import {renderLayout} from '../render/raster';
-import {localDate, noteDir, templateDir} from '../sdk/paths';
+import {gameNoteOf, gameNotePath, localDate, templateDir} from '../sdk/paths';
 import {describe} from '../sdk/result';
 import {ELEMENT_TYPE, type ElementLike} from '../sdk/types';
-import {emptyState, type PuzzleState} from '../state/store';
-import {setRoute} from '../ui/route';
+import type {PuzzleState} from '../state/store';
 import {askToConfirm, stoppedMessage} from './confirm';
 import {
   createGeometry,
@@ -70,29 +87,30 @@ import {
   resetState,
   scanMarks,
   writeMarks,
+  type MarksOutcome,
   type MarksTarget,
 } from './mini';
+import {
+  createGameNote,
+  existingGameNote,
+  openItYourself,
+  sayOverNote,
+  type GameNoteKey,
+} from './notes';
 
 const TAG = 'wordle';
 
-/**
- * Solid tiles (the P6 greys). P10 on the Manta (M3.2): ink stays on top of
- * any picture, written before or after, so see-through tiles gain nothing.
- */
-export const WORDLE_TILE_STYLE: 'clear' | 'solid' = 'solid';
-
+/** Where today's Wordle note goes (Document/Games/Daily Puzzles/<date>/Wordle.note). */
 export function wordleNotePath(date: string, root: string): string {
-  return `${noteDir(root)}/Wordle - ${date}.note`;
+  return gameNotePath('Wordle', date, root);
 }
 
+/** A Wordle note's date, from its path (its day's folder, or the old name). */
 export function wordleDateFromPath(
   path: string | null | undefined,
 ): string | null {
-  const m =
-    /\/Note\/SupernotePuzzles\/Wordle - (\d{4}-\d{2}-\d{2})\.note$/i.exec(
-      path ?? '',
-    );
-  return m ? m[1] : null;
+  const n = gameNoteOf(path);
+  return n?.game === 'Wordle' ? n.key : null;
 }
 
 export function isWordleNotePath(path: string | null | undefined): boolean {
@@ -137,7 +155,12 @@ async function drawWordleTemplate(
   );
   const t1 = ctx.now();
   ctx.state.heartbeat(t1);
-  const png = encodeGreyAsRgbPng(canvas.pixels, canvas.width, canvas.height);
+  const png = encodeGreyAsRgbPng(
+    canvas.pixels,
+    canvas.width,
+    canvas.height,
+    canvas.changed,
+  );
   const t2 = ctx.now();
   const root = ctx.files.externalRoot;
   const v = WORDLE_LAYOUT_VERSION > 1 ? String(WORDLE_LAYOUT_VERSION) : '';
@@ -158,15 +181,38 @@ async function drawWordleTemplate(
 }
 
 /** Puzzles → Play → Today's Wordle. Returns the text for the dialog. */
-export async function startTodaysWordle(ctx: ProbeContext): Promise<string> {
-  const date = localDate(ctx.date());
+export function startTodaysWordle(ctx: ProbeContext): Promise<string> {
+  return startWordle(ctx, localDate(ctx.date()));
+}
+
+/**
+ * Puzzles → another day → Wordle (owner, 2026-12-13): that date's Wordle,
+ * kept or fetched by date, in that date's folder. Returns the text for the
+ * dialog.
+ */
+export function startEarlierWordle(
+  ctx: ProbeContext,
+  date: string,
+): Promise<string> {
+  const today = localDate(ctx.date());
+  ctx.log.info(TAG, 'earlier Wordle', {date, today});
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) {
+    return Promise.resolve("There's no Wordle for that day yet.");
+  }
+  return startWordle(ctx, date);
+}
+
+async function startWordle(ctx: ProbeContext, date: string): Promise<string> {
+  const isToday = date === localDate(ctx.date());
+  const name = isToday ? "today's Wordle" : `the Wordle for ${longDate(date)}`;
+  const Name = name.charAt(0).toUpperCase() + name.slice(1);
   let kept = await loadWordle(ctx, date);
   if (!kept) {
     const got = await fetchUrl(ctx, wordleUrl(date), `wordle ${date}`);
     if (got.json === null) {
       return got.status === null
         ? "Couldn't reach the NYT. Check Wi-Fi and try again."
-        : `Couldn't get today's Wordle (${got.summary}).`;
+        : `Couldn't get ${name} (${got.summary}).`;
     }
     try {
       const def = parseWordleFeed(got.json);
@@ -179,35 +225,31 @@ export async function startTodaysWordle(ctx: ProbeContext): Promise<string> {
         TAG,
         `feed not playable: ${e instanceof FeedError ? e.message : 'error'}`,
       );
-      return "Today's Wordle came in a shape this version doesn't know. Please send the log.";
+      return `${Name} came in a shape this version doesn't know. Please send the log.`;
     }
     if (!(await keepWordleFeed(ctx, date, got.json))) {
-      return "Couldn't keep today's Wordle in the plugin's folder, so no note was made.";
+      return `Couldn't keep ${name} in the plugin's folder, so no note was made.`;
     }
     kept = await loadWordle(ctx, date);
     if (!kept) {
-      return "Couldn't read today's Wordle back. Please send the log.";
+      return `Couldn't read ${name} back. Please send the log.`;
     }
   }
+  // The guesses CHECK takes: downloaded now if there is none or it's over a
+  // week old. Play goes on without it (CHECK says so).
+  await wordleWordList(ctx, 'if-stale');
   const root = ctx.files.externalRoot;
-  const notePath = wordleNotePath(date, root);
-  await ctx.files.mkdir(noteDir(root));
-  if (await ctx.files.exists(notePath)) {
+  const key: GameNoteKey = {game: 'Wordle', date, oldKey: date};
+  let notePath = await existingGameNote(ctx, key);
+  if (notePath !== null) {
     ctx.log.info(TAG, 'note exists, reopening');
   } else {
     const template = await drawWordleTemplate(ctx, date);
-    const created = await ctx.sdk.createNote({
-      notePath,
-      template,
-      mode: 0,
-      isPortrait: true,
-    });
-    ctx.log.info(TAG, `createNote ${describe(created)}`, {notePath});
-    if (!created.ok) {
-      return created.code === 102
-        ? 'Open any note first, then use the Puzzles button from that note.'
-        : `Couldn't create the note: ${describe(created)}`;
+    const created = await createGameNote(ctx, key, template);
+    if ('message' in created) {
+      return created.message;
     }
+    notePath = created.path;
     await resetState(ctx, kept.id, notePath);
   }
   await ctx.sdk.closePluginView();
@@ -215,7 +257,7 @@ export async function startTodaysWordle(ctx: ProbeContext): Promise<string> {
   ctx.log.info(TAG, `openNote ${describe(opened)}`);
   return opened.ok
     ? `${wordleTitle(date)}: write a guess in the first row, then tap CHECK.`
-    : `Made "Wordle - ${date}"; open it from Note/SupernotePuzzles.`;
+    : await sayOverNote(ctx, openItYourself(notePath, root));
 }
 
 export interface WordlePage {
@@ -282,21 +324,58 @@ export async function currentWordlePage(
 export interface RowsRead {
   readings: RowReading[];
   /**
+   * Rows printed by an earlier CHECK: our pictures on all five squares and
+   * the word the owner confirmed for the row. Read from the saved game, not
+   * the page: ink written there since is left out.
+   */
+  printed: boolean[];
+  /**
+   * Rows with our pictures on all five squares but no saved word (the saved
+   * game was lost): read as empty, and their pictures are left as they are.
+   */
+  unknownPrinted: number[];
+  /**
    * Our pictures on the page; for one, the folder the note reports and
    * whether it kept our file name (never the name: a key's would show a
    * letter's state).
    */
   pictures: {ours: number; folder: string | null; keepsOurName: boolean};
+  /**
+   * With `oneNew`: rows written but not read, after the first new one. They
+   * read as empty, and wait for the CHECKs after.
+   */
+  waiting: number[];
+  /** HARD MODE is on: our picture covers the printed button. */
+  hard: boolean;
   strokes: number;
   calls: number;
   failures: Record<string, number>;
   ms: number;
 }
 
-/** Reads every row: as a word first, square by square if that doesn't fit. */
+/**
+ * Reads every row: as a word first, square by square if that doesn't fit.
+ * A row printed by an earlier CHECK isn't read: its word is the one the
+ * owner confirmed (`confirmed`, the saved game's "rowN" words).
+ */
+export interface ReadOptions {
+  /**
+   * The word list (Wordle's guesses): a full row it doesn't have is read
+   * again square by square, and the list chooses between the readings.
+   */
+  inList?: (word: string) => boolean;
+  /**
+   * Read only the first row written since the last print (one guess per
+   * CHECK): the written rows after it wait (RowsRead.waiting).
+   */
+  oneNew?: boolean;
+}
+
 export async function readRows(
   ctx: ProbeContext,
   w: WordlePage,
+  confirmed: Readonly<Record<string, string>> = {},
+  opts: ReadOptions = {},
 ): Promise<RowsRead | string> {
   const t0 = ctx.now();
   const elRes = await ctx.sdk.getElements(w.page, w.path);
@@ -306,6 +385,18 @@ export async function readRows(
   const elements = elRes.value;
   try {
     const infos = await describeAll(elements);
+    const pictured = new Set(
+      Object.entries(w.layout.tileRects)
+        .filter(([, rect]) =>
+          infos.some(
+            i =>
+              isOurPicture(w, i) &&
+              i.bounds !== null &&
+              sameRect(rect, i.bounds),
+          ),
+        )
+        .map(([k]) => k),
+    );
     const strokeIdx = infos
       .filter(
         i =>
@@ -358,27 +449,60 @@ export async function readRows(
     };
 
     const readings: RowReading[] = [];
+    const printed: boolean[] = [];
+    const unknownPrinted: number[] = [];
+    const waiting: number[] = [];
+    let newRead = false;
     for (let r = 0; r < w.layout.cellRects.length; r++) {
       const keys = w.layout.cellRects[r].map((_, c) =>
         cellKey({row: r, col: c}),
       );
+      const word = confirmed[`row${r + 1}`];
+      if (keys.every(k => pictured.has(k))) {
+        if (typeof word === 'string' && word.length === WORD_LENGTH) {
+          readings.push({kind: 'word', word});
+          printed.push(true);
+        } else {
+          readings.push({kind: 'empty'});
+          printed.push(false);
+          unknownPrinted.push(r);
+        }
+        continue;
+      }
+      printed.push(false);
       const hasInk = keys.map(k => assignment.byCell.has(k));
       const inked = hasInk.filter(Boolean).length;
       if (inked === 0) {
         readings.push({kind: 'empty'});
         continue;
       }
+      if (opts.oneNew && newRead) {
+        readings.push({kind: 'empty'});
+        waiting.push(r);
+        continue;
+      }
+      newRead = true;
       const whole = await run(keys.flatMap(strokesOf));
       const mapped = whole.partial
         ? null
         : mapEntryToCells(letterTokens(whole.text), hasInk, whole.text);
       let letters = keys.map((_, c) => (mapped ? letter(mapped[c]) : null));
+      // What each square may be: from the word, and from reading it alone.
+      const choices = keys.map((_, c) =>
+        mapped && hasInk[c] ? letterOptions(mapped[c]) : [],
+      );
+      const readAlone = keys.map(() => false);
+      const readSquare = async (c: number) => {
+        readAlone[c] = true;
+        const t = letterTokens((await run(strokesOf(keys[c]))).text);
+        const one = t.length === 1 ? t[0] : null;
+        choices[c] = [...choices[c], ...letterOptions(one)];
+        return letter(one);
+      };
       // Squares the word didn't settle are read on their own.
       for (let c = 0; c < keys.length; c++) {
         if (hasInk[c] && letters[c] === null) {
-          const single = await run(strokesOf(keys[c]));
-          const t = letterTokens(single.text);
-          letters[c] = t.length === 1 ? letter(t[0]) : null;
+          letters[c] = await readSquare(c);
         }
       }
       letters = letters.map((l, c) => (hasInk[c] ? l : null));
@@ -390,6 +514,44 @@ export async function readRows(
           letters: letters.filter(Boolean).length,
         },
       );
+      // A full row the word list doesn't have (or one with an unclear
+      // look-alike) is most often a misread: each square's other reading is
+      // tried, and if exactly one way of taking them is in the list, that
+      // is the reading. It is still shown for a yes/no before it counts.
+      // The answer never chooses; a row read as the answer is taken as read.
+      const asRead = letters.every(l => l !== null) ? letters.join('') : null;
+      // A square already read alone that gave nothing can't be settled.
+      const hopeless = choices.some(
+        (ch, c) => hasInk[c] && readAlone[c] && ch.length === 0,
+      );
+      if (
+        opts.inList &&
+        inked === WORD_LENGTH &&
+        !hopeless &&
+        (asRead === null ||
+          (asRead !== w.answer.toUpperCase() && !opts.inList(asRead)))
+      ) {
+        const before = calls;
+        for (let c = 0; c < keys.length; c++) {
+          if (!readAlone[c]) {
+            await readSquare(c);
+          }
+        }
+        const settled = settleWithList(choices, opts.inList);
+        if (settled.word !== null) {
+          const was = letters;
+          letters = [...settled.word];
+          ctx.log.info(TAG, `row ${r + 1}: settled by the word list`, {
+            squares: letters.filter((l, c) => l !== was[c]).length,
+            calls: calls - before,
+          });
+        } else {
+          ctx.log.info(TAG, `row ${r + 1}: not settled by the word list`, {
+            inList: settled.matches,
+            calls: calls - before,
+          });
+        }
+      }
       if (inked === WORD_LENGTH && letters.every(l => l !== null)) {
         readings.push({kind: 'word', word: letters.join('')});
       } else {
@@ -399,9 +561,28 @@ export async function readRows(
         });
       }
     }
+    const already = printed.filter(Boolean).length;
+    if (already > 0 || unknownPrinted.length > 0) {
+      ctx.log.info(TAG, 'printed rows: not read', {
+        known: already,
+        unknown: unknownPrinted.length,
+      });
+    }
+    const hardRect = w.layout.hardRect;
     return {
       readings,
+      printed,
+      unknownPrinted,
       pictures: ourPictures(w, infos),
+      waiting,
+      hard:
+        hardRect !== undefined &&
+        infos.some(
+          i =>
+            isOurPicture(w, i) &&
+            i.bounds !== null &&
+            sameRect(hardRect, i.bounds),
+        ),
       strokes: strokeIdx.length,
       calls,
       failures,
@@ -423,8 +604,9 @@ const sameRect = (a: Rect, b: Rect) =>
  * Our pictures are found by where they sit, not by file. The note reports
  * another path than the one we gave (M3.1 device log: CHECK never found its
  * earlier tiles by path, so they piled up), but it reads a picture's rect
- * back exactly (M0 P6). So a picture exactly on a tile square or a key is
- * ours; the owner's own pictures won't sit on those to the pixel.
+ * back exactly (M0 P6). So a picture exactly on a tile square, a key or
+ * HARD MODE is ours; the owner's own pictures won't sit on those to the
+ * pixel.
  */
 export function isOurPicture(w: WordlePage, i: ElementInfo): boolean {
   const b = i.bounds;
@@ -434,7 +616,8 @@ export function isOurPicture(w: WordlePage, i: ElementInfo): boolean {
     (i.numInPage ?? 0) >= 1 &&
     (i.layer === undefined || i.layer === 0) &&
     (Object.values(w.layout.tileRects).some(r => sameRect(r, b)) ||
-      Object.values(w.layout.keyRects).some(r => sameRect(r, b)))
+      Object.values(w.layout.keyRects).some(r => sameRect(r, b)) ||
+      (w.layout.hardRect !== undefined && sameRect(w.layout.hardRect, b)))
   );
 }
 
@@ -462,48 +645,158 @@ export function ourPictures(
   return {
     ours: ours.length,
     folder: ours.length > 0 ? (cut >= 0 ? path.slice(0, cut) : '') : null,
-    keepsOurName: /^w(tile|key)-/.test(path.slice(cut + 1)),
+    keepsOurName: /^w(tile|key|hard)-/.test(path.slice(cut + 1)),
   };
 }
 
 /**
- * The marks CHECK manages: tiles, keys and the hairline. With `pictures`
- * false (tidying a tap mark), only the hairline: the tiles and keys stay.
+ * The marks CHECK manages: letter tiles, keys and the hairline. With
+ * `pictures` false (tidying a tap mark), only the hairline: the tiles and
+ * keys stay. Pictures on the rows in `keepRows` stay too.
  */
 export function wordleTarget(
   w: WordlePage,
-  opts: {pictures?: boolean} = {},
+  opts: {pictures?: boolean; keepRows?: readonly number[]} = {},
 ): MarksTarget {
   const pictures = opts.pictures ?? true;
+  const kept = (opts.keepRows ?? []).flatMap(r =>
+    w.layout.cellRects[r].map(
+      (_, c) => w.layout.tileRects[cellKey({row: r, col: c})],
+    ),
+  );
   return {
     path: w.path,
     page: w.page,
     buttons: w.layout.page.zones.map(z => outset(z.rect, 4)),
     isOurs: (i: ElementInfo) =>
-      isOurHairline(w, i) || (pictures && isOurPicture(w, i)),
+      isOurHairline(w, i) ||
+      (pictures &&
+        isOurPicture(w, i) &&
+        !kept.some(r => i.bounds !== null && sameRect(r, i.bounds))),
   };
 }
 
-export interface Tile {
-  key: string;
-  /** Dark: right letter, right place. Light: in the word, elsewhere. */
-  dark: boolean;
+/**
+ * Where a row's ink is: its squares and half the gap on each side. A
+ * stroke is in the row whose band holds its centre.
+ */
+export function rowBand(w: WordlePage, r: number): Rect {
+  const rows = w.layout.cellRects;
+  const half =
+    rows.length > 1 ? Math.floor((rows[1][0].top - rows[0][0].bottom) / 2) : 0;
+  const row = rows[r];
+  return {
+    left: row[0].left - half,
+    top: row[0].top - half,
+    right: row[row.length - 1].right + half,
+    bottom: row[0].bottom + half,
+  };
 }
 
-/** The tiles a result needs. */
-export function tilesFor(r: WordleResult): Tile[] {
-  const out: Tile[] = [];
+/** The ink to take off with the rows printed now: strokes centred in them. */
+export function inkInRows(
+  w: WordlePage,
+  rows: readonly number[],
+): {zone: Rect; where: (s: InkStroke) => boolean} {
+  const bands = rows.map(r => rowBand(w, r));
+  const zone = bands.reduce((a, b) => ({
+    left: Math.min(a.left, b.left),
+    top: Math.min(a.top, b.top),
+    right: Math.max(a.right, b.right),
+    bottom: Math.max(a.bottom, b.bottom),
+  }));
+  return {
+    zone,
+    where: s => {
+      const x = (s.bounds.left + s.bounds.right) / 2;
+      const y = (s.bounds.top + s.bounds.bottom) / 2;
+      return bands.some(
+        b => x >= b.left && x < b.right && y >= b.top && y < b.bottom,
+      );
+    },
+  };
+}
+
+/** A checked guess's letter, printed in its square. */
+export interface LetterTile {
+  key: string;
+  letter: string;
+  score: LetterScore;
+}
+
+/** Every square of every scored row. */
+export function letterTilesFor(r: WordleResult): LetterTile[] {
+  const out: LetterTile[] = [];
   for (const row of r.rows) {
-    row.scores?.forEach((s, c) => {
-      if (s !== 'absent') {
-        out.push({
-          key: cellKey({row: row.index, col: c}),
-          dark: s === 'correct',
-        });
-      }
+    if (row.reading.kind !== 'word') {
+      continue;
+    }
+    const word = row.reading.word;
+    row.scores?.forEach((score, c) => {
+      out.push({
+        key: cellKey({row: row.index, col: c}),
+        letter: word[c],
+        score,
+      });
     });
   }
   return out;
+}
+
+/** A printed guess's capital height, as a share of its square. */
+export const GUESS_FILL = 0.5;
+
+/**
+ * A checked guess's letter: a black capital on its square's grey (dark:
+ * right place; light: elsewhere; white, which is see-through, when it's
+ * not in the word).
+ */
+export function letterTileImage(
+  letter: string,
+  score: LetterScore,
+  size: Size,
+): Uint8Array {
+  glyphs ??= new GlyphLibrary(GLYPH_SETS);
+  const c = capitalCanvas(glyphs, letter, size, {
+    fill: GUESS_FILL,
+    ink: 0,
+    background:
+      score === 'correct'
+        ? TILE_GREY.dark
+        : score === 'present'
+        ? TILE_GREY.light
+        : 0xff,
+  });
+  return encodeGreyAsRgbPng(c.pixels, c.width, c.height, c.changed);
+}
+
+const tilePaths = new Map<string, string>();
+
+/**
+ * A letter tile's picture, drawn on the device once and kept. Its name is
+ * its content only: it mustn't say which letter it is or how it's shaded
+ * (shared storage).
+ */
+async function letterTilePng(
+  ctx: ProbeContext,
+  t: LetterTile,
+  rect: Rect,
+): Promise<string> {
+  const size = {width: rect.right - rect.left, height: rect.bottom - rect.top};
+  const k = `${t.letter}-${t.score}-${size.width}x${size.height}`;
+  const hit = tilePaths.get(k);
+  if (hit && (await ctx.files.exists(hit))) {
+    return hit;
+  }
+  const png = letterTileImage(t.letter, t.score, size);
+  const root = ctx.files.externalRoot;
+  const path = `${templateDir(root)}/wtile-${contentId10(png)}.png`;
+  if (!(await ctx.files.exists(path))) {
+    await ctx.files.mkdir(templateDir(root));
+    await ctx.files.writeBase64(path, encodeBase64(png));
+  }
+  tilePaths.set(k, path);
+  return path;
 }
 
 const keyPaths = new Map<string, string>();
@@ -551,20 +844,45 @@ async function keyPng(
   return path;
 }
 
-/** For tests: forget the key pictures made so far. */
+let hardPath: string | null = null;
+
+/** HARD MODE on: its picture, drawn on the device once and kept. */
+async function hardModePng(ctx: ProbeContext, rect: Rect): Promise<string> {
+  if (hardPath && (await ctx.files.exists(hardPath))) {
+    return hardPath;
+  }
+  glyphs ??= new GlyphLibrary(GLYPH_SETS);
+  const size = {width: rect.right - rect.left, height: rect.bottom - rect.top};
+  const c = renderLayout(hardModeImageLayout(size), glyphs);
+  const png = encodeGreyAsRgbPng(c.pixels, c.width, c.height);
+  const root = ctx.files.externalRoot;
+  const path = `${templateDir(root)}/whard-${contentId10(png)}.png`;
+  if (!(await ctx.files.exists(path))) {
+    await ctx.files.mkdir(templateDir(root));
+    await ctx.files.writeBase64(path, encodeBase64(png));
+  }
+  hardPath = path;
+  return path;
+}
+
+/** For tests: forget the key and letter pictures made so far. */
 export function clearKeyCache(): void {
   keyPaths.clear();
+  tilePaths.clear();
+  hardPath = null;
 }
 
 /**
- * The new marks: tiles, shaded keys (version 2 pages) and the hairline.
- * All or nothing: a mark that can't be made would be lost from the page.
+ * The new marks: letter tiles, shaded keys (version 2 pages on), HARD MODE
+ * on (`hard`, version 3) and the hairline. All or nothing: a mark that
+ * can't be made would be lost from the page.
  */
 async function createMarks(
   ctx: ProbeContext,
   w: WordlePage,
-  tiles: readonly Tile[],
+  tiles: readonly LetterTile[],
   keys: Record<string, KeyState>,
+  hard = false,
 ): Promise<ElementLike[]> {
   const created: ElementLike[] = [];
   const add = async (path: string, rect: Rect): Promise<boolean> => {
@@ -578,16 +896,10 @@ async function createMarks(
     return true;
   };
   try {
-    const dark = await ensurePng(
-      ctx,
-      WORDLE_TILES[`${WORDLE_TILE_STYLE}-dark`],
-    );
-    const light = await ensurePng(
-      ctx,
-      WORDLE_TILES[`${WORDLE_TILE_STYLE}-light`],
-    );
     for (const t of tiles) {
-      if (!(await add(t.dark ? dark : light, w.layout.tileRects[t.key]))) {
+      const rect = w.layout.tileRects[t.key];
+      ctx.state.heartbeat(ctx.now());
+      if (!(await add(await letterTilePng(ctx, t, rect), rect))) {
         ctx.sdk.recycle(created);
         return [];
       }
@@ -599,6 +911,13 @@ async function createMarks(
       }
       ctx.state.heartbeat(ctx.now());
       if (!(await add(await keyPng(ctx, letter, state, rect), rect))) {
+        ctx.sdk.recycle(created);
+        return [];
+      }
+    }
+    const hardRect = w.layout.hardRect;
+    if (hard && hardRect) {
+      if (!(await add(await hardModePng(ctx, hardRect), hardRect))) {
         ctx.sdk.recycle(created);
         return [];
       }
@@ -621,7 +940,25 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
   if (typeof w === 'string') {
     return w;
   }
-  const read = await readRows(ctx, w);
+  // The saved game holds the printed guesses' words. Without it nothing is
+  // read or printed: a printed row would read as empty, and a state that
+  // may only be unreadable for now isn't saved over.
+  let state: PuzzleState;
+  try {
+    state = await ctx.store.load(w.id, w.path);
+  } catch (e) {
+    ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
+    return "Couldn't read the saved game, so nothing was checked. Tap CHECK again.";
+  }
+  // The NYT's word list (downloaded first if there is none). As on the web
+  // game, a guess is taken if it is the answer or in the list; a printed
+  // row was taken before. Without a list every guess is taken. Reading
+  // uses it too, to settle a misread letter.
+  const list = await wordleWordList(ctx, 'if-missing');
+  const read = await readRows(ctx, w, state.confirmed, {
+    inList: list ? word => list.has(word) : undefined,
+    oneNew: true,
+  });
   if (typeof read === 'string') {
     return read;
   }
@@ -630,29 +967,29 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     ctx.log.warn(TAG, 'every recognition call failed', read.failures);
     return recognitionFailedMessage(read.failures);
   }
-  let state: PuzzleState;
-  // A state that couldn't be loaded is not saved over (it may only be
-  // unreadable for now).
-  let loaded = true;
-  try {
-    state = await ctx.store.load(w.id, w.path);
-  } catch (e) {
-    ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
-    state = emptyState(w.id, w.path);
-    loaded = false;
-  }
+  const accepts = (word: string, row: number) =>
+    list === null || read.printed[row] || word === w.answer || list.has(word);
   // Before anything is judged: rows read differently from what the owner
-  // last confirmed (new or rewritten) are shown for a yes/no.
+  // last confirmed (new or rewritten) are shown for a yes/no. A printed
+  // row reads as its confirmed word, so it is never asked about again. A
+  // word the list doesn't have isn't asked about: it can't be checked.
   const pending = read.readings.flatMap((r, i) =>
-    r.kind === 'word' && state.confirmed[`row${i + 1}`] !== r.word
+    r.kind === 'word' &&
+    state.confirmed[`row${i + 1}`] !== r.word &&
+    accepts(r.word, i)
       ? [{row: i + 1, word: r.word}]
       : [],
   );
   if (pending.length > 0) {
-    const answer = await askToConfirm(
-      ctx,
-      pending.map(p => `Row ${p.row}: ${p.word}`),
-    );
+    const answer = await askToConfirm(ctx, [
+      ...pending.map(p => `Row ${p.row}: ${p.word}`),
+      ...(list === null
+        ? [
+            '',
+            "(The word list couldn't be downloaded, so these weren't checked against it.)",
+          ]
+        : []),
+    ]);
     ctx.log.info(TAG, 'asked to confirm', {rows: pending.length, answer});
     if (answer !== 'check') {
       return stoppedMessage(answer);
@@ -661,8 +998,17 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
       state.confirmed[`row${p.row}`] = p.word;
     }
   }
-  const result = judgeWordle(read.readings, w.answer, ctx.date().getTime());
+  // Hard mode holds for new guesses (it can't be turned on after a print).
+  const result = judgeWordle(read.readings, w.answer, ctx.date().getTime(), {
+    accepts,
+    hard: r => read.hard && !read.printed[r],
+  });
   const keys = keyStates(result);
+  // Scored rows not printed yet are printed now; their ink goes in the
+  // same write (nothing is lost if it fails).
+  const printNow = result.rows
+    .filter(row => row.scores && !read.printed[row.index])
+    .map(row => row.index);
   // Counts only: the guesses, the keys' letters and the answer stay out.
   ctx.log.info(TAG, 'rows scored', {
     rows: result.rows.map(row =>
@@ -670,33 +1016,69 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
         ? `${row.scores.filter(s => s === 'correct').length}+${
             row.scores.filter(s => s === 'present').length
           }`
+        : row.notInList
+        ? 'not in list'
+        : row.hardMode
+        ? 'hard mode'
         : row.reading.kind,
     ),
     solvedAt: result.solvedAt,
+    waiting: read.waiting.length,
+    hard: read.hard,
+    // The list's size only (0: none could be had).
+    wordList: list?.size ?? 0,
     keys: Object.keys(keys).length,
     page: w.layout.version,
+    printed: {
+      before: read.printed.filter(Boolean).length,
+      now: printNow.length,
+    },
     // Our pictures already there, and the path the note reports for one.
     pictures: read.pictures,
   });
+  state.checks += 1;
+  if (result.solvedAt !== null && state.solvedAt === null) {
+    state.solvedAt = result.at;
+  }
+  // Saved before the page changes: a printed row is read from the saved
+  // game, so its word must be there before its ink goes.
+  let saved = true;
+  try {
+    await ctx.store.save(state);
+  } catch (e) {
+    ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
+    saved = false;
+  }
   // Unknown page version: tiles and keys could land where a later CHECK
   // can't find them, so the page is left alone (review, M3.5).
-  const outcome = w.versionKnown
-    ? await writeMarks(
+  let outcome: MarksOutcome | 'unknown page' | 'not saved';
+  if (!w.versionKnown) {
+    outcome = 'unknown page';
+  } else if (!saved) {
+    outcome = 'not saved';
+  } else {
+    const ink = printNow.length > 0 ? inkInRows(w, printNow) : null;
+    const target: MarksTarget = {
+      ...wordleTarget(w, {keepRows: read.unknownPrinted}),
+      ...(ink ? {ink: ink.zone, inkAnyLength: true} : {}),
+    };
+    outcome = await writeMarks(
+      ctx,
+      target,
+      () => createMarks(ctx, w, letterTilesFor(result), keys, read.hard),
+      {verify: true, ...(ink ? {removeInkWhere: ink.where} : {})},
+    );
+    if (ink && (outcome === 'done' || outcome === 'unverified')) {
+      // A write that removes a stroke redraws only that stroke's patch
+      // (SDK-NOTES): the page shows the letters once a write that removes
+      // none redraws it.
+      const again = await writeMarks(
         ctx,
-        wordleTarget(w),
-        () => createMarks(ctx, w, tilesFor(result), keys),
-        {verify: true},
-      )
-    : 'unknown page';
-  if (loaded) {
-    try {
-      state.checks += 1;
-      if (result.solvedAt !== null && state.solvedAt === null) {
-        state.solvedAt = result.at;
-      }
-      await ctx.store.save(state);
-    } catch (e) {
-      ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
+        wordleTarget(w, {pictures: false}),
+        () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+        {keepDots: true},
+      );
+      ctx.log.info(TAG, 'page redrawn', {after: 'ink', again});
     }
   }
   ctx.log.info(TAG, 'check done', {
@@ -706,89 +1088,107 @@ export async function checkWordle(ctx: ProbeContext): Promise<string> {
     strokes: read.strokes,
     marked: outcome,
   });
-  const summary = wordleSummary(result);
-  return outcome === 'done'
-    ? summary
-    : outcome === 'unverified'
-    ? `${summary}\n(Some shading may not have landed; tap CHECK again.)`
-    : outcome === 'unknown page'
-    ? `${summary}\n(Couldn't tell which page layout this is, so the shading wasn't updated; tap CHECK again.)`
-    : `${summary}\n(Couldn't update the shading on the page.)`;
+  // The word, once the sixth guess missed it (owner, build 1115).
+  const lines = [wordleSummary(result, w.answer, read.waiting)];
+  for (const r of read.unknownPrinted) {
+    lines.push(
+      `Row ${
+        r + 1
+      }'s printed guess isn't in the saved game, so it was left as it is and not counted.`,
+    );
+  }
+  if (outcome === 'unverified') {
+    lines.push('(Some letters may not have landed; tap CHECK again.)');
+  } else if (outcome === 'unknown page') {
+    lines.push(
+      "(Couldn't tell which page layout this is, so nothing was printed; tap CHECK again.)",
+    );
+  } else if (outcome === 'not saved') {
+    lines.push(
+      "(Couldn't save the game, so the guesses weren't printed; tap CHECK again.)",
+    );
+  } else if (outcome !== 'done') {
+    lines.push("(Couldn't print the guesses on the page; tap CHECK again.)");
+  }
+  return lines.join('\n');
 }
 
+/** What the button where REVEAL was says on a page from before HARD MODE. */
+export const NO_WORDLE_REVEAL =
+  "Wordle has no REVEAL now: if your sixth guess isn't the word, CHECK's message shows it. (New Wordle pages have HARD MODE here.)";
+
+export const HARD_MODE_ON =
+  'Hard mode on: a letter shown in the right place must stay there, and a letter shown in the word must be used again, in every guess after.';
+
+export const HARD_MODE_TOO_LATE =
+  'Hard mode can only be turned on before your first guess is checked.';
+
 /**
- * After the answer screen closes: tidies the tap mark the REVEAL tap left.
- * Tiles and keys stay as they are. Does nothing unless `expectedPath` is
- * still the open note.
+ * The button where REVEAL was (owner, build 1115). On a version 3 page it
+ * is HARD MODE: on only while no guess is printed, off at any time, shown
+ * on by our picture over it. On older pages it says Wordle has no REVEAL
+ * now. Either way a pen tap's dot on it goes. Returns the text for the
+ * dialog ('' when hard mode went off: the page shows it).
  */
-export async function tidyWordleTapMarks(
-  ctx: ProbeContext,
-  expectedPath: string,
-): Promise<string> {
+export async function wordleHardMode(ctx: ProbeContext): Promise<string> {
   const w = await currentWordlePage(ctx);
   if (typeof w === 'string') {
     return w;
   }
-  if (w.path !== expectedPath) {
-    return 'A different note is open now; its page was left alone.';
-  }
+  const tidy = () =>
+    writeMarks(
+      ctx,
+      wordleTarget(w, {pictures: false}),
+      () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
+      {onlyIfTapMarks: true},
+    );
+  const hardRect = w.layout.hardRect;
   if (!w.versionKnown) {
     return "Couldn't tell which page layout this is; the page was left alone.";
   }
-  const t = wordleTarget(w, {pictures: false});
-  const found = await scanMarks(ctx, t);
-  if (!found || found.dots === 0) {
-    return 'No tap marks to tidy.';
+  if (!hardRect) {
+    ctx.log.info(TAG, 'reveal tapped: Wordle has none now');
+    await tidy();
+    return NO_WORDLE_REVEAL;
   }
+  const found = await scanMarks(ctx, wordleTarget(w), {dots: false});
+  if (!found) {
+    return "Couldn't read the page, so HARD MODE wasn't changed. Tap it again.";
+  }
+  const on = found.ours.some(
+    i =>
+      i.type === ELEMENT_TYPE.picture &&
+      i.bounds !== null &&
+      sameRect(hardRect, i.bounds),
+  );
+  const guessed = found.ours.some(
+    i =>
+      i.type === ELEMENT_TYPE.picture &&
+      i.bounds !== null &&
+      Object.values(w.layout.tileRects).some(r => sameRect(r, i.bounds!)),
+  );
+  if (!on && guessed) {
+    ctx.log.info(TAG, 'hard mode: too late to turn on');
+    await tidy();
+    return HARD_MODE_TOO_LATE;
+  }
+  // Only the hairline and HARD MODE's picture: tiles and keys stay.
+  const base = wordleTarget(w, {pictures: false});
+  const target: MarksTarget = {
+    ...base,
+    isOurs: i =>
+      base.isOurs(i) ||
+      (isOurPicture(w, i) && i.bounds !== null && sameRect(hardRect, i.bounds)),
+  };
   const outcome = await writeMarks(
     ctx,
-    t,
-    () => createGeometry(ctx, w.page, anchorMark(w.layout.anchorZone)),
-    {onlyIfTapMarks: true, verify: true},
+    target,
+    () => createMarks(ctx, w, [], {}, !on),
+    {verify: true},
   );
-  return outcome === 'done' || outcome === 'unverified'
-    ? 'Tidied the tap marks.'
-    : outcome === 'no tap marks'
-    ? 'No tap marks to tidy.'
-    : "Couldn't tidy the tap marks.";
-}
-
-/** REVEAL on a Wordle page: the answer screen (finger only, with a confirm). */
-export async function openWordleReveal(ctx: ProbeContext): Promise<void> {
-  const w = await currentWordlePage(ctx);
-  if (typeof w === 'string') {
-    // Say why REVEAL did nothing (e.g. the puzzle couldn't be downloaded).
-    ctx.log.warn(TAG, 'reveal: no Wordle page');
-    await ctx.sdk.showDialog(w, false);
-    return;
+  ctx.log.info(TAG, 'hard mode', {now: on ? 'off' : 'on', outcome});
+  if (outcome !== 'done' && outcome !== 'unverified') {
+    return "Couldn't change HARD MODE on the page. Tap it again.";
   }
-  setRoute({
-    screen: 'wordle-reveal',
-    date: w.date,
-    notePath: w.path,
-    nonce: ctx.now(),
-  });
-  const shown = await ctx.sdk.showPluginView();
-  ctx.log.info(TAG, `reveal screen: showPluginView ${describe(shown)}`);
-}
-
-/** Records that the answer was shown (once confirmed). Returns the answer. */
-export async function revealWordle(
-  ctx: ProbeContext,
-  date: string,
-  notePath: string,
-): Promise<string | null> {
-  const def = await loadOrRecoverWordle(ctx, date);
-  if (typeof def === 'string') {
-    return null;
-  }
-  try {
-    const state = await ctx.store.load(def.id, notePath);
-    state.revealed = [...new Set([...state.revealed, 'answer'])];
-    await ctx.store.save(state);
-  } catch (e) {
-    ctx.log.warn(TAG, `state: ${e instanceof Error ? e.name : 'error'}`);
-  }
-  ctx.log.info(TAG, 'answer shown');
-  return def.answer;
+  return on ? '' : HARD_MODE_ON;
 }

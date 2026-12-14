@@ -1,10 +1,12 @@
 import {
   LOOKALIKES,
+  acrossDecides,
   displayChar,
   judgeCell,
   maskReading,
   needsSingle,
   isPlaceholder,
+  letterOptions,
   letterTokens,
   mapEntryToCells,
   matchesLetter,
@@ -597,6 +599,41 @@ describe('needsSingle', () => {
   });
 });
 
+describe('acrossDecides', () => {
+  it('is true for an empty square or the answer read Across', () => {
+    expect(acrossDecides({hasInk: false}, 'A')).toBe(true);
+    expect(acrossDecides({hasInk: true, across: 'a'}, 'A')).toBe(true);
+    expect(acrossDecides({hasInk: true, across: 'B'}, 'A')).toBe(false);
+    expect(acrossDecides({hasInk: true, across: '+'}, 'A')).toBe(false);
+    expect(acrossDecides({hasInk: true}, 'A')).toBe(false);
+    // A look-alike Across can still be beaten by a Down letter.
+    expect(acrossDecides({hasInk: true, across: '0'}, 'O')).toBe(false);
+  });
+
+  it('is consistent with judgeCell: when true, nothing read Down or alone changes the verdict', () => {
+    const values = [undefined, '', 'A', 'a', 'O', 'T', '0', '5', '/', '+'];
+    const bad: string[] = [];
+    for (const answer of ['A', 'O', 'S']) {
+      for (const across of values) {
+        const base = {hasInk: true, across};
+        if (!acrossDecides(base, answer)) {
+          continue;
+        }
+        const without = judgeCell(base, answer);
+        for (const down of values) {
+          for (const single of values) {
+            const r = judgeCell({...base, down, single}, answer);
+            if (JSON.stringify(r) !== JSON.stringify(without)) {
+              bad.push(`${answer} ${across}/${down}/${single}`);
+            }
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
 describe('maskReading beyond ASCII', () => {
   it('hides letters of any alphabet and digits', () => {
     expect(maskReading('É\u0422т')).toBe('AAa'); // É, Cyrillic Т and т
@@ -628,5 +665,16 @@ describe('shownLetter (before judging; never uses the answer)', () => {
     expect(shownLetter({hasInk: true})).toBe('?');
     expect(shownLetter({hasInk: false})).toBe('·');
     expect(shownLetter(undefined)).toBe('·');
+  });
+});
+
+describe('letterOptions', () => {
+  it('gives a letter, a clear look-alike, or every letter an unclear one may be', () => {
+    expect(letterOptions('a')).toEqual(['A']);
+    expect(letterOptions('5')).toEqual(['S']);
+    expect(letterOptions('1')).toEqual(['I', 'L', 'Y']);
+    expect(letterOptions('/')).toEqual(['X', 'Y']);
+    expect(letterOptions('?')).toEqual([]);
+    expect(letterOptions(null)).toEqual([]);
   });
 });

@@ -55,6 +55,42 @@ describe('parseMiniFeed', () => {
     expect(Object.keys(def.down)).toEqual(['1', '2', '3']);
   });
 
+  it('reads circled (type 2) and grey (type 3) squares (owner, build 1112)', () => {
+    const marked: GridPuzzleDef = {
+      id: 'x',
+      title: 'x',
+      byline: 'x',
+      rows: ['CAT', 'ARE', 'TEN'],
+      across: {1: 'Pet that purrs', 4: 'Exist', 5: 'Ten'},
+      down: {1: 'Pet', 2: 'Region', 3: 'Spelled-out 10'},
+      circled: ['0-0', '1-1', '2-2'],
+      shaded: ['0-2'],
+    };
+    const def = parseMiniFeed(feedFrom(marked));
+    expect(def.circled).toEqual(['0-0', '1-1', '2-2']);
+    expect(def.shaded).toEqual(['0-2']);
+    const p = buildGridPuzzle(def);
+    expect(p.circled).toEqual(['0-0', '1-1', '2-2']);
+    expect(p.shaded).toEqual(['0-2']);
+  });
+
+  it('leaves plain squares and other types unmarked', () => {
+    const feed = feedFrom({
+      id: 'x',
+      title: 'x',
+      byline: 'x',
+      rows: ['CAT', 'ARE', 'TEN'],
+      across: {1: 'Pet that purrs', 4: 'Exist', 5: 'Ten'},
+      down: {1: 'Pet', 2: 'Region', 3: 'Spelled-out 10'},
+    });
+    feed.body[0].cells[4].type = 4;
+    delete feed.body[0].cells[5].type;
+    const def = parseMiniFeed(feed);
+    expect(def.circled).toBeUndefined();
+    expect(def.shaded).toBeUndefined();
+    expect(buildGridPuzzle(def).circled).toBeUndefined();
+  });
+
   it('falls back to formatted text, cleaning tags and entities', () => {
     const feed = feedFrom(SAMPLE_DEF);
     feed.body[0].clues[0].text = [
@@ -160,6 +196,62 @@ describe('parseMiniFeed', () => {
         expect(msg).not.toContain(e2.answer);
       }
     }
+  });
+});
+
+describe('a theme and its picture (owner, build 1115; invented data)', () => {
+  const PIC = 'https://static01.nyt.com/sp-media/0123456789abcdef';
+  /** The sample's 5×5 board as the NYT draws it: 5 squares of 55 + 6. */
+  const themed = (extra: Record<string, unknown> = {}, body = {}) => {
+    const f = feedFrom(SAMPLE_DEF);
+    f.title = 'Invented Theme';
+    f.assets = [{uri: PIC}];
+    Object.assign(f.body[0], {
+      board: '<svg viewBox="0 0 281 281"></svg>',
+      overlays: {beforeStart: 1},
+      ...body,
+    });
+    return Object.assign(f, extra);
+  };
+
+  it("reads the theme's name and the picture shown from the start", () => {
+    const def = parseMiniFeed(themed());
+    expect(def.theme).toBe('Invented Theme');
+    expect(def.overlay).toEqual({uri: PIC, width: 281, height: 281});
+    const p = buildGridPuzzle(def);
+    expect(p.theme).toBe('Invented Theme');
+    expect(p.overlay).toEqual(def.overlay);
+  });
+
+  it('has neither without them (a Mini has no title)', () => {
+    const def = parseMiniFeed(feedFrom(SAMPLE_DEF));
+    expect(def.theme).toBeUndefined();
+    expect(def.overlay).toBeUndefined();
+  });
+
+  it("leaves out a picture for after solving (it would give answers away), another host's, or one that doesn't fit the board", () => {
+    const none = (f: any) => parseMiniFeed(f).overlay;
+    expect(none(themed({}, {overlays: {afterSolve: 1}}))).toBeUndefined();
+    expect(
+      none(themed({assets: [{uri: 'https://example.com/sp-media/x'}]})),
+    ).toBeUndefined();
+    expect(
+      none(themed({assets: [{uri: 'http://static01.nyt.com/sp-media/x'}]})),
+    ).toBeUndefined();
+    expect(none(themed({}, {overlays: {beforeStart: 2}}))).toBeUndefined();
+    expect(
+      none(themed({}, {board: '<svg viewBox="0 0 281 400"></svg>'})),
+    ).toBeUndefined();
+    expect(none(themed({}, {board: '<svg></svg>'}))).toBeUndefined();
+    // The theme's name stays.
+    expect(parseMiniFeed(themed({}, {overlays: {afterSolve: 1}})).theme).toBe(
+      'Invented Theme',
+    );
+  });
+
+  it('keeps a long or odd title to one short line', () => {
+    const def = parseMiniFeed(themed({title: `  A\u0007${'b'.repeat(80)}  `}));
+    expect(def.theme).toBe(`A${'b'.repeat(59)}`);
   });
 });
 
